@@ -4,6 +4,7 @@
 
 - **はじめかた: [docs/getting-started.md](docs/getting-started.md)**（起動・題材・自分のアプリを作る・コードの書き出し）
 - **使い方の手順: [docs/user-guide.html](docs/user-guide.html)**（空からアプリを作って書き出すまでを、スクリーンショット付きで 1 手ずつ）
+- **機能別レビューの手引き: [docs/review-guide.html](docs/review-guide.html)**（機能の分解・影響の範囲・改善の候補・レビューの観点と進め方）
 - 要求仕様: [docs/requirements.html](docs/requirements.html)（ブラウザで開く）。13 章「確認したいこと」の結果は [アーキテクチャ](docs/architecture.md) の 1 章にある。
 - アーキテクチャ: [docs/architecture.md](docs/architecture.md)（パッケージ構成・スキーマ poc-0・設計判断・作業計画）
 - 提案: [../proposals/architecture-template-export.md](../proposals/architecture-template-export.md)（書き出しを architecture-template の形にする。実装する Claude Code 向け）

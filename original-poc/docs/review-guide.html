@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>機能別レビューの手引き</title>
+<meta name="claude:search" content="UI エディタ Original PoC を 12 の機能に分け、構成と機能の関係、直すと影響する範囲、改善の候補 24 件、機能ごとのレビュー観点、人のレビューと AI の実装を繰り返す進め方をまとめた資料。構成図と表で読む。別名: アーキテクチャ解説、改善バックログ、レビューガイド。" />
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#1b2330,#e6edf3);--muted:light-dark(#556070,#9aa6b4);--line:light-dark(#d8dde5,#2d3540);--soft:light-dark(#f3f5f8,#161b22);--accent:light-dark(#2f5bd3,#7ea2ff);--asoft:light-dark(#e6ecfb,#1d2a47);--flow:light-dark(#0f8a6b,#4fd1a8);--warn:light-dark(#b45309,#f5b454)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1180px;margin:0 auto;padding:36px max(16px,3vw) 72px}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.25;margin:0 0 12px}
+h2{font-size:24px;line-height:1.4;margin:60px 0 10px;padding-top:20px;border-top:2px solid var(--ink)}
+h3{font-size:17px;margin:28px 0 6px}
+p,main>ul,main>ol{max-width:46em}p{margin:8px 0}li{margin:3px 0}
+a{color:var(--accent)}.m{color:var(--muted);font-size:13px}
+nav{display:flex;gap:18px;overflow-x:auto;padding:10px 0;margin-top:18px;border-block:1px solid var(--line)}nav a{flex:none}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.86em}
+code{background:var(--soft);padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;line-height:1.6}
+.wrap{overflow-x:auto;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.65}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);border-bottom:1px solid var(--ink);white-space:nowrap}
+td:first-child{font-weight:700}
+.cand td:nth-child(1),.cand td:nth-child(4),.cand td:nth-child(5){white-space:nowrap}
+.cand td:nth-child(3){width:44%}.cand td:nth-child(6){width:24%}
+tr:target{background:var(--asoft)}
+figure{margin:20px 0}figure svg{display:block;width:100%;min-width:760px;height:auto}figcaption{color:var(--muted);font-size:14px;margin-top:6px}
+.first{background:var(--asoft);border-radius:10px;padding:16px 22px;margin:20px 0}.first ol{margin:6px 0;padding-left:22px}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:4px 32px}.q h3{margin:18px 0 2px}.q ul{margin:0;padding-left:20px;font-size:15px}
+@media(max-width:640px){thead{display:none}tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}td{display:block;border:0;padding:2px 0;width:auto!important}td:not(:first-child)::before{content:attr(data-l) "：";color:var(--muted);font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Original PoC 機能別レビューの手引き</h1>
+<p>UI エディタ本体（<code>original-poc/</code>）を 12 の機能に分け、1 つずつ「人がレビュー → AI が実装」で磨くための資料。構成、影響の範囲、候補、観点、進め方をまとめた。</p>
+<p class="m">2026-12-30、コミット <code>f1b2915</code> で調査。この時点で、ビルド・単体テスト・lint・整形チェックと、画面操作の QA 6 本（83 項目）はすべて通っている。</p>
+<div class="first"><strong>おすすめの始め方</strong>
+<ol>
+<li><a href="#C1">C1</a> で CI を入れ、AI の変更を自動で確かめられるようにする。</li>
+<li><a href="#A1">A1</a>（直したデータが元に戻る）で、小さく 1 周まわして進め方を試す。</li>
+<li><a href="#A3">A3</a> → <a href="#A2">A2</a> → <a href="#A4">A4</a> の順に「式の検査」を固める。1 つの仕組みで 3 件が片付く。</li>
+<li>続いて <a href="#F4">F4</a> 画面の自動生成と <a href="#F5">F5</a> 画面の編集。使い心地の差が最も出るので、人のレビューの価値が高い。</li>
+</ol></div>
+<nav aria-label="目次"><a href="#s1">1 構成</a><a href="#s2">2 機能の分解</a><a href="#s3">3 影響の範囲</a><a href="#s4">4 候補</a><a href="#s5">5 順番の判断</a><a href="#s6">6 観点</a><a href="#s7">7 進め方</a></nav>
+
+<h2 id="s1">1. すべての機能は、1 つのプロジェクトファイルを読み書きする</h2>
+<p>リポジトリには 2 つの世代がある。磨く対象は後者。</p>
+<ul>
+<li><strong>P0〜P6 の試作</strong>（<code>packages/</code>・<code>apps/</code>）: 既存ライブラリの比較用。役目は終わっているが、式を評価する <code>packages/runtime</code> と、それが参照する <code>packages/schema</code> は本体が使っている。</li>
+<li><strong>Original PoC</strong>（<code>original-poc/</code>）: 今の本体。UI に依存しないパッケージ 6 つと、エディタ 1 つ。</li>
+</ul>
+<figure><div class="wrap" style="margin:0">
+<svg viewBox="0 0 1000 400" role="img" aria-label="エディタと MCP が model の編集操作を通してプロジェクトファイルを変え、検証・プレビュー・書き出しがそれを読む" font-size="14" fill="currentColor">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.4">
+<rect x="10" y="30" width="190" height="200" rx="8"/><rect x="10" y="290" width="190" height="70" rx="8"/>
+<rect x="290" y="130" width="160" height="110" rx="8"/>
+<rect x="540" y="120" width="170" height="130" rx="8" stroke="var(--accent)" stroke-width="3"/>
+<rect x="800" y="20" width="190" height="80" rx="8"/><rect x="800" y="150" width="190" height="80" rx="8"/><rect x="800" y="290" width="190" height="80" rx="8"/>
+<g marker-end="url(#ar)"><path d="M200 150H288"/><path d="M200 325H370V242"/><path d="M450 185H538"/><path d="M710 150H750V60H798"/><path d="M710 185H798"/><path d="M710 220H750V330H798"/><path d="M590 120V62H370V128"/></g>
+<path d="M895 232V288" stroke-dasharray="5 4" marker-start="url(#ar)" marker-end="url(#ar)" stroke="var(--flow)"/>
+</g>
+<g text-anchor="middle">
+<text x="105" y="58" font-weight="700">エディタ（app）</text><text x="105" y="92">F1 ER 編集</text><text x="105" y="118">F2 サンプルデータ</text><text x="105" y="144">F3 フロー</text><text x="105" y="170">F5 画面・F6 式</text><text x="105" y="206" font-size="12.5">F9 履歴・F12 枠</text>
+<text x="105" y="320" font-weight="700">AI（mcp）</text><text x="105" y="344">F11</text>
+<text x="370" y="172" font-weight="700">編集操作</text><text x="370" y="196" font-size="12.5">model の ops</text><text x="370" y="216" font-size="12.5">datastore・seed</text>
+<text x="625" y="160" font-weight="700">プロジェクト JSON</text><text x="625" y="186" font-size="12.5">ER・データ・画面</text><text x="625" y="206" font-size="12.5">ダイアログ・配置</text><text x="625" y="230" font-size="12.5">唯一の正</text>
+<text x="895" y="54" font-weight="700">F8 検証</text><text x="895" y="78" font-size="12.5">model</text>
+<text x="895" y="184" font-weight="700">F7 プレビュー</text><text x="895" y="208" font-size="12.5">runtime</text>
+<text x="895" y="324" font-weight="700">F10 書き出し</text><text x="895" y="348" font-size="12.5">codegen → React アプリ</text>
+<text x="244" y="142" font-size="12.5">変える</text><text x="285" y="316" font-size="12.5">変える</text><text x="494" y="177" font-size="12.5">書く</text><text x="480" y="52" font-size="12.5">F4 ER から画面を生成</text><text x="773" y="177" font-size="12.5">読む</text>
+</g>
+<text x="885" y="265" text-anchor="end" font-size="12.5" fill="var(--flow)">同じ動きに保つ</text>
+</svg></div>
+<figcaption>編集はすべて <code>model</code> の操作を通る。検証・プレビュー・書き出しは結果を読むだけ。プレビューと生成アプリは別々の実装なので、動きを合わせ続ける必要がある。</figcaption></figure>
+<p>押さえておく決まりは 4 つ。レビューで方針を変えたくなったら、ここに触れるかを先に見る。</p>
+<ul>
+<li><strong>遷移の一覧は持たない。</strong>遷移は部品のイベントの中にある。フロー図の線はそこから計算した表示で、線を引くと「仮のボタン」ができる。</li>
+<li><strong>データは入れ子が正。</strong>アラームは機器のレコードの中に入っている。</li>
+<li><strong>同じ入力なら同じ出力。</strong>id は連番、ファイルと生成コードに日時や乱数を入れない。</li>
+<li><strong>エラーと警告を分ける。</strong>壊れているものだけがエラー。作りかけは警告にして、作業を止めない。</li>
+</ul>
+
+<h2 id="s2">2. レビューの単位は 12 の機能</h2>
+<p>1 回のレビューは 1 行を対象にする。パスは <code>original-poc/</code> から。<code>model/</code> は <code>packages/model/</code> の略。</p>
+<div class="wrap"><table class=""><thead><tr><th>番号</th><th>機能</th><th>主なコード</th><th>直したら一緒に確認</th><th>QA</th></tr></thead><tbody>
+<tr id="F1"><td data-l="番号">F1</td><td data-l="機能"><strong>ER 編集</strong><br>エンティティ・属性・関係を作る。関係は「入れ子」か「参照」</td><td data-l="主なコード"><code>app/src/views/er</code><br><code>model/src/ops/er.ts</code></td><td data-l="直したら一緒に確認"><a href="#F2">F2</a> <a href="#F4">F4</a> <a href="#F6">F6</a> <a href="#F8">F8</a> <a href="#F10">F10</a> <a href="#F11">F11</a></td><td data-l="QA">step3</td></tr>
+<tr id="F2"><td data-l="番号">F2</td><td data-l="機能"><strong>サンプルデータ</strong><br>ER からの自動生成、表での編集、入れ子の木と JSON の表示</td><td data-l="主なコード"><code>app/src/views/data</code><br><code>packages/datastore</code><br><code>packages/seed</code></td><td data-l="直したら一緒に確認"><a href="#F7">F7</a> <a href="#F10">F10</a></td><td data-l="QA">step3</td></tr>
+<tr id="F3"><td data-l="番号">F3</td><td data-l="機能"><strong>画面と遷移のフロー</strong><br>画面・ダイアログを並べ、線を引いて遷移を作る</td><td data-l="主なコード"><code>app/src/views/flow</code><br><code>model/src/ops/flow.ts</code></td><td data-l="直したら一緒に確認"><a href="#F5">F5</a> <a href="#F7">F7</a> <a href="#F10">F10</a></td><td data-l="QA">step1・2</td></tr>
+<tr id="F4"><td data-l="番号">F4</td><td data-l="機能"><strong>画面の自動生成</strong><br>エンティティから一覧・詳細・フォーム・削除確認と遷移を作る</td><td data-l="主なコード"><code>model/src/ops/templates.ts</code><br><code>model/src/ops/generate.ts</code></td><td data-l="直したら一緒に確認"><a href="#F5">F5</a> <a href="#F7">F7</a> <a href="#F10">F10</a> <a href="#F11">F11</a></td><td data-l="QA">step4・5</td></tr>
+<tr id="F5"><td data-l="番号">F5</td><td data-l="機能"><strong>画面の中身の編集</strong><br>部品の追加・並べ替え・文言・表の列・表示条件</td><td data-l="主なコード"><code>app/src/views/ScreenView.tsx</code><br><code>app/src/views/screen</code><br><code>model/src/ops/nodes.ts</code></td><td data-l="直したら一緒に確認"><a href="#F7">F7</a> <a href="#F10">F10</a></td><td data-l="QA">step6</td></tr>
+<tr id="F6"><td data-l="番号">F6</td><td data-l="機能"><strong>式とアクション</strong><br><code>{{ 式 }}</code> でのデータの結び付けと、イベントで動く 11 種のアクション</td><td data-l="主なコード"><code>app/src/components/actions</code><br><code>app/src/components/form</code><br>ルートの <code>packages/runtime</code></td><td data-l="直したら一緒に確認"><a href="#F7">F7</a> <a href="#F8">F8</a> <a href="#F10">F10</a></td><td data-l="QA">step2・4</td></tr>
+<tr id="F7"><td data-l="番号">F7</td><td data-l="機能"><strong>プレビュー</strong><br>遷移・CRUD・フォーム検証をエディタの中で実際に動かす</td><td data-l="主なコード"><code>app/src/preview</code><br><code>packages/runtime</code></td><td data-l="直したら一緒に確認"><a href="#F10">F10</a></td><td data-l="QA">step2・4・5</td></tr>
+<tr id="F8"><td data-l="番号">F8</td><td data-l="機能"><strong>検証と影響の表示</strong><br>壊れた参照や作りかけを知らせ、削除・改名の前に影響を示す</td><td data-l="主なコード"><code>model/src/validate.ts</code><br><code>model/src/references.ts</code><br><code>app/src/components/IssuesPanel.tsx</code></td><td data-l="直したら一緒に確認"><a href="#F10">F10</a> <a href="#F11">F11</a></td><td data-l="QA">単体テスト</td></tr>
+<tr id="F9"><td data-l="番号">F9</td><td data-l="機能"><strong>保存と履歴</strong><br>ファイルの読み書き、元に戻す、ブラウザ内の自動保存</td><td data-l="主なコード"><code>app/src/state</code><br><code>model/src/io.ts</code></td><td data-l="直したら一緒に確認"><a href="#F11">F11</a></td><td data-l="QA">step1・3</td></tr>
+<tr id="F10"><td data-l="番号">F10</td><td data-l="機能"><strong>コードの書き出し</strong><br>React アプリを生成する。エディタと CLI で同じ出力</td><td data-l="主なコード"><code>packages/codegen</code><br><code>app/src/state/code-export.ts</code></td><td data-l="直したら一緒に確認"><a href="#F11">F11</a></td><td data-l="QA">step6</td></tr>
+<tr id="F11"><td data-l="番号">F11</td><td data-l="機能"><strong>MCP サーバー</strong><br>AI が同じファイルを直接編集する入口（ツール 25 個）</td><td data-l="主なコード"><code>packages/mcp</code></td><td data-l="直したら一緒に確認">なし</td><td data-l="QA">単体テスト</td></tr>
+<tr id="F12"><td data-l="番号">F12</td><td data-l="機能"><strong>エディタの枠と操作感</strong><br>ヘッダー、ビュー切替、通知、区画の配置、ショートカット</td><td data-l="主なコード"><code>app/src/App.tsx</code><br><code>app/src/components</code><br><code>app/src/styles.css</code></td><td data-l="直したら一緒に確認">QA 全部（ボタンの名前で操作するため）</td><td data-l="QA">step1〜6</td></tr>
+</tbody></table></div>
+
+<h2 id="s3">3. 小さく見えて広がる変更が 3 種類ある</h2>
+<p>次の変更は、プレビューと生成コードの両方を直して初めて終わる。片方だけだと「プレビューでは動くのに、書き出すと違う」になる。AI に頼むときは、この表の場所を全部書く。</p>
+<div class="wrap"><table class=""><thead><tr><th>変更</th><th>model</th><th>エディタ側</th><th>codegen</th></tr></thead><tbody>
+<tr><td data-l="変更">属性に設定を足す<br><span class=m>実例: <code>unique</code>（#158）</span></td><td data-l="model"><code>schema.ts</code>・<code>ops/er.ts</code>・<code>validate.ts</code></td><td data-l="エディタ側"><code>datastore/src/ops.ts</code>・<code>seed/src/generate.ts</code>・<code>EntityPanel.tsx</code></td><td data-l="codegen"><code>emit/model.ts</code>・<code>templates/src/runtime/datastore.ts</code></td></tr>
+<tr><td data-l="変更">部品の種類を足す<br><span class=m><code>Checkbox</code> の出現箇所で確認</span></td><td data-l="model"><code>schema.ts</code>・<code>builtins.ts</code>・<code>ops/nodes.ts</code>・<code>ops/templates.ts</code></td><td data-l="エディタ側"><code>NodePanel.tsx</code>・<code>NodeView.tsx</code></td><td data-l="codegen"><code>emit/container.ts</code>・<code>templates/src/ui/</code></td></tr>
+<tr><td data-l="変更">アクションを足す<br><span class=m><code>setDraft</code> の出現箇所で確認</span></td><td data-l="model"><code>schema.ts</code>・<code>validate.ts</code>・<code>references.ts</code></td><td data-l="エディタ側"><code>runtime/src/engine.ts</code>・<code>ActionListEditor.tsx</code>・<code>describe.ts</code></td><td data-l="codegen"><code>emit/container.ts</code>・<code>templates/src/store/</code></td></tr>
+</tbody></table></div>
+<p><code>templates/</code> を直したら <code>pnpm embed</code> とスナップショットの更新が要る。MCP の入力の形（<code>mcp/src/server.ts</code>）も合わせて見る。</p>
+<p>反対に、見た目や文言、区画の配置、エディタだけの操作は、<code>app/</code> の中で閉じる。周回を速くしたいときは、こちらから選ぶ。</p>
+
+<h2 id="s4">4. 取り組む候補は 24 件</h2>
+<p>大きさは変更の広がりの目安。小は 1〜2 パッケージ、中は複数パッケージ、大は設計の相談から始めるもの。</p>
+<h3>A. 今回の調査で見つけた不具合と穴</h3>
+<p>すべて実際に動かして確かめた。A1 と A9 はブラウザ、ほかは各パッケージを直接呼んで再現している。</p>
+<div class="wrap"><table class="cand"><thead><tr><th>番号</th><th>機能</th><th>内容</th><th>優先</th><th>大きさ</th><th>人が決めること</th></tr></thead><tbody>
+<tr id="A1"><td data-l="番号">A1</td><td data-l="機能"><a href="#F2">F2</a> <a href="#F7">F7</a></td><td data-l="内容"><strong>プレビュー中に直したデータが元に戻る。</strong>プレビューを開いたままサンプルデータを直し、「このデータをサンプルデータにする」を押すと、直す前の値で上書きされる。プレビューを一度も操作していなくても押せる</td><td data-l="優先">高</td><td data-l="大きさ">小</td><td data-l="人が決めること">編集したらプレビューも自動で作り直すか、「古いデータです」と知らせて止めるか</td></tr>
+<tr id="A2"><td data-l="番号">A2</td><td data-l="機能"><a href="#F1">F1</a> <a href="#F8">F8</a></td><td data-l="内容"><strong>属性を改名すると、式だけ古い名前で残る。</strong>改名の確認には式が出るが、続けた後の検証は 0 件。書き出しも通り、生成アプリの型検査で初めて 4 か所落ちる（<code>Device.name</code> を <code>title</code> にして確認）</td><td data-l="優先">高</td><td data-l="大きさ">中</td><td data-l="人が決めること">式も一緒に書き換えるか、エラーとして残して人が直すか</td></tr>
+<tr id="A3"><td data-l="番号">A3</td><td data-l="機能"><a href="#F6">F6</a> <a href="#F8">F8</a></td><td data-l="内容"><strong>式の誤りが検証に出ない。</strong><code>{{ recrd.name + }}</code> のような構文の誤りや無い名前を入れても、エラー 0・警告 0。検証が見るのは波かっこの対応とエンティティ名だけ</td><td data-l="優先">高</td><td data-l="大きさ">中</td><td data-l="人が決めること">編集を止めるエラーにするか、書き出しだけ止める警告にするか</td></tr>
+<tr id="A4"><td data-l="番号">A4</td><td data-l="機能"><a href="#F8">F8</a></td><td data-l="内容"><strong>影響の表示に漏れがある。</strong>参照の選択肢に使う <code>data.Device.map((x) =&gt; … x.name)</code> は、<code>Device.name</code> の削除・改名の影響に出ない</td><td data-l="優先">中</td><td data-l="大きさ">中</td><td data-l="人が決めること">A3 の式の解析を使って直すか、先に正規表現で補うか</td></tr>
+<tr id="A5"><td data-l="番号">A5</td><td data-l="機能"><a href="#F7">F7</a></td><td data-l="内容"><strong>削除に失敗しても画面に何も出ない。</strong>ほかから参照されている機器を削除すると、確認ダイアログが開いたまま変化しない。理由はログにだけ出る</td><td data-l="優先">中</td><td data-l="大きさ">小</td><td data-l="人が決めること">ダイアログの中に出すか、生成アプリと同じお知らせの帯にするか</td></tr>
+<tr id="A6"><td data-l="番号">A6</td><td data-l="機能"><a href="#F4">F4</a></td><td data-l="内容"><strong>同じエンティティで 2 回生成すると壊れる。</strong><code>devices2</code> などが丸ごと増え、path の重複でエラーが 2 件出る</td><td data-l="優先">高</td><td data-l="大きさ">中</td><td data-l="人が決めること">2 回目は「更新」「足りないものだけ追加」「別名で複製」のどれを既定にするか</td></tr>
+<tr id="A7"><td data-l="番号">A7</td><td data-l="機能"><a href="#F6">F6</a> <a href="#F8">F8</a></td><td data-l="内容"><strong>条件が空の削除が全件削除になる。</strong><code>deleteRecord</code> の <code>match</code> が空でも警告が出ず、アラームが全件消えた</td><td data-l="優先">中</td><td data-l="大きさ">小</td><td data-l="人が決めること">エラーにするか、意図した全件削除を別の書き方で許すか</td></tr>
+<tr id="A8"><td data-l="番号">A8</td><td data-l="機能"><a href="#F4">F4</a> <a href="#F5">F5</a></td><td data-l="内容"><strong>日付と複数行の文章が 1 行の文字入力になる。</strong>生成したアラームのフォームで、発生日時（datetime）がただの <code>TextInput</code> になる</td><td data-l="優先">中</td><td data-l="大きさ">中</td><td data-l="人が決めること">部品を増やすか、<code>TextInput</code> に種類の設定を足すか</td></tr>
+<tr id="A9"><td data-l="番号">A9</td><td data-l="機能"><a href="#F3">F3</a> <a href="#F12">F12</a></td><td data-l="内容"><strong>題材を開いた直後の図と表が読みにくい。</strong>1440px 幅で、遷移のラベル同士が重なり、線がダイアログの裏を通る。プレビューの表は右端の列が切れる</td><td data-l="優先">中</td><td data-l="大きさ">中</td><td data-l="人が決めること">ラベルの見せ方（重ねない・選んだ時だけ）と、プレビューの幅を変えられるようにするか</td></tr>
+</tbody></table></div>
+<h3>B. 足りない機能</h3>
+<p>コードと要求仕様を突き合わせて見つけたもの。</p>
+<div class="wrap"><table class="cand"><thead><tr><th>番号</th><th>機能</th><th>内容</th><th>優先</th><th>大きさ</th><th>人が決めること</th></tr></thead><tbody>
+<tr id="B1"><td data-l="番号">B1</td><td data-l="機能"><a href="#F5">F5</a></td><td data-l="内容">部品を別の Box へ移せない。画面では同じ階層の上下だけ。処理（<code>moveNodeInto</code>）は既にあり、MCP からだけ使える</td><td data-l="優先">高</td><td data-l="大きさ">小</td><td data-l="人が決めること">ドラッグで移すか、「移動先」を選ぶ形か</td></tr>
+<tr id="B2"><td data-l="番号">B2</td><td data-l="機能"><a href="#F6">F6</a></td><td data-l="内容">アクションの中身は JSON を直接書いて直す。入力欄での編集が無い</td><td data-l="優先">高</td><td data-l="大きさ">中</td><td data-l="人が決めること">よく使うものだけ入力欄にするか、11 種すべてか</td></tr>
+<tr id="B3"><td data-l="番号">B3</td><td data-l="機能"><a href="#F3">F3</a> <a href="#F5">F5</a></td><td data-l="内容">画面のパラメータ、<code>state</code> の初期値、繰り返し（<code>repeat</code>）を編集する画面が無い。ファイルには書ける</td><td data-l="優先">中</td><td data-l="大きさ">中</td><td data-l="人が決めること">どれをエディタで触れるようにするか</td></tr>
+<tr id="B4"><td data-l="番号">B4</td><td data-l="機能"><a href="#F4">F4</a> <a href="#F7">F7</a> <a href="#F10">F10</a></td><td data-l="内容">一覧の検索・絞り込み・並べ替え・ページ分け（FR-DATA-05、未達の Could）</td><td data-l="優先">中</td><td data-l="大きさ">大</td><td data-l="人が決めること">表の部品に組み込むか、式と <code>state</code> で組み立てるか</td></tr>
+<tr id="B5"><td data-l="番号">B5</td><td data-l="機能"><a href="#F5">F5</a></td><td data-l="内容">見た目の編集。<code>style</code> はスキーマにあるが、編集できるのは Box の並びと間隔、種類ごとの見た目だけ</td><td data-l="優先">中</td><td data-l="大きさ">大</td><td data-l="人が決めること">自由な配置まで目指すか、余白・幅・整列に絞るか</td></tr>
+<tr id="B6"><td data-l="番号">B6</td><td data-l="機能"><a href="#F11">F11</a></td><td data-l="内容">MCP に、画面の名前・path の変更、役割テンプレートの適用、レコード 1 件ごとの編集が無い</td><td data-l="優先">中</td><td data-l="大きさ">小</td><td data-l="人が決めること">AI にエディタと同じことを全部させるか</td></tr>
+<tr id="B7"><td data-l="番号">B7</td><td data-l="機能"><a href="#F9">F9</a></td><td data-l="内容">自動保存は 1 枠。2 つのタブで開くと後の編集が勝ち、容量を超えても知らせない</td><td data-l="優先">中</td><td data-l="大きさ">小</td><td data-l="人が決めること">プロジェクトごとに分けるか、警告だけにするか</td></tr>
+<tr id="B8"><td data-l="番号">B8</td><td data-l="機能"><a href="#F7">F7</a> <a href="#F10">F10</a></td><td data-l="内容">表の行をキーボードで開けない。ダイアログも Esc やフォーカスの扱いが無い。生成アプリも同じ</td><td data-l="優先">中</td><td data-l="大きさ">中</td><td data-l="人が決めること">生成アプリに求めるアクセシビリティの水準</td></tr>
+<tr id="B9"><td data-l="番号">B9</td><td data-l="機能"><a href="#F1">F1</a></td><td data-l="内容">多対多の関係（FR-ER-07、未達の Could）</td><td data-l="優先">低</td><td data-l="大きさ">中</td><td data-l="人が決めること">中間エンティティを手で作る今の形で足りるか</td></tr>
+</tbody></table></div>
+<h3>C. 土台と大きな方針</h3>
+<div class="wrap"><table class="cand"><thead><tr><th>番号</th><th>機能</th><th>内容</th><th>優先</th><th>大きさ</th><th>人が決めること</th></tr></thead><tbody>
+<tr id="C1"><td data-l="番号">C1</td><td data-l="機能">全体</td><td data-l="内容"><strong>CI が無い。</strong>テストと QA 6 本は手元で動かした時だけ走る。AI の変更を人が安心して見るための土台</td><td data-l="優先">高</td><td data-l="大きさ">小</td><td data-l="人が決めること">QA まで毎回走らせるか、テストと lint だけにするか</td></tr>
+<tr id="C2"><td data-l="番号">C2</td><td data-l="機能"><a href="#F10">F10</a></td><td data-l="内容"><code>architecture-template</code> 形式の書き出し（#161、次は #163）。提案書はできていて、土台の実装から先が残る</td><td data-l="優先">要判断</td><td data-l="大きさ">大</td><td data-l="人が決めること">機能の磨き込みと、どちらを先にするか（5 章）</td></tr>
+<tr id="C3"><td data-l="番号">C3</td><td data-l="機能"><a href="#F10">F10</a></td><td data-l="内容">書き出した後に手で直したコードを、再書き出しで残す（FR-GEN-05、#161 の OP8-7）。今は全部上書き</td><td data-l="優先">要判断</td><td data-l="大きさ">大</td><td data-l="人が決めること">C2 の中で解くか、今の書き出しにも入れるか</td></tr>
+<tr id="C4"><td data-l="番号">C4</td><td data-l="機能"><a href="#F10">F10</a></td><td data-l="内容">生成アプリのデータはメモリの中だけ。API 接続、読み込み中、通信エラーの扱いが無い</td><td data-l="優先">要判断</td><td data-l="大きさ">大</td><td data-l="人が決めること">C2 の形に任せるか</td></tr>
+<tr id="C5"><td data-l="番号">C5</td><td data-l="機能"><a href="#F6">F6</a></td><td data-l="内容">式は <code>new Function</code> で動く。他人のファイルを開くと、中の式がそのまま実行される</td><td data-l="優先">公開前に必須</td><td data-l="大きさ">大</td><td data-l="人が決めること">公開するか、手元の道具のままにするか</td></tr>
+<tr id="C6"><td data-l="番号">C6</td><td data-l="機能">全体</td><td data-l="内容">P0〜P6 の試作の扱い（#39）。ルートの README は「存在するのは <code>packages/schema</code> のみ」のまま。<code>packages/runtime</code> と <code>packages/schema</code> は本体が使っているので消せない</td><td data-l="優先">低</td><td data-l="大きさ">小</td><td data-l="人が決めること">残す・別の場所へ移す・消す、のどれか</td></tr>
+</tbody></table></div>
+
+<h2 id="s5">5. 先に決めること: 磨き込みと #161 の順番</h2>
+<p>進行中の <a href="https://github.com/ysksm/ui-editor/issues/161">#161</a> は、書き出しの形式を 2 つに増やす計画。始まると、部品やアクションを足すたびに 2 つの形式を直すことになる。</p>
+<p><strong>提案: 部品・アクション・スキーマに触る候補（<a href="#A8">A8</a>・<a href="#B4">B4</a>・<a href="#B5">B5</a>）は、やると決めたものだけ #161 の画面の実装より前に済ませる。</strong>エディタの中で閉じる候補（<a href="#A1">A1</a>・<a href="#A5">A5</a>・<a href="#A9">A9</a>・<a href="#B1">B1</a>・<a href="#B2">B2</a>・<a href="#B7">B7</a>）は、#161 と並行してもぶつかりにくい。<a href="#F10">F10</a> の磨き込みは #161 に含めて考える。</p>
+
+<h2 id="s6">6. レビューの観点</h2>
+<h3>どの機能でも見る 6 点</h3>
+<ul>
+<li><strong>目的</strong>: この機能で、やりたいことが最後までできるか。</li>
+<li><strong>分かりやすさ</strong>: 説明書なしで次の一手が分かるか。言葉は利用者のものか。</li>
+<li><strong>失敗したとき</strong>: 理由がその場に出るか。元に戻せるか。データを失わないか。</li>
+<li><strong>一致</strong>: プレビュー・生成アプリ・MCP で同じ結果になるか。</li>
+<li><strong>量</strong>: エンティティ 30、画面 50、レコード 5,000 件でも使えるか。</li>
+<li><strong>要らないもの</strong>: 消せる操作、まとめられる画面は無いか。</li>
+</ul>
+<h3>機能ごとの問い</h3>
+<div class="qs">
+<div class="q"><h3><a href="#F1">F1</a> ER 編集</h3><ul><li>入れ子と参照の違いを、説明を読まずに選べるか</li><li>属性を 10 個足すのに何回押すか</li><li>改名・削除の確認文だけで、続けてよいか判断できるか</li></ul></div>
+<div class="q"><h3><a href="#F2">F2</a> サンプルデータ</h3><ul><li>生成された値は、画面の見本として本物らしいか</li><li>100 件を超えたとき目当ての行に着けるか</li><li>親子をまたぐ編集で迷わないか</li></ul></div>
+<div class="q"><h3><a href="#F3">F3</a> 画面と遷移のフロー</h3><ul><li>線を引くと「仮のボタン」ができることが伝わるか</li><li>画面が 20 を超えても図が読めるか</li><li>遷移パネルの T1〜T5 の言葉は通じるか</li></ul></div>
+<div class="q"><h3><a href="#F4">F4</a> 画面の自動生成</h3><ul><li>生成直後の画面は、手直しなしでどこまで使えるか</li><li>ER を後から変えたとき、画面をどう追従させたいか</li><li>入れ子の子の編集・削除に、期待した場所から行けるか</li></ul></div>
+<div class="q"><h3><a href="#F5">F5</a> 画面の中身の編集</h3><ul><li>部品の木だけで完成形を想像できるか</li><li>プレビューの部品を直接選びたくならないか</li><li>表の列の追加と並べ替えは楽か</li></ul></div>
+<div class="q"><h3><a href="#F6">F6</a> 式とアクション</h3><ul><li>式を知らない人でも、候補だけで結び付けられるか</li><li>式を間違えたとき、どこがなぜ悪いか分かるか</li><li>JSON を触らずに済む範囲はどこまで欲しいか</li></ul></div>
+<div class="q"><h3><a href="#F7">F7</a> プレビュー</h3><ul><li>失敗したとき、利用者の画面で理由が分かるか</li><li>編集しながらの確認が途切れないか</li><li>スマートフォンの幅でも確かめたいか</li></ul></div>
+<div class="q"><h3><a href="#F8">F8</a> 検証と影響の表示</h3><ul><li>エラーと警告の線引きは、作業の邪魔にならないか</li><li>行を選ぶと、直す場所まで着けるか</li><li>直し方の提案まで欲しいか</li></ul></div>
+<div class="q"><h3><a href="#F9">F9</a> 保存と履歴</h3><ul><li>保存したつもりで失う場面が無いか</li><li>元に戻すの単位は、手の感覚と合うか</li><li>別のタブや MCP で同じファイルを触ったらどうなってほしいか</li></ul></div>
+<div class="q"><h3><a href="#F10">F10</a> コードの書き出し</h3><ul><li>生成コードは、自分が書いたものとして受け取れるか</li><li>プレビューと違う動きが無いか</li><li>書き出した後、どこを手で直すつもりか</li></ul></div>
+<div class="q"><h3><a href="#F11">F11</a> MCP サーバー</h3><ul><li>AI に頼んで、エディタと同じ物ができるか</li><li>AI の編集結果を、人がどこで確かめるか</li><li>誤操作から戻せるか</li></ul></div>
+<div class="q"><h3><a href="#F12">F12</a> エディタの枠と操作感</h3><ul><li>ノート PC の幅で、4 つの区画が窮屈でないか</li><li>次に何をすればよいか、空の画面で分かるか</li><li>よく使う操作がヘッダーに埋もれていないか</li></ul></div>
+</div>
+
+<h2 id="s7">7. 進め方: 1 機能を、合格するまで回す</h2>
+<ol>
+<li><strong>人: 触る。</strong>題材と、自分で作りたいアプリの両方で 15 分ほど動かす。気付きは「何をしようとして、どうなったか」で書く。直し方は書かなくてよい。</li>
+<li><strong>AI: 整理する。</strong>気付きを再現し、不具合・改善・方針の相談に分ける。直す範囲と 3 章の影響箇所を示す。</li>
+<li><strong>人: 決める。</strong>今回やるものを 1〜3 件に絞り、迷う点に答える。</li>
+<li><strong>AI: 実装する。</strong>先に失敗するテストを足してから直す。1 件 1 PR で、変更前後のスクリーンショットを付ける。</li>
+<li><strong>人: 触って判定する。</strong>合格なら次の機能へ。違えば 1 に戻る。</li>
+</ol>
+<p>合格の目安は、「自分のアプリを作る途中で、この機能のせいで手が止まらない」こと。3 周しても終わらないときは、機能の分け方か方針を見直す。</p>
+<h3>レビューの書き方（issue にそのまま使える）</h3>
+<pre>機能: F4 画面の自動生成
+試したこと: 機器で画面を生成した後、属性を 1 つ足してもう一度生成した
+期待したこと: 足した属性が、今の画面に加わる
+起きたこと: 画面が丸ごともう 1 組増え、エラーが 2 件出た
+困り度: 手が止まる ／ 気になる ／ あれば嬉しい
+変えてほしくないこと: 自分で直した文言とボタンは残す
+決めきれないこと: 消した属性の入力欄も自動で消すか</pre>
+<h3>AI の完了条件</h3>
+<ul>
+<li>足したテストが、直す前に失敗し、直した後に通る。</li>
+<li>単体テスト・lint・整形チェックと、2 章の表にある QA が通る。</li>
+<li>生成コードが変わるときは、スナップショットの差分を PR で説明し、step6 で生成アプリのビルドまで確かめる。</li>
+<li>決めたことを <code>docs/architecture.md</code> に、操作の変化を <code>app/README.md</code> に書く。</li>
+</ul>
+<pre>pnpm install
+pnpm -r build
+pnpm -r test
+pnpm lint
+pnpm format:check
+pnpm --filter @ui-editor/poc-app dev        # http://localhost:5180/
+pnpm --filter @ui-editor/poc-app qa:step4   # step1〜6。Chrome が要る</pre>
+<h3>関連する資料</h3>
+<p><a href="https://github.com/ysksm/ui-editor/blob/main/original-poc/docs/architecture.md">アーキテクチャ</a>（設計の理由）・<a href="https://github.com/ysksm/ui-editor/blob/main/original-poc/docs/getting-started.md">はじめかた</a>・<a href="https://github.com/ysksm/ui-editor/blob/main/original-poc/README.md">評価メモと要求の達成状況</a>・<a href="https://github.com/ysksm/ui-editor/blob/main/proposals/architecture-template-export.md">書き出しの提案書</a></p>
+</main>
+</body>
+</html>
