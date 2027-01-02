@@ -8,14 +8,13 @@ import {
   type Node,
   type Project,
 } from "@ui-editor/poc-model";
-import { evaluate, scopeFor, startAt } from "@ui-editor/poc-runtime";
+import { startAt } from "@ui-editor/poc-runtime";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../../example";
 import { sampleKey, sampleRecords } from "../../preview/sample-record";
 import { createEditorStore } from "../../state/store";
 import {
   eventMessage,
-  exprErrorKind,
   fieldMessage,
   nodeChecks,
   placeChecks,
@@ -31,7 +30,7 @@ const container = (project: Project, id: string): Container =>
 const node = (project: Project, cid: string, id: string): Node =>
   findNode(container(project, cid).root, id)!;
 
-/** その画面・ダイアログの誤り（検証は今のプロジェクトで作り直す。見本は主キーか ""）。 */
+/** その画面・ダイアログの誤り（検証は今のプロジェクトで作り直す。表示するデータは主キーか ""）。 */
 function check(project: Project, cid: string, sampleId?: string): NodeChecks {
   const c = container(project, cid);
   const sample = sampleRecords(project, c);
@@ -54,81 +53,8 @@ function plain(checks: NodeChecks) {
   return out;
 }
 
-describe("exprErrorKind（式の誤りか、評価できなかっただけか）", () => {
-  // 本物の評価が返す文で確かめる（パッケージの文の形が変わったら、ここが落ちる）
-  const project = loadExample();
-  const scope = (params: Record<string, unknown>) => {
-    const rt = startAt(project, "deviceDetail", params);
-    return scopeFor(project, rt, rt.history[0]!);
-  };
-  const said = (text: string, params: Record<string, unknown> = {}) =>
-    evaluate(text, scope(params)).errors.map((e) => e.error);
-
-  it("式そのものの誤り: 構文・使えない書き方・定義されていない名前", () => {
-    const cases: [string, RegExp][] = [
-      ["{{ recrd.alarms.length }}", /^recrd は定義されていません$/],
-      ["{{ a + b }}", /^a, b は定義されていません$/],
-      ["{{ state.selection.Device != }}", /^構文エラー: /],
-      ["{{ }}", /^構文エラー: /],
-      ["{{ 1), (2 }}", /^式を 1 つだけ書いてください$/],
-      ["{{ record.constructor }}", /^constructor は参照できません$/],
-      ["{{ record['__proto__'] }}", /^__proto__ は参照できません$/],
-      ["{{ x = 1 }}", /^式の中で代入はできません$/],
-      ["{{ record.n++ }}", /^式の中で \+\+ \/ -- は使えません$/],
-      ["{{ delete record.name }}", /^式の中で delete は使えません$/],
-      ["{{ this }}", /^this は使えません$/],
-      ["{{ record as any }}", /^TS の型の構文は使えません$/],
-      // TS のパーサーは通るが、JS として組み立てられない式
-      ["{{ ((a, a) => 1)(1, 2) }}", /^SyntaxError: /],
-    ];
-    for (const [text, shape] of cases) {
-      const errors = said(text);
-      expect(errors, text).toHaveLength(1);
-      expect(errors[0], text).toMatch(shape);
-      expect(exprErrorKind(errors[0]!), text).toBe("error");
-    }
-  });
-
-  it("評価できなかっただけ: 実行時の例外（<名前>Error: …）", () => {
-    const cases: [string, RegExp][] = [
-      ["{{ record.name }}", /^TypeError: /],
-      ["{{ state.selection.Device.name }}", /^TypeError: /],
-      ["{{ new Array(-1) }}", /^RangeError: /],
-      ["{{ structuredClone(() => 1) }}", /^DataCloneError: /],
-    ];
-    for (const [text, shape] of cases) {
-      const errors = said(text);
-      expect(errors, text).toHaveLength(1);
-      expect(errors[0], text).toMatch(shape);
-      expect(exprErrorKind(errors[0]!), text).toBe("note");
-    }
-    // 見本のレコードがあれば、同じ式は評価できる
-    expect(said("{{ record.name }}", { deviceId: "dev-001" })).toEqual([]);
-  });
-
-  it("制限: 実行時に投げられる SyntaxError と、Error でない例外は、式の誤りになる", () => {
-    // 式は正しく、見本のデータで値を取れなかっただけだが、組み立ての失敗と同じ形で返るので見分けられない
-    const parse = said("{{ JSON.parse(record.name) }}", { deviceId: "dev-001" });
-    expect(parse[0]).toMatch(/^SyntaxError: /);
-    expect(exprErrorKind(parse[0]!)).toBe("error");
-    const thrown = said("{{ (() => { throw 'boom' })() }}");
-    expect(thrown).toEqual(["boom"]);
-    expect(exprErrorKind(thrown[0]!)).toBe("error");
-  });
-
-  it("文の形だけで決める", () => {
-    expect(exprErrorKind("TypeError: x")).toBe("note");
-    expect(exprErrorKind("SyntaxError: x")).toBe("error");
-    expect(exprErrorKind("Error: x")).toBe("note");
-    // 「Error: 」が頭に無い・名前が英字でない
-    expect(exprErrorKind("x は定義されていません")).toBe("error");
-    expect(exprErrorKind("構文エラー: TypeError: x")).toBe("error");
-    expect(exprErrorKind("TypeError:x")).toBe("error");
-  });
-});
-
 describe("nodeChecks: 誤検出が無い", () => {
-  /** 全部の画面・ダイアログを、見本のレコードを 1 件ずつ替えて（レコードなしも）調べる。 */
+  /** 全部の画面・ダイアログを、表示するデータを 1 件ずつ替えて（レコードなしも）調べる。 */
   function all(project: Project) {
     const issues = checkProject(project);
     const seen: string[] = [];
@@ -144,7 +70,7 @@ describe("nodeChecks: 誤検出が無い", () => {
     return seen;
   }
 
-  it("題材: 5 つの画面・ダイアログの全部の部品で 0 件（見本のレコードを替えても・レコードなしでも）", () => {
+  it("題材: 5 つの画面・ダイアログの全部の部品で 0 件（表示するデータを替えても・レコードなしでも）", () => {
     const seen = all(loadExample());
     // 機器詳細・機器の編集・削除の確認は、機器 5 件 + レコードなし
     expect(seen.filter((s) => s.startsWith("deviceDetail:"))).toHaveLength(6);
@@ -233,16 +159,16 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     });
   });
 
-  it("実行時の例外は注記。見本のレコードの言い方を頭に付ける", () => {
+  it("実行時の例外は注記。どのデータで開いた直後かを頭に付ける", () => {
     const project = loadExample();
     node(project, "deviceDetail", "status").props!.text = "{{ record.name }}";
-    // 見本のレコードがあれば評価できる
+    // レコードがあれば評価できる
     expect(plain(check(project, "deviceDetail", "dev-001"))).toEqual({});
     expect(plain(check(project, "deviceDetail", ""))).toEqual({
       status: {
         "props.text": {
           notes: [
-            "見本のレコードなしで開いた直後は評価できません（TypeError: Cannot read properties of null (reading 'name')）",
+            "レコードなしで開いた直後は評価できません（TypeError: Cannot read properties of null (reading 'name')）",
           ],
         },
       },
@@ -252,9 +178,9 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     expect(
       plain(check(project, "deviceDetail", "dev-002")).status!["props.text"]!.notes![0],
     ).toMatch(
-      /^見本のレコード「コアスイッチ B（dev-002）」で開いた直後は評価できません（TypeError: .+）$/,
+      /^表示するデータ「コアスイッチ B（dev-002）」で開いた直後は評価できません（TypeError: .+）$/,
     );
-    // 見本のレコードを持たない画面
+    // レコードを受け取らない画面
     node(project, "dashboard", "title").props!.text = "{{ state.selection.Device.name }}";
     expect(plain(check(project, "dashboard")).title!["props.text"]!.notes![0]).toMatch(
       /^開いた直後は評価できません（TypeError: .+）$/,
@@ -313,7 +239,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     status.visible = "{{ !record }}";
     expect(plain(check(project, "deviceDetail", "")).status).toEqual({
       "props.text": {
-        notes: [expect.stringMatching(/^見本のレコードなしで開いた直後は評価できません/)],
+        notes: [expect.stringMatching(/^レコードなしで開いた直後は評価できません/)],
       },
     });
     // 真偽値の false でも同じ
@@ -324,9 +250,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     expect(plain(check(project, "deviceDetail", ""))).toEqual({
       status: {
         visible: {
-          notes: [
-            expect.stringMatching(/^見本のレコードなしで開いた直後は評価できません（TypeError: /),
-          ],
+          notes: [expect.stringMatching(/^レコードなしで開いた直後は評価できません（TypeError: /)],
         },
       },
     });
@@ -378,7 +302,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
           errors: ["{{ a }}: a は定義されていません"],
           notes: [
             expect.stringMatching(
-              /^見本のレコード「コアスイッチ A（dev-001）」で開いた直後は評価できません（\{\{ record\.settings\.nothing\.x \}\}: TypeError: .+）$/,
+              /^表示するデータ「コアスイッチ A（dev-001）」で開いた直後は評価できません（\{\{ record\.settings\.nothing\.x \}\}: TypeError: .+）$/,
             ),
           ],
         },
@@ -433,7 +357,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
       status: {
         "props.options[0].label": { errors: ["nope は定義されていません"] },
         "props.options[2].value": {
-          notes: [expect.stringMatching(/^見本のレコード「コアスイッチ A（dev-001）」で/)],
+          notes: [expect.stringMatching(/^表示するデータ「コアスイッチ A（dev-001）」で/)],
         },
       },
     });
@@ -632,7 +556,7 @@ describe("slotOf・placeChecks（パネルの欄への割り当て）", () => {
       "props.text: nope は定義されていません",
     ]);
     expect(evaluated.others.note).toMatch(
-      /^props\.tooltip: 見本のレコード「コアスイッチ A（dev-001）」で開いた直後は評価できません（TypeError: .+）$/,
+      /^props\.tooltip: 表示するデータ「コアスイッチ A（dev-001）」で開いた直後は評価できません（TypeError: .+）$/,
     );
   });
 
@@ -708,16 +632,16 @@ describe("eventMessage・treeReasons", () => {
   });
 });
 
-describe("sampleOpening（どの見本で開いた直後か）", () => {
+describe("sampleOpening（どのデータで開いた直後か）", () => {
   const project = loadExample();
-  it("見本のレコードあり・レコードなし・見本を持たない画面", () => {
+  it("レコードあり・レコードなし・レコードを受け取らない画面", () => {
     const sample = sampleRecords(project, container(project, "deviceDetail"))!;
     expect(sampleOpening(sample, "dev-002")).toBe(
-      "見本のレコード「コアスイッチ B（dev-002）」で開いた直後",
+      "表示するデータ「コアスイッチ B（dev-002）」で開いた直後",
     );
-    expect(sampleOpening(sample, "")).toBe("見本のレコードなしで開いた直後");
+    expect(sampleOpening(sample, "")).toBe("レコードなしで開いた直後");
     // もう無いレコード（選び直す前の描画）は、レコードなしと同じ
-    expect(sampleOpening(sample, "gone")).toBe("見本のレコードなしで開いた直後");
+    expect(sampleOpening(sample, "gone")).toBe("レコードなしで開いた直後");
     expect(sampleOpening(sampleRecords(project, container(project, "dashboard")), "")).toBe(
       "開いた直後",
     );

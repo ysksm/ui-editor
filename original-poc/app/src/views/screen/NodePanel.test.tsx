@@ -51,14 +51,9 @@ describe("画面ビュー: 部品の編集", () => {
     expect(within(sample()).getByRole("button", { name: "設定へ" })).toBeTruthy();
   });
 
-  it("文言にバインディングの候補（datalist）、並べ替え・削除", () => {
+  it("文言の並べ替え・削除", () => {
     const store = renderDetail();
     fireEvent.click(within(outline()).getByText("model"));
-    const input = within(panel()).getByLabelText("文言（model）") as HTMLInputElement;
-    const list = document.getElementById(input.getAttribute("list")!)!;
-    expect([...list.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toContain(
-      "{{ record?.firmware }}",
-    );
     commit("文言（model）", "ファームウェア: {{ record?.firmware }}");
     expect(within(sample()).getByText("ファームウェア: 4.2.1")).toBeTruthy();
     fireEvent.click(within(panel()).getByRole("button", { name: "部品を上へ" }));
@@ -92,6 +87,40 @@ describe("画面ビュー: 部品の編集", () => {
     expect(when.hasAttribute("title")).toBe(false);
   });
 
+  it("式の欄: 今の値での結果・何の値か・候補が出て、選ぶと入る。表示条件には効き方も出る", () => {
+    renderDetail();
+    fireEvent.click(within(outline()).getByText("model"));
+    const pop = () => document.querySelector(".expr-pop");
+    const names = () =>
+      screen
+        .getAllByRole("option")
+        .map((o) => o.querySelector(".expr-option-name")?.textContent)
+        .filter((n) => n !== undefined);
+    const input = within(panel()).getByLabelText("文言（model）") as HTMLInputElement;
+    act(() => input.focus());
+    expect(pop()!.textContent).toContain("表示するデータ: コアスイッチ A（dev-001）");
+    fireEvent.input(input, { target: { value: "ファームウェア: {{ record?.firm" } });
+    expect(names()).toEqual(["record?.firmware"]);
+    expect(pop()!.textContent).toContain("ファームウェア");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("ファームウェア: {{ record?.firmware }}");
+    expect(pop()!.textContent).toContain('"ファームウェア: 4.2.1"文字列');
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(pop()).toBeNull();
+    expect(within(sample()).getByText("ファームウェア: 4.2.1")).toBeTruthy();
+
+    // 表示するデータを替えると、そのデータで評価する
+    fireEvent.change(within(sample()).getByLabelText("表示するデータ"), { target: { value: "" } });
+    const when = within(panel()).getByLabelText("表示条件（model）") as HTMLInputElement;
+    act(() => when.focus());
+    fireEvent.input(when, { target: { value: "{{ record != null }}" } });
+    expect(pop()!.textContent).toContain("false真偽表示されません");
+    expect(pop()!.textContent).toContain("表示するデータ: レコードなし");
+    // 真偽で決める欄には、条件の形の候補が先頭に出る
+    fireEvent.keyDown(when, { key: "ArrowDown" });
+    expect(names()[0]).toBe('record?.status === "online"');
+  });
+
   it("表の列を足し、行の候補（row）を出す。イベントのアクションを足す", () => {
     const store = renderDetail();
     fireEvent.click(within(outline()).getByText("alarms"));
@@ -100,10 +129,12 @@ describe("画面ビュー: 部品の編集", () => {
     });
     fireEvent.click(within(panel()).getByRole("button", { name: "＋ 列" }));
     const value = within(panel()).getByLabelText("列 4 の値") as HTMLInputElement;
-    const list = document.getElementById(value.getAttribute("list")!)!;
-    expect([...list.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toContain(
-      "{{ row.occurredAt }}",
+    act(() => value.focus());
+    fireEvent.keyDown(value, { key: "ArrowDown" });
+    expect(screen.getByRole("listbox", { name: "式の候補" }).textContent).toContain(
+      "row.occurredAt",
     );
+    expect(document.querySelector(".expr-pop")!.textContent).toContain("表の 1 行目の値");
     fireEvent.change(value, { target: { value: "{{ row.occurredAt }}" } });
     fireEvent.blur(value);
     const table = findNode(detailRoot(store), "alarms")!;
@@ -331,9 +362,11 @@ describe("部品のパネル: 選択肢（Select）", () => {
       nodeIn(p, "deviceEdit", "status").props!.options = "{{ data.Status }}";
     });
     expect(field("選択肢（status）").value).toBe("{{ data.Status }}");
-    // 中身が JSON の配列でない式は、行に直せない
+    // 中身が、オブジェクトを並べた JSON の配列でない式は、行に直せない
     expect(button("行に直す").disabled).toBe(true);
-    expect(button("行に直す").title).toBe("式の中身が JSON の配列のときだけ、行に直せます");
+    expect(button("行に直す").title).toBe(
+      '式の中身が [{ "value": "a" }] の形の JSON のときだけ、行に直せます',
+    );
     commit("選択肢（status）", "online, offline");
     expect(options(store)).toBe("{{ data.Status }}");
     expect(

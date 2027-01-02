@@ -25,14 +25,18 @@ import {
 import { flushSync } from "react-dom";
 import { describeAction } from "../components/actions/describe";
 import { editorModalOpen } from "../components/form/draft";
+import { ExprHelpContext } from "../components/form/expr-help";
 import { isComposingKey } from "../components/form/useCommitField";
+import { openingScope } from "../expr/scope";
 import { failureText, newFailures } from "../preview/failure";
 import { NodeMarks } from "../preview/NodeMarks";
 import { PreviewBand } from "../preview/PreviewBand";
 import { FrameView } from "../preview/PreviewPane";
 import {
+  chosenName,
   defaultSample,
   sampleKey,
+  sampleName,
   sampleParams,
   sampleRecords,
   type SampleRecords,
@@ -52,6 +56,7 @@ import { useAddContainer } from "./flow/add-container";
 import { ContainerList } from "./flow/ContainerList";
 import { addPlaces, chosenAdd, NODE_TYPE_LABELS } from "./screen/add-place";
 import { nodeChecks, treeReasons, type NodeChecks } from "./screen/node-check";
+import { nodeHelp, type Opening } from "./screen/node-help";
 import { NodePanel } from "./screen/NodePanel";
 import { nodePlace, rowBeside, rowKeeper } from "./screen/outline";
 import {
@@ -82,7 +87,8 @@ import { useRemoveNode } from "./screen/useRemoveNode";
  * 画面・部品を開く（state/screen-place.ts）。
  *
  * 確定した値の誤り（検証のエラー・式の誤り・評価できなかった注記）は、画面ごとに 1 回まとめて（screen/node-check.ts）、
- * 木の行の印（⚠）と、部品のパネルの欄の下に出す。
+ * 木の行の印（⚠）と、部品のパネルの欄の下に出す。式の欄には、打ちかけの式の結果と候補も出す（screen/node-help.ts）。
+ * どちらも、「表示するデータ」で画面を開いた直後の値で評価する（expr/scope.ts）。
  *
  * 木はキーボードでも使える: Tab で止まる行は 1 つ（選んでいる部品）で、行の上では ↑ ↓ で隣の行を選び、
  * Enter でパネルの欄へ移り、Delete / Backspace で消す（消し方はパネルの × と同じ。screen/useRemoveNode.ts）。
@@ -173,18 +179,18 @@ function ScreenEditor({
   const c = info.container;
   const remove = useRemoveNode(c.id);
   const rowRef = useRowFocusHandoff();
-  // 見本のレコード（「この画面のプレビュー」で選ぶ）。「ここからプレビュー」でも同じレコードを渡すので、ここに持つ
+  // 表示するデータ（「この画面のプレビュー」で選ぶレコード）。「ここからプレビュー」でも同じレコードを渡すので、ここに持つ
   const sample = useMemo(() => sampleRecords(project, c), [project, c]);
   const [chosenId, setSampleId] = useState(() => defaultSample(sample));
-  // 選んでいた見本のレコードがサンプルデータから無くなったら（データビューで消した・区画のデータをサンプルデータにした）、
+  // 選んでいたレコードがサンプルデータから無くなったら（データビューで消した・区画のデータをサンプルデータにした）、
   // 今あるレコード（先頭。無ければ「レコードなし」）へ選び直す。古い id のままだと、選択の表示（レコードなし）と、
-  // 見本・「ここからプレビュー」に渡る値（消えた id）が食い違う。この描画の残りも、選び直した値で進める
+  // プレビュー・「ここからプレビュー」に渡る値（消えた id）が食い違う。この描画の残りも、選び直した値で進める
   let sampleId = chosenId;
   if (sample && chosenId !== "" && !sample.records.some((r) => sampleKey(sample, r) === chosenId)) {
     sampleId = defaultSample(sample);
     setSampleId(sampleId);
   }
-  // 見本を選べなかった画面で選べるようになったら（テンプレートを当てて、レコードを受け取るパラメータができた）、
+  // データを選べなかった画面で選べるようになったら（テンプレートを当てて、レコードを受け取るパラメータができた）、
   // 先頭を選び直す。選べる間は触らない（「レコードなし・作成」を選んだのを、編集のたびに上書きしない）
   const hasSample = sample !== undefined;
   const [hadSample, setHadSample] = useState(hasSample);
@@ -193,12 +199,29 @@ function ScreenEditor({
     if (sample) setSampleId(defaultSample(sample));
   }
   const params = sampleParams(sample, sampleId);
-  // 部品ごとの誤り。式は「今のプロジェクトと見本のレコードで、この画面を開いた直後」で評価する（プレビューの今の状態は使わない）。
-  // 作り直すのは、プロジェクト（と、その検証の結果）・画面・見本のレコードが変わったとき
+  // 式の評価に使う値 = 今のプロジェクトと表示するデータで、この画面を開いた直後の値（プレビューの今の状態は使わない）。
+  // 部品ごとの誤りと、式の欄の結果で使う。作り直すのは、プロジェクト・画面・表示するデータが変わったとき
+  const opening = useMemo<Opening>(
+    () => ({
+      scope: openingScope(project, c, sampleParams(sample, sampleId)),
+      where: sample
+        ? `表示するデータ: ${chosenName(sample, sampleId) ?? "レコードなし"}`
+        : "開いた直後の値",
+    }),
+    [project, c, sample, sampleId],
+  );
   const issues = useEditor((s) => s.issues);
   const checks = useMemo(
-    () => nodeChecks(project, c, issues, sample, sampleId),
-    [project, c, issues, sample, sampleId],
+    () => nodeChecks(project, c, issues, sample, sampleId, opening.scope),
+    [project, c, issues, sample, sampleId, opening],
+  );
+  const node = useMemo(
+    () => (selectedNode ? findNode(c.root, selectedNode) : undefined),
+    [c, selectedNode],
+  );
+  const help = useMemo(
+    () => node && nodeHelp(project, c, node, opening),
+    [project, c, node, opening],
   );
   const [kind, setKind] = useState<Kind | "">(c.kind ?? "");
   const [entity, setEntity] = useState(c.entity ?? project.entities[0]?.id ?? "");
@@ -347,7 +370,7 @@ function ScreenEditor({
           <button
             className="start-here"
             aria-label="ここからプレビュー"
-            title={`ここからプレビュー（右のプレビューを、この${info.kind === "screen" ? "画面" : "ダイアログ"}から始める。閉じていれば開く${sample ? "。渡すレコードは「この画面のプレビュー」の見本のレコード" : ""}）`}
+            title={`ここからプレビュー（右のプレビューを、この${info.kind === "screen" ? "画面" : "ダイアログ"}から始める。閉じていれば開く${sample ? "。渡すレコードは「この画面のプレビュー」の「表示するデータ」" : ""}）`}
             onClick={(e) => startHere(e, c.id, params)}
           >
             <span aria-hidden="true">▷</span>
@@ -474,15 +497,17 @@ function ScreenEditor({
             </p>
           )}
         </section>
-        {selectedNode && findNode(c.root, selectedNode) ? (
-          <NodePanel
-            // 部品を選び直したら入力欄を作り直す（前の部品の値が残らないように）
-            key={selectedNode}
-            project={project}
-            container={c}
-            node={findNode(c.root, selectedNode)!}
-            check={checks.get(selectedNode)}
-          />
+        {node && help ? (
+          <ExprHelpContext.Provider value={help}>
+            <NodePanel
+              // 部品を選び直したら入力欄を作り直す（前の部品の値が残らないように）
+              key={node.id}
+              project={project}
+              container={c}
+              node={node}
+              check={checks.get(node.id)}
+            />
+          </ExprHelpContext.Provider>
         ) : (
           <section className="node-panel muted small" aria-label="部品の編集">
             {c.root
@@ -616,12 +641,12 @@ interface SampleHeld {
 const NO_FAILURE: readonly string[] = [];
 
 /**
- * その画面だけのプレビュー。レコードを使う画面は、見本のレコードを選ぶ。
+ * その画面だけのプレビュー。レコードを使う画面は、表示するデータを選ぶ。
  * 畳んでいる間は見出しだけを出す（region は残す）。実行状態はここに持つので、開き直しても続きから見える。
  *
  * 実行状態は編集のたびには作り直さない（プレビューの中の選択・入力中の値・開いたダイアログを残す）。
  * 作り直すのは、始めるときに写したものが変わったときだけ（preview/sample-runtime.ts）。
- * プレビューの中で別の画面へ進んだ・ダイアログを閉じた・アクションが失敗した・見本のレコードを削除したときは、
+ * プレビューの中で別の画面へ進んだ・ダイアログを閉じた・アクションが失敗した・表示しているレコードを削除したときは、
  * 見出しと枠の間に帯で知らせる。
  */
 function SamplePreview({
@@ -637,12 +662,12 @@ function SamplePreview({
   project: Project;
   info: ContainerRef;
   open: boolean;
-  /** 見本にできるレコード（レコードを受け取らない画面なら undefined）。 */
+  /** 表示するデータに選べるレコード（レコードを受け取らない画面なら undefined）。 */
   sample: SampleRecords | undefined;
-  /** 選んでいる見本のレコード（主キー。"" はレコードなし）。 */
+  /** 選んでいるレコード（主キー。"" はレコードなし）。 */
   sampleId: string;
   onSampleId: (id: string) => void;
-  /** 見本のレコードから作った、この画面に渡すパラメータ。 */
+  /** 選んでいるレコードから作った、この画面に渡すパラメータ。 */
   params: Record<string, unknown>;
   /** 木で選んでいる部品（プレビューの同じ部品に枠を出す）。 */
   selectedNode: string | undefined;
@@ -725,21 +750,25 @@ function SamplePreview({
           </button>
         )}
         {open && sample && (
-          <select
-            aria-label="見本のレコード"
-            value={sampleId}
-            onChange={(e) => onSampleId(e.target.value)}
-          >
-            <option value="">（レコードなし・作成）</option>
-            {sample.records.map((r) => {
-              const id = sampleKey(sample, r);
-              return (
-                <option key={id} value={id}>
-                  {String(r[sample.entity.displayField ?? sample.entity.primaryKey] ?? id)}（{id}）
-                </option>
-              );
-            })}
-          </select>
+          <label className="sample-data">
+            <span>表示するデータ</span>
+            <select
+              aria-label="表示するデータ"
+              title="この画面が受け取るレコード。式の結果も、このデータで出す"
+              value={sampleId}
+              onChange={(e) => onSampleId(e.target.value)}
+            >
+              <option value="">（レコードなし・作成）</option>
+              {sample.records.map((r) => {
+                const id = sampleKey(sample, r);
+                return (
+                  <option key={id} value={id}>
+                    {sampleName(sample, r)}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
         )}
         {open && (
           // ヘッダーの「↷ やり直す」（編集のやり直し）と紛れないよう、区画と同じ「最初から」にする

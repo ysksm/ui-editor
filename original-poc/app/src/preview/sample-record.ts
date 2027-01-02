@@ -4,8 +4,8 @@ import type { Container, Entity, Project } from "@ui-editor/poc-model";
 type DataRecord = ReturnType<typeof listRecords>[number];
 
 /**
- * 画面・ダイアログが「そのエンティティのレコード 1 件」をパラメータで受け取るときの、見本にできるレコード
- * （「この画面のプレビュー」の見本のレコード・「ここからプレビュー」で渡す値）。受け取らなければ undefined。
+ * 画面・ダイアログが「そのエンティティのレコード 1 件」をパラメータで受け取るときの、渡せるレコード
+ * （「この画面のプレビュー」の「表示するデータ」。「ここからプレビュー」でも同じものを渡す）。受け取らなければ undefined。
  */
 export interface SampleRecords {
   /** レコードを受け取るパラメータの名前。 */
@@ -23,18 +23,30 @@ export function sampleRecords(project: Project, container: Container): SampleRec
   return { param, entity, records: listRecords(project, project.data, entity.id) };
 }
 
-/** レコードの主キー（見本のレコードの選択肢の値）。 */
+/** レコードの主キー（「表示するデータ」の選択肢の値）。 */
 export function sampleKey(sample: SampleRecords, record: DataRecord): string {
   return String(record[sample.entity.primaryKey]);
 }
 
-/** はじめに選ぶ見本のレコード（先頭。無ければ ""）。 */
+/** レコードの呼び名（「コアスイッチ A（dev-001）」）。 */
+export function sampleName(sample: SampleRecords, record: DataRecord): string {
+  const key = sampleKey(sample, record);
+  return `${String(record[sample.entity.displayField ?? sample.entity.primaryKey] ?? key)}（${key}）`;
+}
+
+/** 選んでいるレコードの呼び名。「レコードなし」（""）・見つからないなら undefined。 */
+export function chosenName(sample: SampleRecords, key: string): string | undefined {
+  const record = key === "" ? undefined : sample.records.find((r) => sampleKey(sample, r) === key);
+  return record && sampleName(sample, record);
+}
+
+/** はじめに選ぶレコード（先頭。無ければ ""）。 */
 export function defaultSample(sample: SampleRecords | undefined): string {
   const first = sample?.records[0];
   return sample && first ? sampleKey(sample, first) : "";
 }
 
-/** 見本のレコード（主キー。"" はレコードなし）を、画面・ダイアログに渡すパラメータにする。 */
+/** 選んだレコード（主キー。"" はレコードなし）を、画面・ダイアログに渡すパラメータにする。 */
 export function sampleParams(
   sample: SampleRecords | undefined,
   key: string,

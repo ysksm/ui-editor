@@ -25,6 +25,7 @@ export function CommitInput({
   settle,
   problem,
   note,
+  adornment,
   className,
   onKeyDown,
   ...rest
@@ -38,6 +39,8 @@ export function CommitInput({
   problem?: string | undefined;
   /** 注記（中にボタンを置ける）。 */
   note?: ReactNode;
+  /** 欄のすぐ後ろに置くもの（式の欄の「候補」のボタンなど）。 */
+  adornment?: ReactNode;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur">) {
   // ストアは無くてもよい（欄だけの単体テスト）。useEditor は無いと投げるので、コンテキストを直接読む
   const store = useContext(EditorContext);
@@ -85,6 +88,7 @@ export function CommitInput({
       style={held ? { minHeight: held.height } : undefined}
     >
       <input {...rest} {...field.inputProps} aria-invalid={error ? true : undefined} />
+      {adornment}
       {error ? (
         <span className="field-error" hidden={waiting}>
           {messageLines(error)}

@@ -179,6 +179,11 @@ describe("escapeIsFree（Escape を「部品を選ぶ」の解除に使ってよ
 
   it("打ちかけの欄の Escape（値を戻す）は横取りしない", () => {
     expect(escapeIsFree(esc(el(`<input data-t data-draft="dirty" value="a" />`)))).toBe(false);
+    // 式の候補の一覧が出ている欄（その Escape は一覧を閉じる）
+    const combo = (open: boolean) =>
+      el(`<input data-t role="combobox" aria-expanded="${open}" data-draft="clean" value="a" />`);
+    expect(escapeIsFree(esc(combo(true)))).toBe(false);
+    expect(escapeIsFree(esc(combo(false)))).toBe(true);
   });
 
   it("エディタのモーダルが開いている間は使わない（プレビューの中のアプリのダイアログは数えない）", () => {

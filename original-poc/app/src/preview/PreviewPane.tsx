@@ -164,7 +164,7 @@ export function PreviewPane() {
         <div className="preview-toolbar-ops">
           <button
             onClick={resetData}
-            title="プレビューで変えたデータを、元のサンプルデータに戻す（選択も外れる。画面はそのまま）"
+            title="プレビューで変えたデータを、今のサンプルデータに戻す（選択も外れる。画面はそのまま）"
           >
             データをリセット
           </button>
@@ -320,7 +320,7 @@ export function FrameView({
           // 帯が狭いと省略されるので、title は本文（どのパラメータか）から始める
           <span
             className="pv-frame-missing"
-            title={`${missingText(band.missing)}。必須のパラメータに値が入っていません。ここへ来る遷移の「渡す値」（「この画面のプレビュー」では見本のレコード）を確かめてください`}
+            title={`${missingText(band.missing)}。必須のパラメータに値が入っていません。ここへ来る遷移の「渡す値」（「この画面のプレビュー」では「表示するデータ」）を確かめてください`}
           >
             {missingText(band.missing)}
           </span>

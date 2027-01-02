@@ -831,7 +831,6 @@ describe("テンプレートを適用: 置き換わる部品から出ている�
     // 離した後の Enter は通る（押し直せる）
     fireEvent.keyUp(applyButton(), { key: "Enter" });
     expect(fireEvent.keyDown(applyButton(), { key: "Enter" })).toBe(true);
-    expect(fireEvent.keyDown(applyButton(), { key: "Enter", repeat: true })).toBe(true);
     expect(past(store)).toBe(0);
     // マウスで押した後（Enter を離す合図が来ない）でも、次の Enter は通る
     apply();

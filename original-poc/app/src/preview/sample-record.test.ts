@@ -6,7 +6,7 @@ import { defaultSample, sampleKey, sampleParams, sampleRecords } from "./sample-
 const project = loadExample();
 const container = (id: string) => findContainer(project, id)!.container;
 
-describe("見本のレコード", () => {
+describe("表示するデータ", () => {
   it("レコードを受け取る画面・ダイアログは、そのパラメータと先頭のレコードが分かる", () => {
     const detail = sampleRecords(project, container("deviceDetail"))!;
     expect(detail.param).toBe("deviceId");
@@ -25,7 +25,7 @@ describe("見本のレコード", () => {
     expect(sampleParams(sampleRecords(project, container("deviceDetail")), "")).toEqual({});
   });
 
-  it("レコードを受け取らない画面は、見本なし・パラメータなし", () => {
+  it("レコードを受け取らない画面は、選ぶものなし・パラメータなし", () => {
     const list = sampleRecords(project, container("devices"));
     expect(list).toBeUndefined();
     expect(defaultSample(list)).toBe("");

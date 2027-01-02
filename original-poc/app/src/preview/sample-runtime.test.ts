@@ -42,7 +42,7 @@ describe("「この画面のプレビュー」の実行状態を作り直すと�
     expect(stale(held, other, "devices")).toBe(false);
   });
 
-  it("見本のレコード・役割・エンティティ・パラメータの定義が変わったら作り直す", () => {
+  it("表示するデータ・役割・エンティティ・パラメータの定義が変わったら作り直す", () => {
     const project = loadExample();
     const held = hold(project, "deviceDetail", { deviceId: "dev-001" });
     expect(stale(held, project, "deviceDetail", { deviceId: "dev-001" })).toBe(false);

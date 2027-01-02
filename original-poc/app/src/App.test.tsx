@@ -75,6 +75,34 @@ describe("App", () => {
     expect(screen.getByRole("table", { name: "機器 のレコード" })).toBeTruthy();
   });
 
+  it("押したままの Enter では、ボタンを 1 回だけ押す（行の「削除」で、次の行まで続けて消えない）", () => {
+    renderApp("data");
+    const remove = () => screen.getByRole("button", { name: "dev-001 を削除" });
+    expect(pressed(remove(), { key: "Enter" })).toBe(false);
+    expect(pressed(remove(), { key: "Enter", repeat: true })).toBe(true);
+    // ほかのキーと、ボタンでないもの（欄）には手を出さない
+    expect(pressed(remove(), { key: "Tab", repeat: true })).toBe(false);
+    expect(pressed(nameInput(), { key: "Enter", repeat: true })).toBe(false);
+  });
+
+  it("部品の ↑ ↓ は、Enter を押している間、続けて動かせる", () => {
+    const store = renderApp("screen");
+    act(() => store.getState().select({ kind: "node", container: "deviceDetail", node: "status" }));
+    for (const name of ["部品を上へ", "部品を下へ"])
+      expect(pressed(screen.getByRole("button", { name }), { key: "Enter", repeat: true })).toBe(
+        false,
+      );
+  });
+
+  it("プレビューの中のアプリのボタンは、ブラウザの動きのまま", () => {
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
+    const inApp = within(screen.getByRole("complementary", { name: "プレビュー" }))
+      .getAllByRole("button")
+      .find((b) => b.closest(".pv-frame"))!;
+    expect(pressed(inApp, { key: "Enter", repeat: true })).toBe(false);
+  });
+
   it("プロジェクト名を変えると Undo / Redo できる（ショートカットも）", () => {
     const store = renderApp();
     const input = screen.getByLabelText("プロジェクト名") as HTMLInputElement;
