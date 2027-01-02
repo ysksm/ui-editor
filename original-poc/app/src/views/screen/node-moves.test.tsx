@@ -52,7 +52,7 @@ const choose = (label: string | RegExp) =>
       name: label,
     }),
   );
-const adder = () => within(outline()).getByLabelText("部品を追加") as HTMLSelectElement;
+const adder = () => within(outline()).getByRole("button", { name: "部品を追加" });
 const rootOf = (store: Store, container: string) =>
   [...store.getState().project.screens, ...store.getState().project.dialogs].find(
     (c) => c.id === container,
@@ -329,95 +329,8 @@ describe("部品を削除する（パネルの ×）", () => {
     expect(rootOf(store, "deviceDelete")).toBeUndefined();
     expect(store.getState().selection).toEqual({ kind: "container", id: "deviceDelete" });
     expect(document.activeElement).toBe(adder());
-    // 「削除する」を Enter で押したままにしても、繰り返しは、移った先の選ぶ欄に届かない（離すまで止める）
+    // 「削除する」を Enter で押したままにしても、繰り返しは、移った先のボタンを押さない
     expect(fireEvent.keyDown(adder(), { key: "Enter", repeat: true })).toBe(false);
-    fireEvent.keyUp(adder(), { key: "Enter" });
-    expect(fireEvent.keyDown(adder(), { key: "Enter", repeat: true })).toBe(true);
-  });
-});
-
-describe("「＋ 部品を追加…」: 入る場所を出す", () => {
-  const groups = () =>
-    [...adder().querySelectorAll("optgroup")].map((g) => [
-      g.label,
-      [...g.querySelectorAll("option")].map((o) => o.value),
-    ]);
-  const TYPES = [
-    "Box",
-    "Text",
-    "Button",
-    "TextInput",
-    "NumberInput",
-    "Checkbox",
-    "Select",
-    "Table",
-  ];
-
-  it("組の見出しと title に、足した部品が入る場所を出す。選択肢は「型名（日本語）」", () => {
-    renderAt("deviceDetail");
-    expect(groups()).toEqual([["いちばん上（page）の末尾に入れる", TYPES]]);
-    expect(adder().title).toBe("いちばん上（page）の末尾に入れる");
-    expect([...adder().querySelectorAll("option")].map((o) => o.textContent)).toEqual([
-      "＋ 部品を追加…",
-      "Box（入れ物）",
-      "Text（文字）",
-      "Button（ボタン）",
-      "TextInput（文字の入力）",
-      "NumberInput（数値の入力）",
-      "Checkbox（チェック）",
-      "Select（選択）",
-      "Table（表）",
-    ]);
-    pick("model");
-    expect(groups()).toEqual([["model の後ろに置く", TYPES]]);
-    pick("page");
-    expect(groups()).toEqual([["page の中の末尾に入れる", TYPES]]);
-    // いちばん上でない Box を選んでいるときだけ 2 組（2 組目の value だけ after: が付く）
-    pick("toolbar");
-    expect(groups()).toEqual([
-      ["toolbar の中の末尾に入れる", TYPES],
-      ["toolbar の後ろに置く", TYPES.map((t) => `after:${t}`)],
-    ]);
-    expect(adder().title).toBe("toolbar の中の末尾に入れる／toolbar の後ろに置く");
-  });
-
-  it("2 組目を選ぶと、選んでいる Box の後ろに入る。足した部品を選び、その行へフォーカスを移す", () => {
-    const store = renderAt("devices");
-    pick("toolbar");
-    adder().focus();
-    fireEvent.change(adder(), { target: { value: "after:Text" } });
-    expect(childIds(store, "devices", "page")).toEqual(["title", "toolbar", "text1", "table"]);
-    expect(selected(store)).toBe("text1");
-    expect(focusedRow()).toBe("text1");
-    expect(adder().value).toBe("");
-    expect(past(store)).toBe(1);
-    // 1 組目（型名のままの value）は、今までどおり Box の中の末尾
-    pick("toolbar");
-    fireEvent.change(adder(), { target: { value: "Button" } });
-    expect(childIds(store, "devices", "toolbar")).toEqual(["edit", "toDashboard", "button1"]);
-    expect(focusedRow()).toBe("button1");
-  });
-
-  it("中身の無い画面では、Box（page）から作ることを言う", () => {
-    const store = renderAt("deviceDetail", (p) => removeNode(p, "deviceDetail", "page"));
-    expect(groups()).toEqual([["Box（page）を作って、その中に入れる", TYPES]]);
-    fireEvent.change(adder(), { target: { value: "Text" } });
-    expect(rootOf(store, "deviceDetail")).toMatchObject({ id: "page", type: "Box" });
-    expect(focusedRow()).toBe("text1");
-  });
-
-  it("弾かれた打ちかけを持ったまま足すと、お知らせに理由が出る（黙って捨てない）", () => {
-    const store = renderAt("devices");
-    pick("toDashboard");
-    const id = within(panel()).getByLabelText("部品の id") as HTMLInputElement;
-    id.focus();
-    fireEvent.change(id, { target: { value: "edit" } });
-    fireEvent.blur(id);
-    expect(within(panel()).getByText('"edit" は既にあります')).toBeTruthy();
-    fireEvent.change(adder(), { target: { value: "Text" } });
-    expect(selected(store)).toBe("text1");
-    expect(noticeText()).toBe('部品の id: "edit" は既にあります（変更していません）');
-    expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeTruthy();
   });
 });
 
@@ -590,9 +503,8 @@ describe("中身の木: キーボードで使う", () => {
   it("足した直後に元に戻すと、フォーカスは「部品を追加」へ戻る（行と一緒に消えて、body に落ちない）", () => {
     const store = renderAt("deviceDetail");
     pick("model");
-    adder().focus();
-    // 葉を選んでいるとき、足した部品はその後ろに入る（組は 1 つ。value は型名のまま）
-    fireEvent.change(adder(), { target: { value: "Text" } });
+    fireEvent.click(adder());
+    fireEvent.click(screen.getByRole("option", { name: /^Text（/ }));
     expect(childIds(store, "deviceDetail", "page").slice(0, 3)).toEqual([
       "title",
       "model",
@@ -680,7 +592,7 @@ describe("テンプレートを適用: 置き換わる部品から出ている�
     );
   });
 
-  it("本物の Box で包んだ仮の部品の遷移は引き継がれない: 数を言う（残る遷移が無ければ、「残ります」と言わない）", () => {
+  it("本物の Box で包んだ仮の部品も残る: 「残ります」と言い、置き換えた後も遷移がある", () => {
     // 中身の無い画面から遷移を引き（仮の page と仮のボタン btn1）、btn1 を「包む」（本物の box1 の中へ）
     const store = renderAt("devices", (p) => {
       addContainer(p, "screen", { id: "fresh", name: "新しい画面" });
@@ -692,8 +604,10 @@ describe("テンプレートを適用: 置き換わる部品から出ている�
     fireEvent.change(screen.getByLabelText("エンティティ"), { target: { value: "Device" } });
     apply();
     expect(confirmText()).toBe(
-      "当てるテンプレート: 詳細（機器）\n「新しい画面」の中身（仮の部品でない部品 1 個: box1）がテンプレートで置き換わります。仮の部品の遷移 1 本も、引き継げずに消えます。続けますか？（元に戻すで戻せます）",
+      "当てるテンプレート: 詳細（機器）\n「新しい画面」の中身（仮の部品でない部品 1 個: box1）がテンプレートで置き換わります。仮の部品（遷移）は残ります。続けますか？（元に戻すで戻せます）",
     );
+    fireEvent.click(inConfirm("置き換える"));
+    expect(childIds(store, "fresh", "toolbar")).toEqual(["btn1"]);
   });
 
   it("「やめる」・Esc では何も変わらず、「置き換える」で置き換わる。どちらも、後は「テンプレートを適用」へ戻る", () => {

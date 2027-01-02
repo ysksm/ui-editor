@@ -1,8 +1,7 @@
 import {
-  addNode,
-  BUILTIN_NODE_TYPES,
   eventLabel,
   findNode,
+  parentOf,
   type Container,
   type Node,
   type Project,
@@ -23,11 +22,11 @@ import { nodeShortcut, type NodeShortcut } from "../../commands/shortcuts";
 import { briefAction, describeAction } from "../../components/actions/describe";
 import { isComposingKey } from "../../components/form/useCommitField";
 import { NodeHoverContext, useHoveredNode } from "../../preview/node-hover";
-import { useEditor, useEditorStore } from "../../state/store";
-import { addPlaces, chosenAdd, NODE_TYPE_LABELS } from "./add-place";
+import { useEditor } from "../../state/store";
+import { AddNode } from "./AddNode";
 import { nodeTrail } from "./Crumbs";
 import { copyBlocked, moveChoices, type MoveKind } from "./move-node";
-import { makeNode, useNodeActions } from "./node-actions";
+import { useNodeActions } from "./node-actions";
 import { treeReasons, type NodeChecks } from "./node-check";
 import { nodePlace, nodeSummary, rowKeeper, shownNodes } from "./outline";
 import {
@@ -36,6 +35,7 @@ import {
   outlineRows,
   swallowEnterRepeat,
 } from "./outline-focus";
+import { useRowDrag, type RowDrag } from "./useRowDrag";
 
 /** 木の行が扱うキー（行そのものにフォーカスがあり、修飾キーを押していないとき）。 */
 const ROW_KEYS = new Set([
@@ -84,7 +84,7 @@ function useRowFocusHandoff() {
  *
  * 木の作法は WAI-ARIA の tree に合わせる: Tab で止まる行は 1 つ（選んでいる部品）で、↑ ↓・Home・End で見えている行を選び、
  * → で Box を開くか中へ、← で畳むか親へ、Enter でパネルの欄へ移る。Box の前の印（▾）を押しても、畳む・開く。
- * 組み替えも行の上でできる: 修飾キーつきの矢印などと、右クリック（Shift+F10）のメニュー（NodeMenu.tsx）。
+ * 組み替えも行の上でできる: 修飾キーつきの矢印などと、右クリック（Shift+F10）のメニュー（NodeMenu.tsx）、ドラッグ（useRowDrag.tsx）。
  * 誤り（検証のエラー・式の誤り）のある部品の行には、印（⚠）を付ける（畳んだ Box には、中の部品の分も）。
  */
 export function OutlinePane({
@@ -104,7 +104,6 @@ export function OutlinePane({
   /** 部品のメニューを開く（開く部品は、先に選んである）。 */
   onMenu: (node: string, box: DOMRect) => void;
 }) {
-  const store = useEditorStore();
   const select = useEditor((s) => s.select);
   const setNodesOpen = useEditor((s) => s.setNodesOpen);
   const setNotice = useEditor((s) => s.setNotice);
@@ -160,11 +159,17 @@ export function OutlinePane({
       list.removeEventListener("scroll", keeper.scrolled);
     };
   }, [selectedNode, place, hasRoot]);
-  // 木が消えるとき（画面・ビューを替えた）に、光らせたままにしない
-  useEffect(() => () => hover?.setState({ at: null }), [hover]);
 
-  // 「部品を追加」で足した部品が入る場所（今の選択から決まる。screen/add-place.ts）
-  const places = addPlaces(c.root, selectedNode);
+  const list = useRef<HTMLUListElement>(null);
+  const { drag, grab, ghost } = useRowDrag({ root: c.root, closed, list, onDrop: actions.drop });
+  // 引いている間は、どの行の上にいても、引いている部品を中央で光らせておく。
+  // 終わったときと、木が消えるとき（画面・ビューを替えた）に、光らせたままにしない
+  const dragged = drag?.node.id;
+  useEffect(() => {
+    if (dragged) hover?.setState({ at: { container: c.id, node: dragged, from: "tree" } });
+    return () => hover?.setState({ at: null });
+  }, [hover, c.id, dragged]);
+
   // Tab で木に入ったときに止まる行は 1 つ: 選んでいる部品。選んでいなければ、いちばん上の部品
   const tabStop = (selectedNode !== undefined && findNode(c.root, selectedNode)) || c.root;
   const choose = (node: string) => select({ kind: "node", container: c.id, node });
@@ -264,42 +269,26 @@ export function OutlinePane({
     <section className="node-outline" id={id} aria-label="中身" ref={outlineRef}>
       <h4>
         中身
-        {/* 足した部品が入る場所を、組の見出しに出す（開く前にも読めるように、同じ文を title にも）。
-            ふつうは 1 組。いちばん上でない Box を選んでいるときだけ、中と後ろの 2 組 */}
-        <select
-          aria-label="部品を追加"
-          title={places.map((place) => place.label).join("／")}
-          value=""
-          onChange={(e) => {
-            const chosen = chosenAdd(e.target.value, places);
-            if (!chosen) return;
-            const { type, place } = chosen;
-            makeNode(store, c.id, `${type} を追加`, (d) =>
-              addNode(d, c.id, type, { parent: place.parent, index: place.index }),
-            );
-          }}
-        >
-          <option value="">＋ 部品を追加…</option>
-          {places.map((place) => (
-            <optgroup key={place.prefix} label={place.label}>
-              {BUILTIN_NODE_TYPES.map((t) => (
-                <option key={t} value={`${place.prefix}${t}`}>
-                  {NODE_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <AddNode container={c.id} root={c.root} selected={selectedNode} />
       </h4>
       {c.root ? (
         <ul
           role="tree"
           aria-label="中身"
+          ref={list}
+          onPointerDown={(e) => {
+            const id = nodeUnder(e);
+            const node = id === undefined ? undefined : findNode(c.root, id);
+            // いちばん上の部品は、動かす先が無い。開閉の印は、押すだけ
+            if (!node || !parentOf(c.root, node.id)) return;
+            if (!(e.target as Element).closest(".outline-twisty")) grab(e, node);
+          }}
           onMouseOver={(e) => {
+            if (dragged) return;
             const node = nodeUnder(e);
             hover?.setState({ at: node ? { container: c.id, node, from: "tree" } : null });
           }}
-          onMouseLeave={() => hover?.setState({ at: null })}
+          onMouseLeave={() => !dragged && hover?.setState({ at: null })}
           onContextMenu={(e) => {
             const node = nodeUnder(e);
             // 行の外では、ブラウザのメニューのまま
@@ -321,6 +310,7 @@ export function OutlinePane({
               tabStop,
               closed,
               checks,
+              drag,
               choose,
               setOpen,
               onRowKey,
@@ -336,6 +326,7 @@ export function OutlinePane({
             : "右の設定で役割とエンティティを選んでテンプレートを適用するか、フロー図で遷移を引いてください。"}
         </p>
       )}
+      {ghost}
     </section>
   );
 }
@@ -360,6 +351,8 @@ interface Tree {
   closed: ReadonlySet<string>;
   /** 部品ごとの誤り（検証のエラーか式の誤りがある部品の行に、印を付ける）。 */
   checks: NodeChecks;
+  /** 引いている行と、入る場所。 */
+  drag: RowDrag | null;
   choose: (id: string) => void;
   setOpen: (node: Node, open: boolean) => void;
   onRowKey: (e: KeyboardEvent<HTMLElement>, node: Node) => void;
@@ -378,6 +371,7 @@ function Outline({
   level,
   at,
   of,
+  line,
   tree,
 }: {
   node: Node;
@@ -385,6 +379,8 @@ function Outline({
   /** 兄弟の中での番号（0 から）と、兄弟の数。 */
   at: number;
   of: number;
+  /** 引いている行が入る位置の線を、この部品の前・後ろに引く。 */
+  line?: "before" | "after" | undefined;
   tree: Tree;
 }) {
   const eventsId = useId();
@@ -410,9 +406,12 @@ function Outline({
     node.placeholder && "placeholder",
     selected && "selected",
     lit && "lit",
+    tree.drag?.node.id === node.id && "dragged",
+    tree.drag?.place?.parent === node.id && "drop-into",
   ];
+  const drop = tree.drag?.place?.parent === node.id ? tree.drag.place.index : undefined;
   return (
-    <li role="none" data-row={node.id}>
+    <li role="none" data-row={node.id} className={line && `drop-${line}`}>
       {/* 行は 1 行に収める（id は残し、要約を先に省略する）。省略した全文は title で読める。
           要約の内側の span は、幅が 1 文字ぶんも無いときに切れ端を出さないために CSS が隠す。
           開閉の印（▾ ▸）と誤りの印（⚠）は CSS で描く（行の文字は変えない。QA・テストは行を文字で引く）。理由は title */}
@@ -488,6 +487,13 @@ function Outline({
               level={level + 1}
               at={i}
               of={children.length}
+              line={
+                drop === i
+                  ? "before"
+                  : drop === i + 1 && drop === children.length
+                    ? "after"
+                    : undefined
+              }
               tree={tree}
             />
           ))}

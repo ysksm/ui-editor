@@ -15,6 +15,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
+  addPart,
   addRelationFromPanel,
   checklist,
   commit,
@@ -39,12 +40,6 @@ const panel = () => p.getByRole("region", { name: "部品の編集" });
 const sample = () => p.getByRole("region", { name: "この画面のプレビュー" });
 const ids = async () => outline().locator(".outline-id").allInnerTexts();
 let stopApp = () => {};
-
-/** 部品を足し、パネルに出た id を返す。 */
-async function addNode(type) {
-  await outline().getByLabel("部品を追加").selectOption(type);
-  return panel().getByLabel("部品の id").inputValue();
-}
 
 /**
  * プレビューと生成アプリで同じ筋書きを流し、見えたもの（件数・文言）を記録する。
@@ -165,7 +160,7 @@ try {
     .getByRole("button", { name: /機器詳細/ })
     .click();
   await outline().getByText("toolbar", { exact: true }).click();
-  const button = await addNode("Button");
+  const button = await addPart(p, "Button");
   await commit(p, `文言（${button}）`, "全アラームを見る");
   const before = await ids();
   await panel().getByRole("button", { name: "部品を上へ" }).click();
@@ -177,13 +172,13 @@ try {
     `${before.join(",")} → ${after.join(",")}`,
   );
   await outline().getByText("page", { exact: true }).click();
-  const temp = await addNode("Text");
+  const temp = await addPart(p, "Text");
   await panel().getByRole("button", { name: "部品を削除" }).click();
   qa.check("部品を消せる", !(await ids()).includes(temp));
 
   // ---- バインディング（候補の補完。FR-UI-02）----
   await outline().getByText("page", { exact: true }).click();
-  const count = await addNode("Text");
+  const count = await addPart(p, "Text");
   const input = panel().getByLabel(`文言（${count}）`, { exact: true });
   const options = p.getByRole("listbox", { name: "式の候補" }).locator(".expr-option-name");
   await input.click();

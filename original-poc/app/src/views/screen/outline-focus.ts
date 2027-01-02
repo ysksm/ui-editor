@@ -4,19 +4,19 @@
  */
 
 /**
- * 木で選んでいる行へ移す（選んでいる行が無ければ、「部品を追加」の select へ）。
+ * 木で選んでいる行へ移す（選んでいる行が無ければ、「＋ 部品を追加…」のボタンへ）。
  * 行を見える位置へ送るのは、画面ビューの 1 か所（選択が変わったときの effect）に任せるので、ここでは送らない。
  */
 export function focusSelectedRow(): void {
   const outline = document.querySelector<HTMLElement>(".node-outline");
   const target =
     outline?.querySelector<HTMLElement>(".outline-row.selected") ??
-    outline?.querySelector<HTMLElement>("h4 select");
+    outline?.querySelector<HTMLElement>("h4 button");
   target?.focus({ preventScroll: true });
 }
 
 /**
- * 木へ移す: 選んでいる行・無ければ Tab で止まる行（いちばん上）・木が空なら「部品を追加」の select
+ * 木へ移す: 選んでいる行・無ければ Tab で止まる行（いちばん上）・木が空なら「＋ 部品を追加…」のボタン
  * （「探して開く」で画面を開いた後。部品を選ばずに開いても、続けて ↑ ↓ で選べる）。
  */
 export function focusOutline(): void {

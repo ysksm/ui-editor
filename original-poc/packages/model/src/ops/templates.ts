@@ -330,7 +330,7 @@ export function templateConflicts(container: Container): number {
  * 画面・ダイアログに役割とエンティティを設定し、テンプレートで中身を作る（FR-GEN-04 にも使う）。
  * - ランタイムがレコードを引く ref パラメータ（`deviceId` など）を足す。詳細・確認は必須、フォームは任意（無ければ作成）
  * - 入れ子のエンティティのフォームには、親を指す ref パラメータも足す（作成のときの親）
- * - 仮の部品は操作ボタンの並びに移して残す。一覧では、仮の表のイベント（行クリックなど）をテンプレートの表に移す
+ * - 仮の部品は（どの Box の中にあっても）操作ボタンの並びに移して残す。一覧では、仮の表のイベント（行クリックなど）をテンプレートの表に移す
  * - 仮の部品でない中身は置き換わる（エディタは templateConflicts で数を示して確かめる）
  */
 export function applyTemplate(
@@ -358,37 +358,22 @@ export function applyTemplate(
     if (parent) c.params[recordParamName(parent.parent)] ??= { type: "ref", entity: parent.parent };
   }
 
-  // 仮の部品を集める（仮の Box の中身もたどる）
+  // 仮の部品を集める（どの Box の中にあっても。仮の Box そのものは残さない）
   const carried: Node[] = [];
   let placeholderTableEvents: Node["events"];
-  const collect = (node: Node) => {
-    if (node.placeholder && node.type === "Box") {
-      node.children?.forEach(collect);
-    } else if (node.placeholder && node.type === "Table" && spec.kind === "list") {
+  if (c.root)
+    walkNodes(c.root, [], (node) => {
+      if (!node.placeholder || node.type === "Box") return;
+      if (node.type !== "Table" || spec.kind !== "list") {
+        carried.push(node);
+        return;
+      }
       // 仮の表のイベントは、テンプレートの表へ（同じイベントはつなげる）
       for (const [event, actions] of Object.entries(node.events ?? {})) {
         placeholderTableEvents ??= {};
         placeholderTableEvents[event] = [...(placeholderTableEvents[event] ?? []), ...actions];
       }
-    } else if (node.placeholder) {
-      carried.push(node);
-    }
-  };
-  if (c.root) {
-    if (c.root.placeholder) collect(c.root);
-    else
-      walkNodes(
-        c.root,
-        [],
-        (n) =>
-          void (
-            n.placeholder &&
-            n.type !== "Box" &&
-            (n.type !== "Table" || spec.kind !== "list") &&
-            carried.push(n)
-          ),
-      );
-  }
+    });
   const ctx: Ctx = { project: draft, container: c, kind: ref.kind, entity, carried: [] };
   const templateIds = new Set<string>();
   walkNodes(buildRoot(spec.kind, ctx), [], (n) => void templateIds.add(n.id));

@@ -14,7 +14,7 @@ import { confirmText, needsConfirm, removalOf, removedText, type Removal } from 
  *   （押したボタンがパネルごと消える・確認のボタンが消えるので、移さないと body に落ちる）。
  *   マウスで × を押して、すぐ消えたときは移さない（ポインタの操作の続きを妨げない）。
  * - 確認の「削除する」を Enter で押したままにしたときの繰り返しは、離すまで止める。移った先が行なら行が無視するが、
- *   いちばん上の部品を消したとき（選んでいる行が無い）は「部品を追加」の選ぶ欄へ移るので、そこへ届かせない。
+ *   いちばん上の部品を消したとき（選んでいる行が無い）は「＋ 部品を追加…」のボタンへ移るので、そこへ届かせない。
  */
 export function useRemoveNode(containerId: string): (nodeId: string, byKeyboard: boolean) => void {
   const store = useEditorStore();

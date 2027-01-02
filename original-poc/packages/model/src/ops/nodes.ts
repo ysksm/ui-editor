@@ -128,13 +128,16 @@ export function moveNodeInto(
   index?: number,
 ): void {
   const c = containerOf(draft, containerId);
-  const node = nodeOf(c, nodeId);
+  nodeOf(c, nodeId);
   const target = nodeOf(c, parentId);
   if (target.type !== "Box") throw new Error("子を持てるのは Box だけです");
+  const siblings = parentOf(c.root, nodeId)?.children;
+  if (!siblings) throw new Error("root は移せません");
+  // 抜くのは 1 つだけ（id が重複した、直す前の木でも、ほかの部品を消さない）
+  const at = siblings.findIndex((n) => n.id === nodeId);
+  const node = siblings[at]!;
   if (findNode(node, parentId)) throw new Error("自分の中には移せません");
-  const from = parentOf(c.root, nodeId);
-  if (!from) throw new Error("root は移せません");
-  from.children = from.children!.filter((n) => n.id !== nodeId);
+  siblings.splice(at, 1);
   target.children ??= [];
   target.children.splice(index ?? target.children.length, 0, node);
 }

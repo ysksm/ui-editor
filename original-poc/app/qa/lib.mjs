@@ -58,6 +58,8 @@ export async function openEditor() {
   await page.goto(URL_BASE);
   await page.evaluate("localStorage.clear()");
   await page.reload();
+  // 描かれるまで待つ（読み込みの直後に押したキーは、まだ誰も聞いていないことがある）
+  await page.getByRole("navigation", { name: "ビュー" }).waitFor();
   return { browser, page, errors };
 }
 
@@ -81,6 +83,19 @@ export async function commit(page, label, value) {
   const input = page.getByLabel(label, { exact: true });
   await input.fill(value);
   await input.press("Enter");
+}
+
+/**
+ * 画面ビューの「＋ 部品を追加…」の一覧から部品を足し、パネルに出た id を返す
+ * （入る場所が 2 つあれば、先に出るほう = 選んでいる Box の中の末尾）。
+ */
+export async function addPart(page, type) {
+  await page.getByRole("button", { name: "部品を追加" }).click();
+  await page
+    .getByRole("option", { name: new RegExp(`^${type}（`) })
+    .first()
+    .click();
+  return page.getByLabel("部品の id").inputValue();
 }
 
 /** 題材の 3 画面・2 ダイアログ（ステップ 1・2 の QA で使う）。 */

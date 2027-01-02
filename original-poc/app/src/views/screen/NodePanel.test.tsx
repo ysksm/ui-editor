@@ -22,6 +22,11 @@ function renderDetail() {
 const outline = () => screen.getByRole("region", { name: "中身" });
 const panel = () => screen.getByRole("region", { name: "部品の編集" });
 const sample = () => screen.getByRole("region", { name: "この画面のプレビュー" });
+/** 「＋ 部品を追加…」の一覧から足す（場所が 2 つあれば、先に出るほう）。 */
+const add = (type: string) => {
+  fireEvent.click(within(outline()).getByRole("button", { name: "部品を追加" }));
+  fireEvent.click(screen.getAllByRole("option", { name: new RegExp(`^${type}（`) })[0]!);
+};
 const detailRoot = (store: ReturnType<typeof renderDetail>) =>
   store.getState().project.screens.find((s) => s.id === "deviceDetail")!.root;
 const commit = (label: string, value: string) => {
@@ -34,9 +39,7 @@ describe("画面ビュー: 部品の編集", () => {
   it("選んだ Box にパレットから部品を足し、文言を変えるとプレビューに出る", () => {
     const store = renderDetail();
     fireEvent.click(within(outline()).getByText("toolbar"));
-    fireEvent.change(within(outline()).getByLabelText("部品を追加"), {
-      target: { value: "Button" },
-    });
+    add("Button");
     expect(store.getState().selection).toEqual({
       kind: "node",
       container: "deviceDetail",
@@ -169,9 +172,7 @@ describe("画面ビュー: 部品から遷移を作る・仮の部品の遷移�
       }),
     );
     fireEvent.click(within(outline()).getByText("toolbar"));
-    fireEvent.change(within(outline()).getByLabelText("部品を追加"), {
-      target: { value: "Button" },
-    });
+    add("Button");
     const group = () => within(panel()).getByRole("group", { name: "部品の遷移" });
     fireEvent.change(within(group()).getByLabelText("追加する遷移の遷移先"), {
       target: { value: "deviceEdit" },
@@ -250,7 +251,7 @@ const errorCount = (store: Store) => store.getState().issues.length;
 /** パレットから部品を足して、その id を返す（足した部品が選ばれる）。 */
 function addPart(store: Store, box: string, type: string): string {
   pick(box);
-  fireEvent.change(within(outline()).getByLabelText("部品を追加"), { target: { value: type } });
+  add(type);
   const selection = store.getState().selection;
   if (selection?.kind !== "node") throw new Error("部品が選ばれていません");
   return selection.node;

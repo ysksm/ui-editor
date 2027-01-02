@@ -37,6 +37,11 @@ const choose = () => fireEvent.click(tool("選ぶ"));
 const heading = () => sample().querySelector("h3")!.textContent;
 const list = () => screen.getByRole("navigation", { name: "画面とダイアログ" });
 const outlineIds = () => [...outline().querySelectorAll(".outline-id")].map((e) => e.textContent);
+/** 「＋ 部品を追加…」の一覧から、ボタンを足す（場所が 2 つあれば、先に出るほう）。 */
+const addButton = () => {
+  fireEvent.click(within(outline()).getByRole("button", { name: "部品を追加" }));
+  fireEvent.click(screen.getAllByRole("option", { name: /^Button（/ })[0]!);
+};
 
 describe("画面ビュー", () => {
   it("中身の木と、表示するデータでその画面だけのプレビューを出す", () => {
@@ -338,7 +343,7 @@ describe("画面ビュー: 中身の木", () => {
       expect(options).toMatchObject({ block: "nearest" });
       if (this.matches(".container-item")) listed.push(this.querySelector("code")?.textContent);
       else if (sample().contains(this)) shown.push(this.getAttribute("data-node"));
-      else sent.push(this.querySelector(".outline-id")?.textContent);
+      else if (outline().contains(this)) sent.push(this.querySelector(".outline-id")?.textContent);
     };
     try {
       const store = renderScreen();
@@ -346,9 +351,7 @@ describe("画面ビュー: 中身の木", () => {
       expect(sent).toEqual([]);
       fireEvent.click(within(outline()).getByText("toolbar"));
       expect(sent).toEqual(["toolbar"]);
-      fireEvent.change(within(outline()).getByLabelText("部品を追加"), {
-        target: { value: "Button" },
-      });
+      addButton();
       expect(sent).toEqual(["toolbar", "button1"]);
 
       const label = within(panel()).getByLabelText("文言（button1）");
@@ -389,9 +392,7 @@ describe("画面ビュー: 中身の木", () => {
     expect(sample().textContent).toContain("画面ビューの「＋ 部品を追加…」で部品を足すか");
 
     // 案内のとおりに足せる
-    fireEvent.change(within(outline()).getByLabelText("部品を追加"), {
-      target: { value: "Button" },
-    });
+    addButton();
     expect(outlineIds()).toEqual(["page", "button1"]);
     expect(store.getState().selection).toMatchObject({ kind: "node", node: "button1" });
   });

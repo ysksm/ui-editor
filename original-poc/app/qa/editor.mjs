@@ -5,6 +5,7 @@
  * - 使われている所: 下のパネルに並び、行でその場所を開く
  * - 画面ビューの中央: 「選ぶ」では押した部品を選び、「動かす」ではアプリが動く。左右の列の幅は仕切りで変わる
  * - 画面ビューの木: Box を畳む・開く、行と中央の部品が互いに光る、右クリックのメニューとキーで組み替える（ブラウザの戻る・ブックマークは起きない）
+ * - 部品を足す・動かす: 「＋ 部品を追加…」の一覧を打って絞る、木の行を引いて動かす（Esc で取りやめる）
  * - 画面ビューの右の列: 打ったままでも区分の見出しを 1 回で押せる・検証の行から畳んだ区分の中の欄が見える・アプリの state
  *
  *   pnpm --filter "./original-poc/**" build
@@ -12,7 +13,7 @@
  */
 /* global document -- ブラウザの中で動かす所（evaluate）で使う */
 import { writeFileSync } from "node:fs";
-import { checklist, ensurePreview, openEditor, OUT_DIR } from "./lib.mjs";
+import { addPart, checklist, ensurePreview, openEditor, OUT_DIR } from "./lib.mjs";
 
 const stop = await ensurePreview();
 const { browser, page: p, errors } = await openEditor();
@@ -101,7 +102,7 @@ try {
     await p.keyboard.press("ArrowDown");
     seen &&= await palette.evaluate((d) => {
       const row = d.querySelector('[aria-selected="true"]').getBoundingClientRect();
-      const list = d.querySelector(".palette-list").getBoundingClientRect();
+      const list = d.querySelector(".picker-list").getBoundingClientRect();
       return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
     });
   }
@@ -235,6 +236,59 @@ try {
   );
   for (let i = 0; i < 4; i++) await p.keyboard.press(`${MOD}+z`);
 
+  // 「＋ 部品を追加…」の一覧（打って絞る。2 つ目の場所 = 選んでいる Box の後ろ）
+  await row("toolbar").click();
+  await p.keyboard.press("Shift+Tab");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("ぼたん");
+  const picker = p.getByRole("dialog", { name: "部品を追加" });
+  const offered = await picker.locator(".picker-group, .add-node-type").allTextContents();
+  await p.screenshot({ path: `${OUT_DIR}editor-add-part.png` });
+  await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("Enter");
+  qa.check(
+    "「＋ 部品を追加…」は、打つと絞れて、入る場所ごとに並ぶ。Enter で足すと、足した部品の行へ移る",
+    offered.join() ===
+      "toolbar の中の末尾に入れる,Button（ボタン）,toolbar の後ろに置く,Button（ボタン）" &&
+      (await rows()).join() === "page,title,toolbar,edit,toDashboard,button1,table" &&
+      /button1/.test(await focused()),
+    await focused(),
+  );
+
+  // 行を引いて動かす
+  const toRow = async (id, part) => {
+    const at = await row(id).boundingBox();
+    await p.mouse.move(at.x + 60, at.y + at.height * part, { steps: 5 });
+  };
+  await toRow("button1", 0.5);
+  await p.mouse.down();
+  await toRow("toolbar", 0.5);
+  const overBox = await p.locator(".row-ghost").innerText();
+  await p.screenshot({ path: `${OUT_DIR}editor-drag.png` });
+  await toRow("title", 0.2);
+  const overTitle = await p.locator(".row-ghost").innerText();
+  await p.mouse.up();
+  qa.check(
+    "木の行を引くと、入る場所を言いながら付いてくる。放すとそこへ移り、その行にフォーカスがある",
+    /toolbar の中の末尾へ/.test(overBox) &&
+      /page の中の先頭へ/.test(overTitle) &&
+      (await rows()).join() === "page,button1,title,toolbar,edit,toDashboard,table" &&
+      /button1/.test(await focused()),
+    await focused(),
+  );
+  await toRow("table", 0.5);
+  await p.mouse.down();
+  await toRow("toolbar", 0.5);
+  await p.keyboard.press("Escape");
+  await p.mouse.up();
+  qa.check(
+    "引いている間の Esc で、取りやめる（放しても、動かず、選び直さない）",
+    (await p.locator(".row-ghost").count()) === 0 &&
+      (await rows()).join() === "page,button1,title,toolbar,edit,toDashboard,table" &&
+      (await outline.locator(".outline-row.selected .outline-id").innerText()) === "button1",
+  );
+  for (let i = 0; i < 2; i++) await p.keyboard.press(`${MOD}+z`);
+
   // 右の列の区分（内容・見た目・動作）と、アプリの state
   const openScreen = (name) =>
     p.getByRole("navigation", { name: "画面とダイアログ" }).getByRole("button", { name }).click();
@@ -288,8 +342,7 @@ try {
 
   // アクションをフォームで組み、そのまま動かす（ボタンを押すと、上で足した state が変わる）
   await outline.getByText("page", { exact: true }).click();
-  await outline.getByLabel("部品を追加").selectOption("Button");
-  const added = await p.getByLabel("部品の id").inputValue();
+  const added = await addPart(p, "Button");
   const add = inspector.getByRole("button", { name: "押したときのアクションを追加" });
   await add.focus();
   await p.keyboard.press("ArrowDown");
