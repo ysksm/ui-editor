@@ -1,4 +1,9 @@
-import { extractTransitions, type Action, type Project } from "@ui-editor/poc-model";
+import {
+  createEmptyProject,
+  extractTransitions,
+  type Action,
+  type Project,
+} from "@ui-editor/poc-model";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../example";
 import { issueTarget } from "./issue-target";
@@ -29,7 +34,6 @@ describe("issueTarget", () => {
       view: "er",
       selection: null,
     });
-    expect(opens(project, { path: ["state", "selection"] })).toBeUndefined();
     // 最初の画面の指定は、その画面（無い画面を指しているときは、選ぶものが無い）
     expect(opens(project, { path: ["entry"] })).toEqual({
       view: "flow",
@@ -194,10 +198,16 @@ describe("issueTarget", () => {
       view: "flow",
       selection: { kind: "container", id: "deviceDetail" },
     });
+    // 受け取るパラメータと state は、画面ビューの「画面の設定」にある（state は、先頭の画面で開く）
     expect(opens(project, { path: ["dialogs", 0, "params", "deviceId", "entity"] })).toEqual({
-      view: "flow",
+      view: "screen",
       selection: { kind: "container", id: "deviceEdit" },
     });
+    expect(opens(project, { path: ["state", "selection"] })).toEqual({
+      view: "screen",
+      selection: { kind: "container", id: "dashboard" },
+    });
+    expect(opens(createEmptyProject(), { path: ["state", "selection"] })).toBeUndefined();
     // どこからも遷移してこない画面（警告）
     expect(opens(project, { path: ["screens", 1] })).toEqual({
       view: "flow",
@@ -237,5 +247,11 @@ describe("issueTarget", () => {
     expect(goal(...toDevices)).toEqual([]);
     expect(goal("entities", 0, "id")).toBeUndefined();
     expect(goal("screens", 0, "path")).toBeUndefined();
+    expect(goal("dialogs", 0, "params", "deviceId", "entity")).toEqual([
+      "params",
+      "deviceId",
+      "entity",
+    ]);
+    expect(goal("state", "selection")).toEqual(["state", "selection"]);
   });
 });

@@ -20,6 +20,7 @@ import {
   baseAfterOperation,
   firstScreen,
   followProject,
+  followState,
   previewStale,
   promotionErrors,
   sameData,
@@ -326,6 +327,34 @@ describe("区画の実行状態をプロジェクトに追いかけさせる", (
     const link: PreviewLink = { runtime: null, base: null, untouched: false };
     const project = loadExample();
     expect(followProject(link, project, project.data)).toBe(link);
+  });
+});
+
+describe("動いているアプリの state を、定義に追いかけさせる", () => {
+  const rt = (state: RuntimeState["state"]) => ({ ...start(loadExample()), state });
+
+  it("足した名前は初期値で入れ、消した名前は外す。初期値を変えた名前は、動かして変えていなければ新しい初期値にする", () => {
+    const before = { a: 1, b: "x", gone: true };
+    const next = { a: 2, b: "y", added: [] };
+    expect(followState(rt({ a: 1, b: "打った", gone: false }), before, next).state).toEqual({
+      a: 2,
+      b: "打った",
+      added: [],
+    });
+  });
+
+  it("定義が変わらなければ・結果が同じなら、同じ物を返す（描き直さない）", () => {
+    const state = { a: [1] };
+    const now = rt({ a: [1] });
+    expect(followState(now, state, state)).toBe(now);
+    expect(followState(now, state, { a: [1] })).toBe(now);
+  });
+
+  it("初期値は写しで渡す（凍ったプロジェクトの値を、動いているアプリに持たせない）", () => {
+    const next = { list: [{ a: 1 }] };
+    const got = followState(rt({}), {}, next).state.list;
+    expect(got).toEqual(next.list);
+    expect(got).not.toBe(next.list);
   });
 });
 

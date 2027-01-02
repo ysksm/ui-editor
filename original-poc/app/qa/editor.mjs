@@ -4,6 +4,7 @@
  * - 「探して開く」: どこからでも ⌘K / Ctrl+K で開き、名前で引いて、開いた場所へフォーカスが移る。図の外のものは見える所へ
  * - 使われている所: 下のパネルに並び、行でその場所を開く
  * - 画面ビューの中央: 「選ぶ」では押した部品を選び、「動かす」ではアプリが動く。左右の列の幅は仕切りで変わる
+ * - 画面ビューの右の列: 打ったままでも区分の見出しを 1 回で押せる・検証の行から畳んだ区分の中の欄が見える・アプリの state
  *
  *   pnpm --filter "./original-poc/**" build
  *   pnpm --filter @ui-editor/poc-app qa:editor
@@ -190,12 +191,60 @@ try {
   await divider.dblclick();
   qa.check("仕切りをダブルクリックすると、既定の幅に戻る", (await width()) === before);
 
-  // お知らせは本体の下に出る（上に出すと、部品のパネルの × に重なって、続けて押せない）
+  // 右の列の区分（内容・見た目・動作）と、アプリの state
   const outline = p.getByRole("region", { name: "中身" });
+  const openScreen = (name) =>
+    p.getByRole("navigation", { name: "画面とダイアログ" }).getByRole("button", { name }).click();
+  const inspector = p.locator("#screen-inspector");
+  const section = (name) => inspector.locator(".section-head", { hasText: name });
+  const expanded = (name) => section(name).getAttribute("aria-expanded");
+  await openScreen(/機器詳細/);
+  await outline.getByText("model", { exact: true }).click();
+  await p.getByLabel("文言（model）").fill("{{ recrd.model }}");
+  const fold = await section("動作").boundingBox();
+  await p.mouse.move(fold.x + 40, fold.y + fold.height / 2);
+  await p.mouse.down();
+  await p.waitForTimeout(60);
+  await p.mouse.up();
+  qa.check(
+    "欄に打ったまま、下の区分の見出しを 1 回押すと、確定して畳まれる",
+    (await expanded("動作")) === "false" && /エラー 1/.test(await status.innerText()),
+  );
+  await section("内容").click();
+  await openScreen(/機器一覧/);
+  await status.getByRole("button", { name: /エラー 1/ }).click();
   await p
-    .getByRole("navigation", { name: "画面とダイアログ" })
-    .getByRole("button", { name: /機器詳細/ })
+    .getByRole("tabpanel", { name: "問題" })
+    .getByRole("button", { name: /recrd は定義されていません/ })
     .click();
+  await p.waitForTimeout(200);
+  const inView = await p.evaluate(() => {
+    const at = document.activeElement.getBoundingClientRect();
+    const box = document.querySelector("#screen-inspector").getBoundingClientRect();
+    return at.top >= box.top && at.bottom <= box.bottom;
+  });
+  qa.check(
+    "検証の行を押すと、畳んだ区分が開いて、見える所に出たその欄へフォーカスが移る",
+    (await expanded("内容")) === "true" && (await focused()) === "文言（model）" && inView,
+  );
+  await openScreen(/ダッシュボード/);
+  await inspector.getByRole("button", { name: "＋ state" }).click();
+  await p.keyboard.type("keyword");
+  await p.keyboard.press("Enter");
+  await p.getByLabel("state keyword の初期値").fill("コア");
+  await p.keyboard.press("Enter");
+  await outline.getByText("title", { exact: true }).click();
+  await p.getByLabel("文言（title）").fill("検索: {{ state.keyword }}");
+  await p.keyboard.press("Enter");
+  qa.check(
+    "足した state を式で使うと、初期値が中央の画面に出る",
+    (await canvas.getByText("検索: コア").count()) === 1,
+  );
+  await p.screenshot({ path: `${OUT_DIR}editor-sections.png` });
+  await section("動作").click();
+
+  // お知らせは本体の下に出る（上に出すと、部品のパネルの × に重なって、続けて押せない）
+  await openScreen(/機器詳細/);
   await outline.getByText("model", { exact: true }).click();
   const cross = await p.getByRole("button", { name: "部品を削除" }).boundingBox();
   for (let i = 0; i < 2; i++) {

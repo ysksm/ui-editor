@@ -73,10 +73,10 @@ function placeOf(e: Element): string {
     return prev?.tagName === "H4" ? "見出しの下" : "?";
   }
   if (e.classList.contains("event-issues"))
-    return e.previousElementSibling?.tagName === "H5" ? e.previousElementSibling.textContent! : "?";
-  // select・チェックボックスの欄: その欄の行（label.row）のすぐ後ろ
+    return e.previousElementSibling?.tagName === "H6" ? e.previousElementSibling.textContent! : "?";
+  // select・チェックボックスの欄: その欄の行（.prop-row）のすぐ後ろ
   const before = e.previousElementSibling;
-  const control = before?.matches("label.row") ? before.querySelector("select, input") : null;
+  const control = before?.matches(".prop-row") ? before.querySelector("select, input") : null;
   return control?.getAttribute("aria-label") ?? "?";
 }
 /** パネルに出ている文（誤り・注記）と、その場所。 */
@@ -365,13 +365,13 @@ describe("部品のパネル: 検証のエラーを、その欄の下に出す",
  */
 const FIELDS: Record<BuiltinNodeType, Record<string, string>> = {
   Box: { direction: "並び（probe）", gap: "間隔（probe）" },
-  Text: { text: "文言（probe）", variant: "見た目（probe）" },
+  Text: { text: "文言（probe）", variant: "見た目の種類（probe）" },
   Button: {
     label: "文言（probe）",
     requires: "要る選択（probe）",
     // 式（{{ を含む文字列）で持っているので、式の欄に出る
     disabled: "無効の式（probe）",
-    variant: "見た目（probe）",
+    variant: "見た目の種類（probe）",
   },
   TextInput: { label: "ラベル（probe）", value: "値（probe）", error: "エラー（probe）" },
   NumberInput: { label: "ラベル（probe）", value: "値（probe）", error: "エラー（probe）" },
@@ -384,7 +384,7 @@ const FIELDS: Record<BuiltinNodeType, Record<string, string>> = {
   Checkbox: { label: "ラベル（probe）", checked: "チェックの式（probe）" },
   Table: {
     rows: "行（probe）",
-    entity: "行のエンティティ（probe）",
+    entity: "行の種類（probe）",
     selectable: "行を選べる（probe）",
   },
 };

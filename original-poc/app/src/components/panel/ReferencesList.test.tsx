@@ -54,7 +54,7 @@ describe("使われている所", () => {
     });
     click("「機器の編集」のパラメータ deviceId");
     expect(store.getState()).toMatchObject({
-      view: "flow",
+      view: "screen",
       selection: { kind: "container", id: "deviceEdit" },
     });
     click("機器のデータ 5 件");

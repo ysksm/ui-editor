@@ -14,10 +14,15 @@ export interface SampleRecords {
   records: DataRecord[];
 }
 
-export function sampleRecords(project: Project, container: Container): SampleRecords | undefined {
-  const param = Object.entries(container.params ?? {}).find(
+/** 画面・ダイアログのレコード（`record`）を決めるパラメータ: 扱うエンティティを指す、最初の参照（poc-runtime の scope.ts と同じ決め方）。 */
+export function recordParam(container: Container): string | undefined {
+  return Object.entries(container.params ?? {}).find(
     ([, def]) => def.type === "ref" && def.entity === container.entity,
   )?.[0];
+}
+
+export function sampleRecords(project: Project, container: Container): SampleRecords | undefined {
+  const param = recordParam(container);
   const entity = project.entities.find((e) => e.id === container.entity);
   if (param === undefined || !entity) return undefined;
   return { param, entity, records: listRecords(project, project.data, entity.id) };

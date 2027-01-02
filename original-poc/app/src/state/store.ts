@@ -7,8 +7,10 @@ import { newFailures } from "../preview/failure";
 import { backTo, lostFrame, openingRuntime, showsNow, type SampleChoices } from "./canvas";
 import type { FileHandle } from "./files";
 import { applyEdit, EMPTY_HISTORY, redo, undo, type History, type Recipe } from "./history";
+import { fieldOf } from "./issue-node";
+import { sectionOf, type PanelSection } from "./panel-sections";
 import type { PanelTab } from "./panel-size";
-import { baseAfterOperation, followProject, type PreviewData } from "./preview-sync";
+import { baseAfterOperation, followProject, followState, type PreviewData } from "./preview-sync";
 import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
 import { projectIssues } from "./project-issues";
 import { targetAfterEdit } from "./reference-target";
@@ -48,7 +50,7 @@ export type Selection =
 export interface Place {
   view: ViewId;
   selection: Selection;
-  /** 部品・遷移から先の path（パネルが、この欄へフォーカスを移す）。 */
+  /** 部品・遷移・画面から先の path（パネルが、この欄へフォーカスを移す）。 */
   goal?: IssuePath | undefined;
 }
 
@@ -163,6 +165,8 @@ export interface EditorState {
    */
   outlineWidth: number;
   inspectorWidth: number;
+  /** 画面ビューの右の列で、畳んでいる区分（panel-sections.ts）。ファイルには書かない。 */
+  closedSections: readonly PanelSection[];
   /**
    * 画面ビューの中央を「動かす」にしているか（false = 「選ぶ」）。
    * 「選ぶ」の間は、中央を押すとその部品を選ぶ。「動かす」の間は、アプリとして動く。
@@ -233,6 +237,8 @@ export interface EditorState {
   setPreviewWidth: (width: number) => void;
   /** 画面ビューの左・右の列の幅を決める（利用者の選択として覚える）。 */
   setScreenColumns: (width: Partial<Pick<EditorState, "outlineWidth" | "inspectorWidth">>) => void;
+  /** 右の列の区分を、開く・畳む（利用者の選択として覚える）。 */
+  setSectionOpen: (section: PanelSection, open: boolean) => void;
   /** 区画の「部品を選ぶ」を入・切にする。 */
   setPicking: (on: boolean) => void;
   /**
@@ -335,7 +341,7 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
     project: r.project,
     history: r.history,
     dirty: true,
-    runtime: link.runtime,
+    runtime: link.runtime && followState(link.runtime, s.project.state, r.project.state),
     previewBase: link.base,
     previewPrior: link.prior ?? null,
     previewUntouched: link.untouched,
@@ -386,6 +392,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
     previewWidth: initial.previewWidth ?? PREVIEW_WIDTH_DEFAULT,
     outlineWidth: initial.outlineWidth ?? OUTLINE_WIDTH_DEFAULT,
     inspectorWidth: initial.inspectorWidth ?? INSPECTOR_WIDTH_DEFAULT,
+    closedSections: initial.closedSections ?? [],
     running: false,
     canvasLive: false,
     samples: {},
@@ -538,6 +545,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
           ),
         ),
       ),
+    setSectionOpen: (section, open) => set((s) => sections(s.closedSections, section, open)),
     setPicking: (on) => set({ picking: on }),
     setRunning: (on) =>
       set((s) => {
@@ -581,13 +589,20 @@ export function createEditorStore(initial: InitialState): EditorStore {
       // 画面ビューの場所は、ビュー・選択・画面ビューが覚える場所を 1 回で替える（どのビューからでも、そこが開く）
       if (view === "screen" && selection?.kind === "node")
         get().openInScreenView(selection.container, selection.node);
-      else if (view === "screen" && selection?.kind === "container")
+      else if (view === "screen" && selection?.kind === "container") {
         get().openInScreenView(selection.id);
-      else {
+        // 画面そのものの欄（パラメータ・state）へ移るなら、前に選んでいた部品を残さない（画面の設定を出す）
+        if (goal) get().select(selection);
+      } else {
         get().setView(view);
         get().select(selection);
       }
-      set({ fieldGoal: goal ?? null });
+      const section = goal && view === "screen" ? goalSection(goal) : undefined;
+      set((s) => ({
+        fieldGoal: goal ?? null,
+        // 行き先の欄が畳んだ区分にあれば、開いておく（隠れた欄には、フォーカスを移せない）
+        ...(section && sections(s.closedSections, section, true)),
+      }));
     },
   }));
   // 相手のあるお知らせ（about）を、その相手が変わったら消す。消すのはここ 1 か所:
@@ -604,6 +619,24 @@ export function createEditorStore(initial: InitialState): EditorStore {
     if (changed) store.setState({ notice: null });
   });
   return store;
+}
+
+/** 区分を開いた・畳んだ後の、畳んでいる区分（変わらなければ、何も変えない）。 */
+function sections(
+  closed: readonly PanelSection[],
+  section: PanelSection,
+  open: boolean,
+): Pick<EditorState, "closedSections"> | Record<string, never> {
+  if (closed.includes(section) !== open) return {};
+  return {
+    closedSections: open ? closed.filter((s) => s !== section) : [...closed, section],
+  };
+}
+
+/** 行き先の欄（画面ビューの部品・画面から先の path）がある区分（区分に入らない欄なら undefined）。 */
+function goalSection(goal: IssuePath): PanelSection | undefined {
+  const [head] = goal;
+  return head === "params" || head === "state" ? head : sectionOf(fieldOf(goal));
 }
 
 /** 画面ビューで開いている画面・ダイアログを、「表示するデータ」で開いた直後の実行状態。 */

@@ -44,7 +44,7 @@ export function NodeTransitions({
   };
   return (
     <div className="node-transitions" role="group" aria-label="部品の遷移">
-      <h5>遷移</h5>
+      <h6>遷移</h6>
       {own.length > 0 && (
         <ul className="transition-list" aria-label="この部品の遷移">
           {own.map((t) => (

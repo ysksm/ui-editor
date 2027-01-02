@@ -27,3 +27,12 @@ export function pluralize(s: string): string {
   if (/[^aeiou]y$/i.test(s)) return `${s.slice(0, -1)}ies`;
   return `${s}s`;
 }
+
+/** キーを 1 つ変えた写し（並びは変えない）。 */
+export function renameKey<T>(
+  record: Record<string, T>,
+  from: string,
+  to: string,
+): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).map(([k, v]) => [k === from ? to : k, v]));
+}

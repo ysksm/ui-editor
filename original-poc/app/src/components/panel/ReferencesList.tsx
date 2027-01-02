@@ -5,8 +5,9 @@ import { issueTarget } from "../../state/issue-target";
 import { useEditor, type Place } from "../../state/store";
 
 /**
- * 使われている所（下のパネル）: エンティティ・属性・画面・ダイアログを参照している所の一覧。行を押すと、そこを開く。
- * 調べるもの（ストアの references）は、ER・フローのパネルの「使われている所」と、「探して開く」で決める。
+ * 使われている所（下のパネル）: エンティティ・属性・画面・ダイアログ・パラメータ・state を参照している所の一覧。
+ * 行を押すと、そこを開く。調べるもの（ストアの references）は、ER・フローのパネルの「使われている所」・
+ * 画面の設定のパラメータと state の「使われている所（n）」・「探して開く」で決める。
  * 削除や id の変更の前に出す「影響」と同じ調べ方（model の findReferences）なので、数も同じになる。
  */
 export function ReferencesList() {
@@ -56,9 +57,16 @@ export function ReferencesList() {
 
 /** 調べているものの呼び名。もう無ければ undefined。 */
 function targetName(project: Project, target: ReferenceTarget): string | undefined {
+  if ("state" in target)
+    return Object.hasOwn(project.state, target.state) ? `state「${target.state}」` : undefined;
   if ("container" in target) {
     const ref = findContainer(project, target.container);
-    return ref && `${ref.kind === "screen" ? "画面" : "ダイアログ"}「${ref.container.name}」`;
+    if (!ref) return undefined;
+    const name = `${ref.kind === "screen" ? "画面" : "ダイアログ"}「${ref.container.name}」`;
+    if (target.param === undefined) return name;
+    return Object.hasOwn(ref.container.params ?? {}, target.param)
+      ? `${name}のパラメータ「${target.param}」`
+      : undefined;
   }
   const entity = project.entities.find((e) => e.id === target.entity);
   if (!entity || target.field === undefined) return entity && `エンティティ「${entity.name}」`;

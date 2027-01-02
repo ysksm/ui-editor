@@ -10,31 +10,31 @@ import {
   type Node,
   type Project,
 } from "@ui-editor/poc-model";
-import {
-  useCallback,
-  useContext,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-import { flushSync } from "react-dom";
+import { useCallback, useContext, useId, useMemo, useRef, type ReactNode } from "react";
 import { ActionListEditor } from "../../components/actions/ActionListEditor";
 import { BindingInput } from "../../components/form/BindingInput";
 import { CommitInput } from "../../components/form/CommitInput";
 import { ExprHelpContext } from "../../components/form/expr-help";
 import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
 import { FieldMessage } from "../../components/form/FieldMessage";
+import {
+  emptiedThenFocus,
+  enterThenFocus,
+  removeRowThenFocus,
+  thenFocus,
+  useFocusHandoff,
+} from "../../components/form/keep-focus";
 import { boxOf, useHeld } from "../../components/form/press-hold";
-import { isComposingKey } from "../../components/form/useCommitField";
 import { fieldLabel, fieldOf } from "../../state/issue-node";
+import { sectionOf, type NodeSection } from "../../state/panel-sections";
 import { useEditor } from "../../state/store";
 import { applyMove, canStep, moveChoices, moveLabel, type MoveKind } from "./move-node";
 import { eventMessage, fieldMessage, placeChecks, slotOf, type NodeCheck } from "./node-check";
 import { rowHelp } from "./node-help";
 import { NodeTransitions } from "./NodeTransitions";
+import { changedFrom, defaultOf } from "./prop-defaults";
+import { propHint } from "./prop-hints";
+import { PropRow } from "./PropRow";
 import {
   asText,
   BOOL_EFFECT,
@@ -57,11 +57,27 @@ import {
   type OptionRow,
   type Parsed,
 } from "./prop-values";
+import { Section } from "./Section";
 import { useRemoveNode } from "./useRemoveNode";
 
-const VARIANTS: Partial<Record<BuiltinNodeType, string[]>> = {
-  Text: ["title", "body", "caption"],
-  Button: ["primary", "secondary", "danger"],
+/** 見た目の種類（保存する値 → 呼び名）。既定のものを先頭に置く。 */
+const VARIANTS: Partial<Record<BuiltinNodeType, Readonly<Record<string, string>>>> = {
+  Text: { body: "本文", title: "見出し", caption: "注記" },
+  Button: { secondary: "控えめ", primary: "強調", danger: "危険" },
+};
+
+/** 区分ごとの、項目のある種類（無い種類では、区分ごと出さない。「動作」は、どの種類にもある）。 */
+const WITH: Record<"content" | "style", ReadonlySet<string>> = {
+  content: new Set<BuiltinNodeType>([
+    "Text",
+    "Button",
+    "TextInput",
+    "NumberInput",
+    "Select",
+    "Checkbox",
+    "Table",
+  ]),
+  style: new Set<BuiltinNodeType>(["Box", "Text", "Button"]),
 };
 
 /** 真偽として読む式の、効き方の文（結果の隣に出す）。 */
@@ -87,97 +103,15 @@ type MessageAt = (
 const exprOnly = (problem: string) => (text: string) =>
   text === "" || text.includes("{{") ? undefined : problem;
 
-/**
- * 保存して、その描画を済ませてから、フォーカスを移す。
- * 押したボタンが消える・欄が入れ替わる操作で、フォーカスを body に落とさないため。
- */
-function thenFocus(change: () => void, target: () => HTMLElement | null | undefined) {
-  flushSync(change);
-  const el = target();
-  el?.focus();
-  // 入れ替わった式の欄は、そのまま打ち直せるように中身を選ぶ（Tab で入ったときと同じ）。
-  // 選ぶと欄が末尾まで送られるので、長い式も先頭から読めるように戻す
-  if (el instanceof HTMLInputElement) {
-    el.select();
-    el.scrollLeft = 0;
-  }
-}
-
-type StandIn = () => HTMLElement | null | undefined;
-
-/**
- * 式の欄の onKeyDown: Enter の確定で欄そのものが消えたら（空にして項目を消した）、代わりの要素へフォーカスを移す。
- * Tab・クリックで抜けて確定したときは、何もしない（ブラウザが移した先に任せる。フォーカスが外れる途中では動かさない）。
- */
-const enterThenFocus = (standIn: StandIn) => (e: KeyboardEvent<HTMLInputElement>) => {
-  if (e.key !== "Enter") return;
-  const input = e.currentTarget;
-  // 確定（フォーカスが外れて保存される）の描画を済ませてから、欄が残っているかを見る
-  flushSync(() => {});
-  if (!input.isConnected) standIn()?.focus();
-};
-
-/**
- * 選択肢の式の欄の onKeyDown: enterThenFocus に加えて、空にした欄を Tab で抜けるときも、欄が消えたら代わりの要素へ移す。
- * Tab の行き先（すぐ後ろの「行に直す」）は欄と一緒に消えるので、ブラウザに任せると、フォーカスが body に落ちる。
- */
-const emptiedThenFocus = (standIn: StandIn) => (e: KeyboardEvent<HTMLInputElement>) => {
-  const forward = e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
-  if (!forward || isComposingKey(e) || e.currentTarget.value !== "")
-    return enterThenFocus(standIn)(e);
-  const input = e.currentTarget;
-  // ブラウザがフォーカスを移す前に確定して（フォーカスを外す）、欄が残るかを見る
-  flushSync(() => input.blur());
-  if (input.isConnected) {
-    // 欄が残った（確定しても形が替わらなかった）: 欄に戻して、Tab をそのまま進ませる
-    input.focus();
-    return;
-  }
-  e.preventDefault();
-  standIn()?.focus();
-};
-
-/**
- * 行（列・選択肢）を × で消す。押した × も一緒に消えたら（最後の行を消した）、残った最後の行の ×、
- * 行が無くなったら `add`（「＋」のボタン）へフォーカスを移す。途中の行の × は、今までどおり同じ位置の × に残る。
- */
-function removeRowThenFocus(pressed: HTMLElement, change: () => void, add: StandIn) {
-  const group = pressed.closest('[role="group"]');
-  flushSync(change);
-  if (pressed.isConnected) return;
-  const rest = group?.querySelectorAll<HTMLElement>(".column-row > button");
-  (rest?.[rest.length - 1] ?? add())?.focus();
-}
-
-/**
- * 欄の形が外から替わったとき（元に戻す・やり直すのショートカットなど）に、フォーカスを body に落とさない。
- * 返す ref を、形が替わると消える要素に付ける。フォーカスを中に持ったまま消えたら、その描画の後に `standIn` へ移す。
- */
-function useFocusHandoff(standIn: StandIn) {
-  /** フォーカスを中に持ったまま外された要素。 */
-  const lost = useRef<HTMLElement | null>(null);
-  // 付け外しのたびに呼ばれるので、いつも同じ関数にする（描画のたびに変わると、そのたびに外したことになる）
-  const ref = useCallback((el: HTMLElement | null) => {
-    if (!el) return;
-    // 開発時（StrictMode）は、出ている要素の ref を外して付け直す。付け直されたら、消えていない
-    if (lost.current === el) lost.current = null;
-    // 後始末は、要素を DOM から外す前に呼ばれる（フォーカスがまだ中にある）
-    return () => {
-      if (el.contains(document.activeElement)) lost.current = el;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    const el = lost.current;
-    lost.current = null;
-    // 本当に消えて、フォーカスが行き場を失ったときだけ（ほかの欄にいるフォーカスは奪わない）
-    if (el && !el.isConnected && document.activeElement === document.body) standIn()?.focus();
-  });
-  return ref;
-}
+/** 項目の行（見出し・説明・既定と違う値の印と「既定に戻す」）に渡すもの。 */
+type RowOf = (key: string, label: string) => Omit<Parameters<typeof PropRow>[0], "children">;
 
 /**
  * 選んだ部品のパネル（FR-UI-01・02）: id・props・visible・イベント。
  * 型のある値（真偽・数値・配列）の欄は、その型で保存する（読み方と欄の形は prop-values.ts）。
+ *
+ * 項目は「内容」「見た目」「動作」に分けて、区分ごとに畳める（Section.tsx。どの項目をどこに出すかは、
+ * state/panel-sections.ts）。既定と違う値の項目には印が付き、「既定に戻す」を押せる（PropRow.tsx・prop-defaults.ts）。
  *
  * 確定した値の誤り（`check` = 検証のエラーと、評価できなかった注記。node-check.ts）は、その項目の欄の下に出す。
  * パネルに欄の無い項目（type・style・repeat など）は、見出しのすぐ下に、項目名を付けて出す。保存は止めない。
@@ -263,28 +197,38 @@ export function NodePanel({
         )}
       </>
     );
-  const text = (key: string, label: string, binding = true) => (
-    <label className="row">
-      <span>{label}</span>
-      {binding ? (
-        <BindingInput
-          aria-label={`${label}（${node.id}）`}
-          value={asText(props[key])}
-          {...at(`props.${key}`)}
-          onCommit={(v) => setProp(key, v === "" ? undefined : v)}
-        />
-      ) : (
-        <CommitInput
-          aria-label={`${label}（${node.id}）`}
-          value={asText(props[key])}
-          {...at(`props.${key}`)}
-          onCommit={(v) => setProp(key, v === "" ? undefined : v)}
-        />
-      )}
-    </label>
+  const row: RowOf = (key, label) => ({
+    label,
+    hint: propHint(node.type, key),
+    initial: changedFrom(node, key)?.text,
+    onReset: () =>
+      void edit(`${label}を既定に戻す`, (d) =>
+        updateNode(
+          d,
+          cid,
+          node.id,
+          key === "visible" ? { visible: undefined } : { props: { [key]: undefined } },
+        ),
+      ),
+  });
+  const text = (key: string, label: string) => (
+    <PropRow {...row(key, label)}>
+      <BindingInput
+        aria-label={`${label}（${node.id}）`}
+        value={asText(props[key])}
+        {...at(`props.${key}`)}
+        onCommit={(v) => setProp(key, v === "" ? undefined : v)}
+      />
+    </PropRow>
   );
   const type = node.type as BuiltinNodeType;
   const events = NODE_EVENTS[type] ?? [];
+  const variants = VARIANTS[type];
+  /** その区分の欄にある誤りの数（畳んでいる間、見出しに出す）。 */
+  const problems = (section: NodeSection) =>
+    [...placed.slots]
+      .filter(([slot]) => sectionOf(slot) === section)
+      .reduce((n, [, check]) => n + check.problems.length, 0);
 
   return (
     <section ref={panel} className="node-panel" id={id} aria-label="部品の編集">
@@ -367,173 +311,287 @@ export function NodePanel({
         </p>
       )}
 
-      {type === "Box" && (
-        <>
-          <label className="row">
-            <span>並び</span>
-            <select
-              data-field="props.direction"
-              aria-label={`並び（${node.id}）`}
-              aria-invalid={at("props.direction").problem ? true : undefined}
-              value={String(props.direction ?? "column")}
-              onChange={(e) => setProp("direction", e.target.value)}
-            >
-              <option value="column">縦</option>
-              <option value="row">横</option>
-            </select>
-          </label>
-          <FieldMessage {...at("props.direction")} />
-          <label className="row">
-            <span>間隔</span>
-            <CommitInput
-              aria-label={`間隔（${node.id}）`}
-              inputMode="numeric"
-              value={asText(props.gap)}
-              validate={problemOf(parseGapText)}
-              settle
-              {...at("props.gap", brokenNote("gap", "間隔", brokenGap(props.gap)))}
-              onCommit={(v) => setParsed("gap", parseGapText(v))}
-            />
-          </label>
-        </>
-      )}
-      {type === "Text" && text("text", "文言")}
-      {type === "Button" && (
-        <>
-          {text("label", "文言")}
-          <label className="row">
-            <span>要る選択</span>
-            <select
-              data-field="props.requires"
-              aria-label={`要る選択（${node.id}）`}
-              aria-invalid={at("props.requires").problem ? true : undefined}
-              value={asText(props.requires)}
-              onChange={(e) => setProp("requires", e.target.value || undefined)}
-            >
-              <option value="">（なし）</option>
-              {project.entities.map((e) => (
-                <option key={e.id} value={`selection.${e.id}`}>
-                  {e.name}を選んでいる（selection.{e.id}）
-                </option>
-              ))}
-            </select>
-          </label>
-          <FieldMessage {...at("props.requires")} />
-          <BoolField
-            name="disabled"
-            label="無効"
-            nodeId={node.id}
-            value={props.disabled}
-            setProp={setProp}
-            at={at}
-          />
-        </>
-      )}
-      {(type === "TextInput" || type === "NumberInput" || type === "Select") && (
-        <>
-          {text("label", "ラベル")}
-          {type === "NumberInput" ? (
-            <label className="row">
-              <span>値</span>
-              <BindingInput
-                aria-label={`値（${node.id}）`}
-                value={asText(props.value)}
-                validate={problemOf(parseNumberText)}
-                settle
-                {...at("props.value", brokenNote("value", "値", brokenNumber(props.value)))}
-                onCommit={(v) => setParsed("value", parseNumberText(v))}
+      {WITH.content.has(type) && (
+        <Section id="content" problems={problems("content")}>
+          {type === "Text" && text("text", "文言")}
+          {type === "Button" && text("label", "文言")}
+          {(type === "TextInput" || type === "NumberInput" || type === "Select") && (
+            <>
+              {text("label", "ラベル")}
+              {type === "NumberInput" ? (
+                <PropRow {...row("value", "値")}>
+                  <BindingInput
+                    aria-label={`値（${node.id}）`}
+                    value={asText(props.value)}
+                    validate={problemOf(parseNumberText)}
+                    settle
+                    {...at("props.value", brokenNote("value", "値", brokenNumber(props.value)))}
+                    onCommit={(v) => setParsed("value", parseNumberText(v))}
+                  />
+                </PropRow>
+              ) : (
+                text("value", "値")
+              )}
+              {text("error", "エラー")}
+              {type === "Select" && (
+                <OptionsField nodeId={node.id} value={props.options} setProp={setProp} at={at} />
+              )}
+            </>
+          )}
+          {type === "Checkbox" && (
+            <>
+              {text("label", "ラベル")}
+              <BoolField
+                name="checked"
+                label="チェック"
+                nodeId={node.id}
+                value={props.checked}
+                setProp={setProp}
+                at={at}
+                row={row}
               />
-            </label>
-          ) : (
-            text("value", "値")
+            </>
           )}
-          {text("error", "エラー")}
-          {type === "Select" && (
-            <OptionsField nodeId={node.id} value={props.options} setProp={setProp} at={at} />
+          {type === "Table" && (
+            <TableContent
+              project={project}
+              container={container}
+              node={node}
+              setProp={setProp}
+              at={at}
+              row={row}
+            />
           )}
-        </>
+        </Section>
       )}
-      {type === "Checkbox" && (
-        <>
-          {text("label", "ラベル")}
-          <BoolField
-            name="checked"
-            label="チェック"
-            nodeId={node.id}
-            value={props.checked}
-            setProp={setProp}
-            at={at}
-          />
-        </>
-      )}
-      {VARIANTS[type] && (
-        <>
-          <label className="row">
-            <span>見た目</span>
-            <select
-              data-field="props.variant"
-              aria-label={`見た目（${node.id}）`}
-              aria-invalid={at("props.variant").problem ? true : undefined}
-              value={asText(props.variant)}
-              onChange={(e) => setProp("variant", e.target.value || undefined)}
-            >
-              <option value="">（既定）</option>
-              {VARIANTS[type]!.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <FieldMessage {...at("props.variant")} />
-        </>
-      )}
-      {type === "Table" && (
-        <TableProps project={project} container={container} node={node} setProp={setProp} at={at} />
-      )}
-      <label className="row">
-        <span>表示条件</span>
-        <BindingInput
-          aria-label={`表示条件（${node.id}）`}
-          effect={EFFECT_TEXT.visible}
-          placeholder="常に表示"
-          value={
-            typeof node.visible === "string" ? node.visible : node.visible === false ? "false" : ""
-          }
-          {...at(
-            "visible",
-            plainVisible(node.visible) ? "式ではないので、いつも表示されます" : undefined,
+      {WITH.style.has(type) && (
+        <Section id="style" problems={problems("style")}>
+          {type === "Box" && (
+            <>
+              <PropRow {...row("direction", "並び")}>
+                <select
+                  data-field="props.direction"
+                  aria-label={`並び（${node.id}）`}
+                  aria-invalid={at("props.direction").problem ? true : undefined}
+                  value={String(props.direction ?? "column")}
+                  onChange={(e) => setProp("direction", e.target.value)}
+                >
+                  <option value="column">縦</option>
+                  <option value="row">横</option>
+                </select>
+              </PropRow>
+              <FieldMessage {...at("props.direction")} />
+              <PropRow {...row("gap", "間隔")}>
+                <CommitInput
+                  aria-label={`間隔（${node.id}）`}
+                  inputMode="numeric"
+                  placeholder={`${defaultOf(node, "gap")?.text}（既定）`}
+                  value={asText(props.gap)}
+                  validate={problemOf(parseGapText)}
+                  settle
+                  {...at("props.gap", brokenNote("gap", "間隔", brokenGap(props.gap)))}
+                  onCommit={(v) => setParsed("gap", parseGapText(v))}
+                />
+              </PropRow>
+            </>
           )}
-          onCommit={(v) =>
-            edit("表示条件を変更", (d) =>
-              updateNode(d, cid, node.id, { visible: v === "false" ? false : v || undefined }),
-            )
-          }
-        />
-      </label>
-      <NodeTransitions project={project} container={container} node={node} />
-      {events.map((event) => (
-        <div key={event} className="node-event">
-          <h5>{event} のアクション</h5>
-          {/* このイベントのアクションの検証のエラー。1 行 = 「2 番目（params.deviceId）: 文」 */}
-          <FieldMessage
-            className="event-issues"
-            problem={eventMessage(placed.slots.get(`events.${event}`))}
-          />
-          <ActionListEditor
-            project={project}
-            label={`${event} のアクション`}
-            field={`events.${event}`}
-            actions={node.events?.[event] ?? []}
-            onChange={(actions) =>
-              edit(`${event} のアクションを変更`, (d) =>
-                updateNode(d, cid, node.id, { events: { ...node.events, [event]: actions } }),
+          {variants && (
+            <>
+              <PropRow {...row("variant", "種類")}>
+                <VariantSelect
+                  variants={variants}
+                  value={asText(props.variant)}
+                  initial={String(defaultOf(node, "variant")?.value)}
+                  label={`見た目の種類（${node.id}）`}
+                  invalid={at("props.variant").problem !== undefined}
+                  onChange={(v) => setProp("variant", v)}
+                />
+              </PropRow>
+              <FieldMessage {...at("props.variant")} />
+            </>
+          )}
+        </Section>
+      )}
+      <Section id="behavior" problems={problems("behavior")}>
+        {type === "Button" && (
+          <>
+            <PropRow {...row("requires", "要る選択")}>
+              <RequiresSelect
+                project={project}
+                value={asText(props.requires)}
+                label={`要る選択（${node.id}）`}
+                invalid={at("props.requires").problem !== undefined}
+                onChange={(v) => setProp("requires", v)}
+              />
+            </PropRow>
+            <FieldMessage {...at("props.requires")} />
+            <BoolField
+              name="disabled"
+              label="無効"
+              nodeId={node.id}
+              value={props.disabled}
+              setProp={setProp}
+              at={at}
+              row={row}
+            />
+          </>
+        )}
+        {type === "Table" && (
+          <>
+            <PropRow {...row("selectable", "選択")}>
+              <span className="check-field">
+                <input
+                  type="checkbox"
+                  data-field="props.selectable"
+                  aria-label={`行を選べる（${node.id}）`}
+                  aria-invalid={at("props.selectable").problem ? true : undefined}
+                  checked={props.selectable === true}
+                  onChange={(e) => setProp("selectable", e.target.checked || undefined)}
+                />
+                行を選べる
+              </span>
+            </PropRow>
+            {/* 行の種類が無いと、プレビューの行は選べない（ラジオは出るが、押しても選ばれない） */}
+            <FieldMessage
+              {...at(
+                "props.selectable",
+                props.selectable === true && !project.entities.some((e) => e.id === props.entity)
+                  ? "行の種類を選ぶと、行を選べるようになります"
+                  : undefined,
+              )}
+            />
+          </>
+        )}
+        <PropRow {...row("visible", "表示条件")}>
+          <BindingInput
+            aria-label={`表示条件（${node.id}）`}
+            effect={EFFECT_TEXT.visible}
+            placeholder="常に表示"
+            value={
+              typeof node.visible === "string"
+                ? node.visible
+                : node.visible === false
+                  ? "false"
+                  : ""
+            }
+            {...at(
+              "visible",
+              plainVisible(node.visible) ? "式ではないので、いつも表示されます" : undefined,
+            )}
+            onCommit={(v) =>
+              edit("表示条件を変更", (d) =>
+                updateNode(d, cid, node.id, { visible: v === "false" ? false : v || undefined }),
               )
             }
           />
-        </div>
-      ))}
+        </PropRow>
+        <NodeTransitions project={project} container={container} node={node} />
+        {events.map((event) => (
+          <div key={event} className="node-event">
+            <h6>{event} のアクション</h6>
+            {/* このイベントのアクションの検証のエラー。1 行 = 「2 番目（params.deviceId）: 文」 */}
+            <FieldMessage
+              className="event-issues"
+              problem={eventMessage(placed.slots.get(`events.${event}`))}
+            />
+            <ActionListEditor
+              project={project}
+              label={`${event} のアクション`}
+              field={`events.${event}`}
+              actions={node.events?.[event] ?? []}
+              onChange={(actions) =>
+                edit(`${event} のアクションを変更`, (d) =>
+                  updateNode(d, cid, node.id, { events: { ...node.events, [event]: actions } }),
+                )
+              }
+            />
+          </div>
+        ))}
+      </Section>
     </section>
+  );
+}
+
+/**
+ * 見た目の種類を選ぶ欄。保存されていない間も、効いている種類（既定）を選んだ形で出す。
+ * 既定のものを選んだら、項目を消す（既定に戻す、と同じ）。一覧に無い値（手書き）は、そのまま見せる。
+ */
+function VariantSelect({
+  variants,
+  value,
+  initial,
+  label,
+  invalid,
+  onChange,
+}: {
+  variants: Readonly<Record<string, string>>;
+  value: string;
+  initial: string;
+  label: string;
+  invalid: boolean;
+  onChange: (value: string | undefined) => void;
+}) {
+  return (
+    <select
+      data-field="props.variant"
+      aria-label={label}
+      aria-invalid={invalid ? true : undefined}
+      value={value || initial}
+      onChange={(e) => onChange(e.target.value === initial ? undefined : e.target.value)}
+    >
+      {Object.entries(variants).map(([v, name]) => (
+        <option key={v} value={v}>
+          {name}（{v}）
+        </option>
+      ))}
+      {value !== "" && !Object.hasOwn(variants, value) && <option value={value}>{value}</option>}
+    </select>
+  );
+}
+
+/**
+ * ボタンを押すのに要る値を選ぶ欄: 選んでいるレコード（`selection.<エンティティ>`）か、state。
+ * 一覧に無い値（state の中のパス・もう無いエンティティ）は、そのまま見せる。
+ */
+function RequiresSelect({
+  project,
+  value,
+  label,
+  invalid,
+  onChange,
+}: {
+  project: Project;
+  value: string;
+  label: string;
+  invalid: boolean;
+  onChange: (value: string | undefined) => void;
+}) {
+  const keys = Object.keys(project.state);
+  const known =
+    value === "" ||
+    keys.includes(value) ||
+    project.entities.some((e) => value === `selection.${e.id}`);
+  return (
+    <select
+      data-field="props.requires"
+      aria-label={label}
+      aria-invalid={invalid ? true : undefined}
+      value={value}
+      onChange={(e) => onChange(e.target.value || undefined)}
+    >
+      <option value="">（なし）</option>
+      {project.entities.map((e) => (
+        <option key={e.id} value={`selection.${e.id}`}>
+          {e.name}を選んでいる（selection.{e.id}）
+        </option>
+      ))}
+      {keys.map((key) => (
+        <option key={`state.${key}`} value={key}>
+          state の {key} に値がある
+        </option>
+      ))}
+      {!known && <option value={value}>{value}</option>}
+    </select>
   );
 }
 
@@ -549,6 +607,7 @@ function BoolField({
   value,
   setProp,
   at,
+  row,
 }: {
   name: "disabled" | "checked";
   label: string;
@@ -556,6 +615,7 @@ function BoolField({
   value: JsonValue | undefined;
   setProp: SetProp;
   at: MessageAt;
+  row: RowOf;
 }) {
   const exprId = useId();
   const select = useRef<HTMLSelectElement>(null);
@@ -581,8 +641,7 @@ function BoolField({
   };
   return (
     <>
-      <label className="row">
-        <span>{label}</span>
+      <PropRow {...row(name, label)}>
         <select
           ref={select}
           data-field={shape === "expr" ? undefined : `props.${name}`}
@@ -596,11 +655,11 @@ function BoolField({
           <option value="yes">はい</option>
           <option value="expr">式で決める</option>
         </select>
-      </label>
+      </PropRow>
       <FieldMessage {...(shape === "expr" ? {} : message)} />
       {shape === "expr" ? (
         <label className="row" ref={handoff}>
-          <span>{label}の式</span>
+          <span className="prop-label">{label}の式</span>
           <BindingInput
             id={exprId}
             aria-label={`${label}の式（${nodeId}）`}
@@ -662,7 +721,9 @@ function OptionsField({
     return (
       <>
         <label className="row" ref={handoff}>
-          <span>選択肢</span>
+          <span className="prop-label" title={propHint("Select", "options")}>
+            選択肢
+          </span>
           <BindingInput
             id={exprId}
             aria-label={`選択肢（${nodeId}）`}
@@ -729,6 +790,7 @@ function OptionsField({
           : undefined
       }
     >
+      {rows.length > 0 && <RowHead names={["選択肢の値", "表示名"]} />}
       {rows.map((row, i) => (
         <div key={i} className="column-row">
           <CommitInput
@@ -786,19 +848,31 @@ function OptionsField({
   );
 }
 
-/** 表: 行・エンティティ・選択・列（見出しと値）。 */
-function TableProps({
+/** 行で入れる欄（選択肢・列）の、いちばん上に出す見出し。欄ごとの読み上げ名は、欄に付いている。 */
+function RowHead({ names }: { names: readonly [string, string] }) {
+  return (
+    <div className="column-head" aria-hidden="true">
+      <span>{names[0]}</span>
+      <span>{names[1]}</span>
+    </div>
+  );
+}
+
+/** 表の「内容」: 行・行の種類・列（見出しと値）。 */
+function TableContent({
   project,
   container,
   node,
   setProp,
   at,
+  row,
 }: {
   project: Project;
   container: Container;
   node: Node;
   setProp: SetProp;
   at: MessageAt;
+  row: RowOf;
 }) {
   const props = node.props ?? {};
   const columns = Array.isArray(props.columns)
@@ -844,20 +918,18 @@ function TableProps({
   );
   return (
     <>
-      <label className="row">
-        <span>行</span>
+      <PropRow {...row("rows", "行")}>
         <BindingInput
           aria-label={`行（${node.id}）`}
           value={asText(props.rows)}
           {...at("props.rows")}
           onCommit={(v) => setProp("rows", v || undefined)}
         />
-      </label>
-      <label className="row">
-        <span>行の種類</span>
+      </PropRow>
+      <PropRow {...row("entity", "行の種類")}>
         <select
           data-field="props.entity"
-          aria-label={`行のエンティティ（${node.id}）`}
+          aria-label={`行の種類（${node.id}）`}
           aria-invalid={at("props.entity").problem ? true : undefined}
           value={asText(props.entity)}
           onChange={(e) => setProp("entity", e.target.value || undefined)}
@@ -869,32 +941,13 @@ function TableProps({
             </option>
           ))}
         </select>
-      </label>
+      </PropRow>
       <FieldMessage {...at("props.entity")} />
-      <label className="row">
-        <span>選択</span>
-        <input
-          type="checkbox"
-          data-field="props.selectable"
-          aria-label={`行を選べる（${node.id}）`}
-          aria-invalid={at("props.selectable").problem ? true : undefined}
-          checked={props.selectable === true}
-          onChange={(e) => setProp("selectable", e.target.checked || undefined)}
-        />
-      </label>
-      {/* 行の種類が無いと、プレビューの行は選べない（ラジオは出るが、押しても選ばれない） */}
-      <FieldMessage
-        {...at(
-          "props.selectable",
-          props.selectable === true && !entity
-            ? "行の種類を選ぶと、行を選べるようになります"
-            : undefined,
-        )}
-      />
       <div className="columns-editor" role="group" aria-label="列">
         {columns.length === 0 && (
           <p className="columns-empty">列がありません。「＋ 列」で足すと表に出ます</p>
         )}
+        {columns.length > 0 && <RowHead names={["列の見出し", "値"]} />}
         {columns.map((c, i) => (
           <div key={i} className="column-row">
             <CommitInput
