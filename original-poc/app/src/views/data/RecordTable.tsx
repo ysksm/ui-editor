@@ -41,7 +41,7 @@ export function RecordTable({
   const locations = indexData(project, project.data).byEntity.get(entity.id) ?? [];
   const issueMap = useMemo(() => dataIssueMap(issues), [issues]);
   const fields = entity.fields.filter((f) => f.type !== "children");
-  // 選んだレコード（入れ子の木・検証パネルから）があるページを開く
+  // 選んだレコード（入れ子の木・検証の結果から）があるページを開く
   useEffect(() => {
     const i = locations.findIndex((l) => String(l.record[entity.primaryKey]) === highlight);
     if (i >= 0) setPage(Math.floor(i / PAGE_SIZE));

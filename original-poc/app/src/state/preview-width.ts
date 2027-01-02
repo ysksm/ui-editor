@@ -1,8 +1,6 @@
-import type { EditorStore } from "./store";
-
 /**
- * プレビュー区画の幅（仕切りで変える）。表示の好みなので、プロジェクトのファイルには書かず、
- * 自動保存とは別のキーでブラウザに覚える。
+ * プレビュー区画の幅（仕切りで変える）。表示の好みなので、プロジェクトのファイルには書かない
+ * （ブラウザに覚える → ui-prefs.ts）。
  * ストアが持つのは利用者が決めた値で、今の窓に合わせて収めるのは表示のとき（窓を広げれば元の幅に戻る）。
  */
 
@@ -10,8 +8,6 @@ import type { EditorStore } from "./store";
 export const PREVIEW_WIDTH_DEFAULT = 400;
 /** いちばん狭い幅（px）。 */
 export const PREVIEW_WIDTH_MIN = 320;
-/** ←/→ キーの 1 回で動く幅（px）。 */
-export const PREVIEW_WIDTH_STEP = 16;
 
 /** 本体（ビュー切替・メイン・区画の並び）に対する区画の割合の上限。 */
 const MAX_RATIO = 0.6;
@@ -42,53 +38,4 @@ export function clampPreviewWidth(width: number, bodyWidth: number): number {
   const { min, max } = previewWidthRange(bodyWidth);
   const w = Number.isFinite(width) ? Math.round(width) : PREVIEW_WIDTH_DEFAULT;
   return Math.min(max, Math.max(min, w));
-}
-
-/**
- * 表示の好みを覚えるキー（プロジェクトの自動保存 AUTOSAVE_KEY とは別）。
- * 値は { previewWidth } の形のオブジェクト。ほかの好みを足すときは同じオブジェクトに項目を足す。
- */
-export const UI_PREFS_KEY = "poc-editor:ui:v1";
-
-/** 覚えている好み（オブジェクトでなければ空）。 */
-function readPrefs(storage: Pick<Storage, "getItem"> | undefined): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(storage?.getItem(UI_PREFS_KEY) ?? "null");
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-/** 覚えている区画の幅。無い・壊れているなら undefined。 */
-export function readPreviewWidth(
-  storage: Pick<Storage, "getItem"> | undefined,
-): number | undefined {
-  const w = readPrefs(storage).previewWidth;
-  return typeof w === "number" && Number.isFinite(w) && w >= PREVIEW_WIDTH_MIN
-    ? Math.round(w)
-    : undefined;
-}
-
-/**
- * 区画の幅が変わるたびに覚える。待たずに書く（幅を変えた直後に再読み込みしても残るように）。
- * 同じキーのほかの項目は残す。止める関数を返す。
- */
-export function startPreviewWidthSave(
-  store: EditorStore,
-  storage: Pick<Storage, "getItem" | "setItem"> | undefined,
-): () => void {
-  return store.subscribe((state, prev) => {
-    if (state.previewWidth === prev.previewWidth) return;
-    try {
-      storage?.setItem(
-        UI_PREFS_KEY,
-        JSON.stringify({ ...readPrefs(storage), previewWidth: state.previewWidth }),
-      );
-    } catch {
-      // 書けない環境（プライベートモード・容量超過）では覚えないだけ
-    }
-  });
 }

@@ -10,7 +10,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { formatIssue, loadProject, walkData } from "@ui-editor/poc-model";
-import { checklist, commit, ensurePreview, openEditor, OUT_DIR } from "./lib.mjs";
+import { checklist, commit, ensurePreview, fileMenu, openEditor, OUT_DIR } from "./lib.mjs";
 
 const ENTITIES = [
   {
@@ -57,7 +57,7 @@ const nav = p.getByRole("navigation", { name: "ビュー" });
 
 try {
   // ---- 空のプロジェクトから ----
-  await p.getByRole("button", { name: "新規", exact: true }).click();
+  await fileMenu(p, "新規");
   await commit(p, "プロジェクト名", "QA ステップ 3");
   await nav.getByRole("button", { name: "ER" }).click();
 
@@ -197,11 +197,8 @@ try {
   }
 
   // ---- 開き直す ----
-  await p.getByRole("button", { name: "新規", exact: true }).click();
-  const [chooser] = await Promise.all([
-    p.waitForEvent("filechooser"),
-    p.getByRole("button", { name: "開く", exact: true }).click(),
-  ]);
+  await fileMenu(p, "新規");
+  const [chooser] = await Promise.all([p.waitForEvent("filechooser"), fileMenu(p, "開く")]);
   await chooser.setFiles(savedPath);
   await p.waitForTimeout(300);
   qa.check(

@@ -113,23 +113,19 @@ export function reloadKeepingWork(
 
 /**
  * プロジェクト・ファイル名・未保存フラグが変わるたびに、少し待ってから保存する。
- * 止める関数を返す。
+ * 書けたかどうかは、ストアの `autosave` に残す（ステータスバーに出す）。止める関数を返す。
  */
 export function startAutosave(
   store: EditorStore,
-  storage: Pick<Storage, "setItem"> | undefined,
+  storage: Pick<Storage, "getItem" | "setItem"> | undefined,
   delayMs = 500,
   now: () => Date = () => new Date(),
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const save = () => {
     timer = undefined;
-    const payload = payloadOf(store, now);
-    try {
-      storage?.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
-    } catch {
-      // 容量超過などは無視する（自動保存は補助）
-    }
+    const ok = writeAutosave(store, storage, now);
+    store.getState().setAutosave({ ok, at: now().getTime() });
   };
   const unsubscribe = store.subscribe((state, prev) => {
     if (state.project === prev.project && state.file === prev.file && state.dirty === prev.dirty)

@@ -10,7 +10,7 @@ import {
 
 /**
  * 検証の問題の場所（path）を、「どの画面・ダイアログの、どの部品の、どの項目か」として読む（純関数）。
- * 検証パネルの行からの移動（issue-target.ts）・場所の名前（IssuesPanel）・部品のパネルの欄の下に出すエラー
+ * 検証の結果の行からの移動（issue-target.ts）・場所の名前（IssuesPanel）・部品のパネルの欄の下に出すエラー
  * （views/screen/node-check.ts）の 3 つが、同じ読み方をする。
  */
 
@@ -126,7 +126,7 @@ export function fieldLabel(node: Pick<Node, "type">, field: string): string | un
   return labels && Object.hasOwn(labels, name) ? labels[name] : undefined;
 }
 
-/** 検証パネルの行に出す場所。部品をたどる問題は名前（title に添字のパス）、ほかは添字のパスのまま。 */
+/** 検証の結果の行に出す場所。部品をたどる問題は名前（title に添字のパス）、ほかは添字のパスのまま。 */
 export function issuePlace(project: Containers, path: IssuePath): { text: string; title?: string } {
   const full = formatPath(path) || "(root)";
   const at = issueNode(project, path);

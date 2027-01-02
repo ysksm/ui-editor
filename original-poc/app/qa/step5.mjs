@@ -16,6 +16,7 @@ import {
   commit,
   createEntity,
   ensurePreview,
+  fileMenu,
   openEditor,
   OUT_DIR,
   selectEntity,
@@ -39,7 +40,7 @@ const generate = () =>
 
 try {
   // ---- 空のプロジェクトから ER とサンプルデータ ----
-  await p.getByRole("button", { name: "新規", exact: true }).click();
+  await fileMenu(p, "新規");
   await commit(p, "プロジェクト名", "QA ステップ 5");
   await nav("ER").click();
   await createEntity(p, {
@@ -153,7 +154,7 @@ try {
     (await visible(list())) && !(await list().getByText("編集した機器").isVisible()),
   );
   await pane().getByRole("button", { name: /ログ/ }).click();
-  const log = await pane().getByRole("list", { name: "ログ" }).innerText();
+  const log = await p.getByRole("list", { name: "ログ" }).innerText();
   const line = log.split("\n").find((l) => /を削除（アラーム \d+ 件も）/.test(l)) ?? "";
   qa.check(
     "削除: その機器のアラームもカスケードで消える",

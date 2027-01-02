@@ -112,7 +112,7 @@ describe("遷移パネル", () => {
         click.push({ type: "setState", path: "nope", value: 1 });
       });
       store.getState().select(null);
-      store.getState().toggleIssues(true);
+      store.getState().openPanel("issues");
     });
     const press = (message: RegExp) =>
       fireEvent.click(

@@ -6,9 +6,11 @@ import { createStore, useStore, type StoreApi } from "zustand";
 import type { FileHandle } from "./files";
 import { newFailures } from "../preview/failure";
 import { applyEdit, EMPTY_HISTORY, redo, undo, type History, type Recipe } from "./history";
+import type { PanelTab } from "./panel-size";
 import { baseAfterOperation, followProject, type PreviewData } from "./preview-sync";
 import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
 import { projectIssues } from "./project-issues";
+import type { UiPrefs } from "./ui-prefs";
 import {
   placeAfterRename,
   placeOfSelection,
@@ -56,6 +58,23 @@ export interface Notice {
   about?: "project" | "preview-data";
 }
 
+/** 直前に元に戻した・やり直したこと（ステータスバーに出す）。 */
+export interface HistoryStep {
+  dir: "undo" | "redo";
+  /** まとめて動かした数（履歴の一覧で時点を選んだときは 2 以上になる）。 */
+  count: number;
+  /** 最後に戻した（やり直した）編集。 */
+  label: string;
+  place?: string | undefined;
+}
+
+/** 自動保存の結果（ステータスバーに出す）。 */
+export interface AutosaveResult {
+  ok: boolean;
+  /** 書いた（書こうとした）時刻（ミリ秒）。 */
+  at: number;
+}
+
 export interface ConfirmRequest {
   text: string;
   okLabel: string;
@@ -67,14 +86,24 @@ export interface EditorState {
   /** 検証の結果（参照・整合性と、式そのものの誤り。編集のたびに作り直す）。 */
   issues: Issue[];
   history: History;
+  /** 直前に元に戻した・やり直したこと。次の編集・プロジェクトの入れ替えで null に戻る。 */
+  lastStep: HistoryStep | null;
   file: FileInfo | null;
   /** 保存してから変更があるか。 */
   dirty: boolean;
+  /** 直前の自動保存の結果（まだ書いていなければ null）。 */
+  autosave: AutosaveResult | null;
   view: ViewId;
   selection: Selection;
   notice: Notice | null;
   confirm: ConfirmRequest | null;
-  issuesOpen: boolean;
+  /** 下のパネルで開いているタブ（null = 閉じている）。表示の好みとしてブラウザに覚える（ui-prefs.ts）。 */
+  panelTab: PanelTab | null;
+  /**
+   * 下のパネルの高さ（px）。利用者が仕切りで決めた値をそのまま持つ（決めていなければ null = 窓に合わせた既定の高さ）。
+   * 今の窓に合わせて収めるのは表示のとき（panel-size.ts の clampPanelHeight）。
+   */
+  panelHeight: number | null;
   /**
    * 検証の行から開いたときに、パネルが移る欄（選んだ部品・遷移から先の path）。
    * パネルが受け取ったら null に戻る（form/field-goal.ts）。
@@ -101,10 +130,8 @@ export interface EditorState {
   previewUntouched: boolean;
   /** 区画の直前の操作で失敗したアクションの文（帯で出す。空なら出さない。次の操作がうまくいけば空に戻る）。 */
   previewFailure: readonly string[];
-  /** ログを閉じている間に失敗が記録されたか（ログのボタンの印。ログを開くと消える）。 */
+  /** ログのタブを開いていない間に失敗が記録されたか（ログのボタンとタブの印。ログを開くと消える）。 */
   previewUnread: boolean;
-  /** 区画のログを開いているか（区画を閉じると閉じる）。 */
-  previewLogOpen: boolean;
   /**
    * プレビュー区画の幅（px）。利用者が仕切りで決めた値をそのまま持つ。
    * 今の窓に合わせて収めるのは表示のとき（preview-width.ts の clampPreviewWidth）。ファイルには書かない。
@@ -132,6 +159,8 @@ export interface EditorState {
   edit: (label: string, recipe: Recipe) => boolean;
   undo: () => void;
   redo: () => void;
+  /** 履歴をまとめて動かす（負 = 元に戻す・正 = やり直す）。無い所まで来たら、そこで止まる。 */
+  stepHistory: (steps: number) => void;
   /** プロジェクトを入れ替える（新規・開く）。履歴は消す。渡したプロジェクトは、その場で凍る（frozen）。 */
   replaceProject: (project: Project, file: FileInfo | null, options?: { dirty?: boolean }) => void;
   markSaved: (file: FileInfo) => void;
@@ -143,7 +172,13 @@ export interface EditorState {
   /** 確かめてから実行する（削除など）。 */
   requestConfirm: (text: string, okLabel: string, onOk: () => void) => void;
   closeConfirm: () => void;
-  toggleIssues: (open?: boolean) => void;
+  /** 下のパネルのタブを開く（null で閉じる）。 */
+  openPanel: (tab: PanelTab | null) => void;
+  /** 下のパネルのタブを開く。そのタブがもう開いていれば閉じる。 */
+  togglePanel: (tab: PanelTab) => void;
+  /** 下のパネルの高さを決める（利用者の選択として覚える。null で、決めていない = 既定の高さに戻す）。 */
+  setPanelHeight: (height: number | null) => void;
+  setAutosave: (result: AutosaveResult) => void;
   setFieldGoal: (goal: IssuePath | null) => void;
   /** プレビューを開閉する。開くときにまだ始めていなければ最初の画面から始める。 */
   togglePreview: (open?: boolean) => void;
@@ -157,8 +192,6 @@ export interface EditorState {
   reloadPreviewData: () => void;
   /** 失敗の帯を消す。 */
   dismissPreviewFailure: () => void;
-  /** 区画のログを開く・閉じる。 */
-  setPreviewLogOpen: (open: boolean) => void;
   /** 「この画面のプレビュー」を開く・畳む（利用者の選択として覚える）。 */
   setSamplePreviewOpen: (open: boolean) => void;
   /** プレビュー区画の幅を決める（利用者の選択として覚える）。 */
@@ -189,15 +222,14 @@ export function samplePreviewShown(
 
 export type EditorStore = StoreApi<EditorState>;
 
-export interface InitialState {
+/** ストアの最初の状態。表示の好み（UiPrefs）は、ブラウザに覚えていたもの。 */
+export interface InitialState extends UiPrefs {
   /** 最初のプロジェクト。渡したものは、その場で凍る（frozen）。 */
   project: Project;
   file?: FileInfo | null;
   dirty?: boolean;
   view?: ViewId;
   notice?: Notice | null;
-  /** 前に決めたプレビュー区画の幅（ブラウザに覚えていたもの）。 */
-  previewWidth?: number | undefined;
 }
 
 /** 失敗なし（同じ配列を使い回して、失敗が無い間に区画を描き直させない）。 */
@@ -224,10 +256,10 @@ function begun(project: Project, runtime: RuntimeState, untouched: boolean) {
 }
 
 /**
- * プロジェクトが変わった（編集・元に戻す・やり直す）ときに入れ替える状態。
+ * プロジェクトが 1 手変わった（編集・元に戻す・やり直す）ときに入れ替える状態。検証だけは、動かし終わった後で 1 回する。
  * 同じ set の中で、区画の実行状態にも追いかけさせる（preview-sync.ts。区画を閉じている間の編集もここで拾う）。
  */
-function changed(s: EditorState, r: { project: Project; history: History }) {
+function moved(s: EditorState, r: { project: Project; history: History }) {
   const link = followProject(
     {
       runtime: s.runtime,
@@ -244,7 +276,6 @@ function changed(s: EditorState, r: { project: Project; history: History }) {
   return {
     project: r.project,
     history: r.history,
-    issues: projectIssues(r.project),
     dirty: true,
     runtime: link.runtime,
     previewBase: link.base,
@@ -276,17 +307,19 @@ export function createEditorStore(initial: InitialState): EditorStore {
     project: first,
     issues: projectIssues(first),
     history: EMPTY_HISTORY,
+    lastStep: null,
     file: initial.file ?? null,
     dirty: initial.dirty ?? false,
+    autosave: null,
     view: initial.view ?? "er",
     selection: null,
     notice: initial.notice ?? null,
     confirm: null,
-    issuesOpen: false,
+    panelTab: initial.panelTab ?? null,
+    panelHeight: initial.panelHeight ?? null,
     fieldGoal: null,
     previewOpen: false,
     ...NOT_BEGUN,
-    previewLogOpen: false,
     previewWidth: initial.previewWidth ?? PREVIEW_WIDTH_DEFAULT,
     samplePreviewOpen: null,
     screenPlace: null,
@@ -304,20 +337,23 @@ export function createEditorStore(initial: InitialState): EditorStore {
         return false;
       }
       if (!r) return true;
-      set(changed(get(), r));
+      set({ ...moved(get(), r), issues: projectIssues(r.project), lastStep: null });
       return true;
     },
-    undo: () => {
-      const { project, history } = get();
-      const r = undo(project, history);
-      if (!r) return;
-      set(changed(get(), r));
-    },
-    redo: () => {
-      const { project, history } = get();
-      const r = redo(project, history);
-      if (!r) return;
-      set(changed(get(), r));
+    undo: () => get().stepHistory(-1),
+    redo: () => get().stepHistory(1),
+    stepHistory: (steps) => {
+      const dir = steps < 0 ? "undo" : "redo";
+      let now = get();
+      let lastStep: HistoryStep | null = null;
+      // 区画の追いかけ・id の付け替えは 1 手ずつ（途中の形を見て決めるため）
+      for (let count = 1; count <= Math.abs(steps); count++) {
+        const r = (dir === "undo" ? undo : redo)(now.project, now.history);
+        if (!r) break;
+        now = { ...now, ...moved(now, r) };
+        lastStep = { dir, count, label: r.entry.label, place: r.entry.place };
+      }
+      if (lastStep) set({ ...now, issues: projectIssues(now.project), lastStep });
     },
     replaceProject: (loaded, file, options = {}) => {
       const project = frozen(loaded);
@@ -325,6 +361,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
         project,
         issues: projectIssues(project),
         history: EMPTY_HISTORY,
+        lastStep: null,
         file,
         dirty: options.dirty ?? false,
         selection: null,
@@ -353,13 +390,20 @@ export function createEditorStore(initial: InitialState): EditorStore {
     },
     requestConfirm: (text, okLabel, onOk) => set({ confirm: { text, okLabel, onOk } }),
     closeConfirm: () => set({ confirm: null }),
-    toggleIssues: (open) => set((s) => ({ issuesOpen: open ?? !s.issuesOpen })),
+    openPanel: (panelTab) =>
+      set((s) => ({ panelTab, previewUnread: panelTab === "log" ? false : s.previewUnread })),
+    togglePanel: (tab) => get().openPanel(get().panelTab === tab ? null : tab),
+    setPanelHeight: (height) => {
+      if (height === null) set({ panelHeight: null });
+      else if (Number.isFinite(height)) set({ panelHeight: Math.round(height) });
+    },
+    setAutosave: (autosave) => set({ autosave }),
     setFieldGoal: (fieldGoal) => set({ fieldGoal }),
     togglePreview: (open) => {
       const s = get();
       const next = open ?? !s.previewOpen;
-      // 閉じても実行状態は残す（開き直すと続きから）。ログは閉じる
-      if (!next) set({ previewOpen: false, previewLogOpen: false });
+      // 閉じても実行状態は残す（開き直すと続きから。下のパネルのログも、そのまま読める）
+      if (!next) set({ previewOpen: false });
       else if (s.runtime) set({ previewOpen: true });
       else set({ previewOpen: true, ...begun(s.project, start(s.project), true) });
     },
@@ -375,7 +419,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
           ),
           previewUntouched: false,
           previewFailure: failed.length > 0 ? failed : NO_FAILURE,
-          previewUnread: s.previewUnread || (failed.length > 0 && !s.previewLogOpen),
+          previewUnread: s.previewUnread || (failed.length > 0 && s.panelTab !== "log"),
         };
       }),
     restartPreview: () => set((s) => begun(s.project, start(s.project), true)),
@@ -402,8 +446,6 @@ export function createEditorStore(initial: InitialState): EditorStore {
           : {},
       ),
     dismissPreviewFailure: () => set({ previewFailure: NO_FAILURE }),
-    setPreviewLogOpen: (open) =>
-      set((s) => ({ previewLogOpen: open, previewUnread: open ? false : s.previewUnread })),
     setSamplePreviewOpen: (open) => set({ samplePreviewOpen: open }),
     setPreviewWidth: (width) => {
       if (Number.isFinite(width)) set({ previewWidth: Math.round(width) });

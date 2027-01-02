@@ -97,7 +97,7 @@ code {
 
 /* ---- レイアウト ---- */
 
-/* 通知・検証パネルは出たり消えたりするので grid ではなく flex で縦に並べる */
+/* 上から、ヘッダー・お知らせ・本体・下のパネル・ステータスバー。お知らせと下のパネルは出たり消えたりするので、grid ではなく flex で並べる */
 .app {
   display: flex;
   flex-direction: column;
@@ -105,95 +105,65 @@ code {
 }
 
 /*
- * 幅が足りなければ折り返す（横には送らない。「▶ プレビュー」と検証の件数をいつも見せる）。
- * 折り返すかどうかは縮む前の幅で決まるので、伸び縮みするもの（プロジェクト名・ファイル名）は小さい幅から伸ばす。
+ * 操作だけを置く 1 段。今の状態（ファイル名・保存・件数）は下端のステータスバーに出す。
+ * 1 段に入らないほど狭い窓（幅 920px ほどから下）では折り返す（横には送らない。「▶ プレビュー」をいつも見せる）。
  */
 .header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  padding: 8px 12px;
+  gap: 4px 12px;
+  padding: 6px 12px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
-}
-/*
- * 2 段になる幅のウィンドウでは、上下と段の間を詰める（2 段目の分だけメインが低くなるのを抑える）。
- * 1 段に入るのは 1256px から（文字の幅で少し前後する。ずれても、高さが 8〜10px 変わるだけ）。
- */
-@media (max-width: 1255px) {
-  .header {
-    row-gap: 4px;
-    padding-block: 4px;
-  }
 }
 .brand {
   font-weight: 700;
   color: var(--accent);
 }
-/*
- * 余りがあれば 200px。1 段に収めるために 140px まで譲る
- * （幅 1296px で、検証の件数が 3 桁になっても 1 段に入る）。余りはファイル名より先にここへ回す。
- */
 .project-name {
   font-weight: 600;
-  flex: 1000 1 140px;
+  flex: 1 1 140px;
   min-width: 0;
-  max-width: 200px;
+  max-width: 260px;
 }
 .toolbar {
   display: flex;
   gap: 4px;
 }
-/* 右の組（ファイル名・未保存の ●・▶ プレビュー・検証の件数）。入らなければ、まとまって次の段の右端へ */
-.header-end {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  min-width: 0;
+.preview-toggle {
   margin-left: auto;
 }
-/*
- * ファイル名は、組の「縮む前の幅」に数えない（幅 0 から、余った分だけ伸びる）。省略されるのはここだけ。
- * 文字が読めないほど狭いときは隠す（「…」だけを見せない）。
- */
-.file-name {
-  flex: 1 1 0;
-  min-width: 0;
-  color: var(--muted);
-  container: file-name / inline-size;
+
+/* 押すと開くメニュー（MenuButton.tsx） */
+.menu {
+  position: relative;
 }
-.file-name > span {
-  display: block;
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  /* 本体の中の重なり・お知らせ（10）より上、モーダル（100）より下 */
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(15 23 42 / 18%);
 }
-@container file-name (max-width: 3em) {
-  .file-name > span {
-    visibility: hidden;
-  }
+.menu-list button {
+  border: none;
+  border-radius: 4px;
+  text-align: left;
 }
-/* 未保存の ● の場所は、いつも取っておく（付いた・消えたで、段の数やファイル名の位置が変わらないように） */
-.dirty-slot {
-  flex: none;
-  width: 1em;
-  margin-left: -4px;
-  text-align: center;
-}
-.dirty {
-  color: var(--warn);
-}
-.issues-badge.has-errors {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.issues-badge.has-warnings {
-  border-color: var(--warn);
-  color: var(--warn);
+.menu-list button:hover,
+.menu-list button:focus {
+  background: var(--accent-soft);
+  outline: none;
 }
 
 .notice {
@@ -257,6 +227,24 @@ code {
   border-right: 1px solid var(--line);
   background: var(--paper);
 }
+.view-nav button {
+  position: relative;
+}
+/* そのビューで直すエラーの件数（ボタンの右上の角。ボタンの幅も高さも変えない） */
+.nav-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .main {
   min-height: 0;
   min-width: 0;
@@ -303,25 +291,95 @@ code {
   margin-top: 12px;
 }
 
-/* ---- 検証パネル ---- */
+/* ---- 下のパネル（検証の結果・プレビューのログ・編集の履歴） ---- */
 
-.issues-panel {
+/* 高さは上端の仕切りで変える。App の中の高さに収めた値を、要素に付ける（state/panel-size.ts） */
+.bottom-panel {
+  position: relative;
   flex: none;
+  display: flex;
+  flex-direction: column;
   border-top: 1px solid var(--line);
   background: var(--paper);
-  max-height: 32vh;
-  overflow: auto;
-  padding: 8px 12px;
 }
-.issues-head {
+.panel-head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 12px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
 }
-.issues-head .close {
+.panel-head [role="tablist"] {
+  display: flex;
+}
+.panel-head [role="tab"] {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 5px 10px 3px;
+  background: none;
+  color: var(--muted);
+}
+.panel-head [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.panel-head [role="tab"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tab-count {
+  display: inline-block;
+  min-width: 1.8em;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* 0 件のときも、場所は取っておく（件数が付いた・消えたで、隣のタブや絞り込みが動かないように） */
+.tab-count.none {
+  visibility: hidden;
+}
+.tab-count.error,
+.tab-count.unread {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.tab-count.warning {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.panel-tools {
+  display: flex;
+  gap: 4px;
+}
+.panel-tools button {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.panel-head .close {
   margin-left: auto;
+  min-width: 24px;
+  min-height: 24px;
   font-size: 16px;
+}
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.panel-body p {
+  margin: 4px 6px;
 }
 .issues-list {
   list-style: none;
@@ -329,6 +387,7 @@ code {
   padding: 0;
 }
 .issue {
+  align-items: baseline;
   display: flex;
   gap: 8px;
   width: 100%;
@@ -353,6 +412,156 @@ code {
 .issue-path {
   color: var(--muted);
   flex: none;
+}
+
+.preview-log {
+  margin: 0;
+  padding-left: 32px;
+}
+.preview-log .log-error {
+  color: var(--danger);
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.history-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  border-radius: 4px;
+  padding: 2px 6px;
+  text-align: left;
+}
+.history-row:hover {
+  background: var(--soft);
+}
+/* 今の時点より後（やり直せる編集） */
+.history-row.undone {
+  color: var(--muted);
+}
+.history-row[aria-current] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.history-mark {
+  flex: none;
+  width: 1em;
+  color: var(--accent);
+}
+.history-row .muted {
+  font-weight: 400;
+}
+.history-row > * {
+  flex: none;
+}
+/* 長い値だけを省略する（右端の時刻は残す） */
+.history-row .history-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- ステータスバー ---- */
+
+/* 1 行（折り返さない）。狭いときは、ファイル名・直前の操作・選択・プレビューの名前を省略する（全文は title） */
+.status-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 26px;
+  padding: 0 12px 0 4px;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.status-bar > * {
+  flex: none;
+  min-width: 0;
+}
+.status-bar .file-name,
+.status-bar .last-step,
+.status-bar .status-selection,
+.status-bar .status-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-bar .file-name {
+  flex: 0 1 auto;
+  max-width: 220px;
+}
+.status-bar .dirty {
+  color: var(--warn);
+}
+.autosave {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.autosave.failed {
+  color: var(--danger);
+}
+/* 24px の押せる高さを保つ。件数が増えても、隣が動かないように幅も取る */
+.issues-badge {
+  min-width: 10.5em;
+  min-height: 24px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: 4px;
+  background: none;
+  font-variant-numeric: tabular-nums;
+}
+.issues-badge.has-errors {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.issues-badge.has-warnings {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+/* 余りはここに集める（左右に分ける）。元に戻した・やり直した知らせは、場所を変えずにここへ出る */
+.status-bar .last-step {
+  flex: 1 1 0;
+  color: var(--muted);
+}
+.status-selection,
+.status-preview {
+  max-width: 320px;
+}
+.status-bar .status-selection,
+.status-bar .status-preview {
+  flex: 0 1 auto;
+}
+.status-preview {
+  color: var(--ok);
+}
+/* 「部品を選ぶ」が入の間（プレビューの中を押しても、アプリは動かない） */
+.status-bar.picking {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.status-bar.picking .muted,
+.status-bar.picking .dirty,
+.status-bar.picking .autosave,
+.status-bar.picking .last-step,
+.status-bar.picking .status-preview {
+  color: inherit;
+}
+.status-mode {
+  font-weight: 600;
 }
 
 /* ---- 確認ダイアログ ---- */
@@ -1227,37 +1436,63 @@ path.flow-edge.selected {
   touch-action: none;
   user-select: none;
 }
-.preview-resizer::before {
+/* 下のパネルの仕切り。パネルの上の線をまたいで置く */
+.panel-resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  z-index: 5;
+  height: 9px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.preview-resizer::before,
+.panel-resizer::before {
   content: "";
   position: absolute;
+  background: transparent;
+}
+.preview-resizer::before {
   top: 0;
   bottom: 0;
   left: 3px;
   width: 3px;
-  background: transparent;
 }
-.preview-resizer::after {
+.panel-resizer::before {
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 3px;
+}
+.preview-resizer::after,
+.panel-resizer::after {
   content: "";
   position: absolute;
-  top: calc(50% - 18px);
-  left: 2px;
-  width: 5px;
-  height: 36px;
   border-radius: 3px;
   background: var(--paper);
   border: 1px solid #98a2b3;
 }
-.preview-resizer:hover::before,
-.preview-resizer:focus-visible::before,
-.preview-resizer.dragging::before {
+.preview-resizer::after {
+  top: calc(50% - 18px);
+  left: 2px;
+  width: 5px;
+  height: 36px;
+}
+.panel-resizer::after {
+  left: calc(50% - 18px);
+  top: 2px;
+  width: 36px;
+  height: 5px;
+}
+:is(.preview-resizer, .panel-resizer):is(:hover, :focus-visible, .dragging)::before {
   background: var(--accent);
 }
-.preview-resizer:hover::after,
-.preview-resizer:focus-visible::after,
-.preview-resizer.dragging::after {
+:is(.preview-resizer, .panel-resizer):is(:hover, :focus-visible, .dragging)::after {
   border-color: var(--accent);
 }
-.preview-resizer:focus-visible {
+:is(.preview-resizer, .panel-resizer):focus-visible {
   outline: none;
 }
 .preview-toggle[aria-pressed="true"] {
@@ -1775,20 +2010,6 @@ h2.pv-text {
   color: var(--muted);
   text-align: center;
 }
-.preview-log {
-  max-height: 30%;
-  overflow: auto;
-  margin: 0 10px 10px;
-  padding: 6px 10px 6px 28px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: 12px;
-}
-.preview-log .log-error {
-  color: var(--danger);
-}
-
 /* フロー図での強調（FR-RUN-05） */
 .flow-node.visited {
   border-color: var(--ok);

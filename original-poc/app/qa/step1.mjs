@@ -15,6 +15,7 @@ import {
   checklist,
   DEVICE_TRANSITIONS as TRANSITIONS,
   ensurePreview,
+  fileMenu,
   openEditor,
   OUT_DIR,
 } from "./lib.mjs";
@@ -92,11 +93,8 @@ try {
   }
 
   // ---- 開き直す ----
-  await p.getByRole("button", { name: "新規", exact: true }).click();
-  const [chooser] = await Promise.all([
-    p.waitForEvent("filechooser"),
-    p.getByRole("button", { name: "開く", exact: true }).click(),
-  ]);
+  await fileMenu(p, "新規");
+  const [chooser] = await Promise.all([p.waitForEvent("filechooser"), fileMenu(p, "開く")]);
   await chooser.setFiles(savedPath);
   await p.waitForTimeout(400);
   await nav.getByRole("button", { name: "フロー" }).click();

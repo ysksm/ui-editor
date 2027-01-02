@@ -18,6 +18,7 @@ import {
   checklist,
   commit,
   ensurePreview,
+  fileMenu,
   openEditor,
   OUT_DIR,
   selectByText,
@@ -59,10 +60,7 @@ async function selectTransition(from, toName) {
 
 try {
   // ---- ER とデータだけのファイルを開く ----
-  const [chooser] = await Promise.all([
-    p.waitForEvent("filechooser"),
-    p.getByRole("button", { name: "開く", exact: true }).click(),
-  ]);
+  const [chooser] = await Promise.all([p.waitForEvent("filechooser"), fileMenu(p, "開く")]);
   await chooser.setFiles(erOnlyPath);
   // 読み込みは非同期なので、名前が入るまで待つ
   for (let i = 0; i < 30; i++) {
@@ -173,7 +171,7 @@ try {
     (await visible(list())) && !(await list().getByText("コアスイッチ A").isVisible()),
   );
   await pane().getByRole("button", { name: /ログ/ }).click();
-  const log = await pane().getByRole("list", { name: "ログ" }).innerText();
+  const log = await p.getByRole("list", { name: "ログ" }).innerText();
   qa.check(
     "完了条件 2: 機器を削除すると、その機器のアラームも消える（cascade）",
     log.includes("機器 dev-001 を削除（機器設定 1 件、メトリクス 3 件、アラーム 2 件も）"),

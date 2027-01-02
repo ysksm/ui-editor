@@ -29,7 +29,7 @@ import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
 import { FieldMessage } from "../../components/form/FieldMessage";
 import { boxOf, useHeld } from "../../components/form/press-hold";
 import { isComposingKey } from "../../components/form/useCommitField";
-import { fieldOf } from "../../state/issue-node";
+import { fieldLabel, fieldOf } from "../../state/issue-node";
 import { useEditor } from "../../state/store";
 import { applyMove, canStep, moveChoices, moveLabel, type MoveKind } from "./move-node";
 import { eventMessage, fieldMessage, placeChecks, slotOf, type NodeCheck } from "./node-check";
@@ -230,8 +230,9 @@ export function NodePanel({
       : fieldControl(panel.current, slotOf(node, fieldOf(goal))),
   );
   const setProp: SetProp = (key, value) =>
-    void edit(`${node.type} の ${key} を変更`, (d) =>
-      updateNode(d, cid, node.id, { props: { [key]: value } }),
+    void edit(
+      `${fieldLabel(node, `props.${key}`) ?? (key === "columns" ? "列" : key)}を変更`,
+      (d) => updateNode(d, cid, node.id, { props: { [key]: value } }),
     );
   /** 読めた値だけを保存する（読めない値は、欄の validate が先に確定を止めている）。 */
   const setParsed = (key: string, parsed: Parsed) => {

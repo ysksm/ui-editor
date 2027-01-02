@@ -54,6 +54,27 @@ describe("自動保存", () => {
     expect(readAutosave(storage)).not.toBeNull();
   });
 
+  it("書けたか（書いた時刻）を、ストアに残す。書けない環境では失敗として残す", () => {
+    const at = new Date("2026-10-23T00:00:00Z");
+    const run = (storage: Parameters<typeof startAutosave>[1]) => {
+      const store = editedStore("前から");
+      const stop = startAutosave(store, storage, 500, () => at);
+      // 始めただけでは、まだ書いていない
+      expect(store.getState().autosave).toBeNull();
+      store.getState().edit("名前", (d) => void (d.name = "変えた"));
+      vi.advanceTimersByTime(500);
+      const { autosave } = store.getState();
+      // 結果を残したことでは、もう一度書かない
+      vi.advanceTimersByTime(5000);
+      expect(store.getState().autosave).toBe(autosave);
+      stop();
+      return autosave;
+    };
+    expect(run(memoryStorage())).toEqual({ ok: true, at: at.getTime() });
+    expect(run(fullStorage())).toEqual({ ok: false, at: at.getTime() });
+    expect(run(undefined)).toEqual({ ok: false, at: at.getTime() });
+  });
+
   it("壊れた内容・無い内容は null", () => {
     const storage = memoryStorage();
     expect(readAutosave(storage)).toBeNull();

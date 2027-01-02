@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { findNode, renameNodeId, type Project } from "@ui-editor/poc-model";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadExample } from "../example";
-import { createEditorStore, EditorContext } from "../state/store";
-import { IssuesPanel } from "./IssuesPanel";
+import { loadExample } from "../../example";
+import { createEditorStore, EditorContext } from "../../state/store";
+import { BottomPanel } from "./BottomPanel";
 
 afterEach(() => {
   cleanup();
@@ -16,14 +16,14 @@ const breakText = (d: Project, node: string) =>
 const fixText = (d: Project, node: string) =>
   void (findNode(d.screens[2]!.root, node)!.props!.text = "直した");
 
-/** 検証パネルを開いて描く。`broken` の部品（機器詳細）に、検証のエラーを 1 つずつ入れておく。 */
+/** 下のパネルの「問題」を開いて描く。`broken` の部品（機器詳細）に、検証のエラーを 1 つずつ入れておく。 */
 function renderPanel(...broken: string[]) {
   const store = createEditorStore({ project: loadExample(), view: "er" });
   store.getState().edit("壊す", (d) => broken.forEach((node) => breakText(d, node)));
-  store.getState().toggleIssues(true);
+  store.getState().openPanel("issues");
   render(
     <EditorContext.Provider value={store}>
-      <IssuesPanel />
+      <BottomPanel />
     </EditorContext.Provider>,
   );
   return store;
@@ -183,15 +183,15 @@ describe("IssuesPanel: マウスで押している間は、一覧を押した時
     });
   });
 
-  it("絞り込みのボタンと × を押しても、押下が済めば今の一覧に戻る（閉じた後に開き直しても、古い一覧を出さない）", () => {
+  it("× を押した確定で一覧が変わっても、開き直すと今の一覧を出す", () => {
     vi.useFakeTimers();
     const store = renderPanel("status");
-    const close = screen.getByRole("button", { name: "閉じる" });
+    const close = screen.getByRole("button", { name: "下のパネルを閉じる" });
     pressThenCommit(close, () => store.getState().edit("確定", (d) => breakText(d, "model")));
     release(close);
     expect(screen.queryByRole("region", { name: "検証の結果" })).toBeNull();
     settle();
-    act(() => store.getState().toggleIssues(true));
+    act(() => store.getState().openPanel("issues"));
     expect(places()).toEqual(["機器詳細 › model › 文言", "機器詳細 › status › 文言"]);
   });
 });

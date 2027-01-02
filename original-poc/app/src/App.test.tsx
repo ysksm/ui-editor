@@ -121,7 +121,8 @@ describe("App", () => {
   it("未保存の変更があると、新規作成の前に確かめる", () => {
     const store = renderApp();
     act(() => store.getState().edit("x", (d) => void (d.name = "変更")));
-    fireEvent.click(screen.getByRole("button", { name: "新規" }));
+    fireEvent.click(screen.getByRole("button", { name: /^ファイル/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "新規" }));
     const dialog = screen.getByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "破棄して新規作成" }));
     expect(store.getState().project.entities).toEqual([]);

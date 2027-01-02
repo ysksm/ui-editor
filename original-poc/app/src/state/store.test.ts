@@ -753,16 +753,18 @@ describe("エディタのストア: プレビューの失敗の知らせ", () =>
     s().dismissPreviewFailure();
     fire(store, "cancel", "click");
     expect(s().previewUnread).toBe(true);
-    s().setPreviewLogOpen(true);
+    s().openPanel("log");
     expect(s().previewUnread).toBe(false);
     s().startPreviewAt("deviceDelete", { deviceId: "dev-002" });
     fire(store, "ok", "click");
     expect(s().previewUnread).toBe(false);
     expect(s().previewFailure).toHaveLength(1);
-    // 区画を閉じるとログも閉じる。始め直すと印は消える
+    // 区画を閉じても、ログは下のパネルで読める
     s().togglePreview(false);
-    expect(s().previewLogOpen).toBe(false);
+    expect(s().panelTab).toBe("log");
     s().togglePreview(true);
+    // ほかのタブを開いている間の失敗も、まだ見ていない。始め直すと印は消える
+    s().openPanel("issues");
     fire(store, "ok", "click");
     expect(s().previewUnread).toBe(true);
     s().restartPreview();
@@ -876,7 +878,7 @@ describe("エディタのストア: 相手のあるお知らせ（about）", () 
     s().startPreviewAt("deviceEdit", { deviceId: "dev-003" });
     fire(store, "name", "change", { value: "打っただけ" });
     fire(store, "cancel", "click");
-    s().setPreviewLogOpen(true);
+    s().openPanel("log");
     expect(s().notice).toBe(MISFIT);
   });
 
