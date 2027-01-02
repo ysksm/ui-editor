@@ -76,6 +76,28 @@ export function followProject(link: PreviewLink, next: Project, before: PreviewD
 }
 
 /**
+ * state の定義（名前と初期値）が変わったときに、動いているアプリの state を追いかけさせる:
+ * 足した名前は初期値で入れ、消した名前は外す。初期値を変えた名前は、動かして値を変えていなければ、新しい初期値にする
+ * （変えていれば、動かした値を残す。「データをリセット」で初期値に戻る）。
+ */
+export function followState(
+  runtime: RuntimeState,
+  before: Project["state"],
+  next: Project["state"],
+): RuntimeState {
+  if (before === next) return runtime;
+  const now = runtime.state;
+  const state = Object.fromEntries(
+    Object.entries(next).map(([key, initial]) => {
+      const moved = Object.hasOwn(now, key) && !sameData(now[key], before[key]);
+      // 初期値は写しで渡す（凍ったプロジェクトの値をそのまま持たせない。poc-runtime の start と同じ）
+      return [key, moved ? now[key]! : structuredClone(initial)];
+    }),
+  );
+  return sameData(state, now) ? runtime : { ...runtime, state };
+}
+
+/**
  * 区画の操作（部品のイベント・戻る）の後の base。区画のデータがサンプルデータそのものだった所から、その操作でデータを
  * 変えたなら、区画の変更はそのサンプルデータからのものになる（昇格の後に区画でもう一度データを変えたとき。
  * 取り直さないと、サンプルデータは変わっていないのに previewStale が真になる）。

@@ -145,8 +145,8 @@ describe("fieldLabel（部品のパネルの欄の見出し）", () => {
     expect(fieldLabel(node("Checkbox"), "props.checked")).toBe("チェック");
     expect(fieldLabel(node("Button"), "props.disabled")).toBe("無効");
     expect(fieldLabel(node("Button"), "props.requires")).toBe("要る選択");
-    expect(fieldLabel(node("Button"), "props.variant")).toBe("見た目");
-    expect(fieldLabel(node("Text"), "props.variant")).toBe("見た目");
+    expect(fieldLabel(node("Button"), "props.variant")).toBe("見た目の種類");
+    expect(fieldLabel(node("Text"), "props.variant")).toBe("見た目の種類");
     expect(fieldLabel(node("Box"), "props.direction")).toBe("並び");
     expect(fieldLabel(node("Box"), "props.gap")).toBe("間隔");
     expect(fieldLabel(node("Table"), "props.rows")).toBe("行");

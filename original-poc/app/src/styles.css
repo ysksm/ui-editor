@@ -2665,14 +2665,74 @@ button.heading-name:hover,
 .container-settings h4 {
   margin: 0 0 4px;
 }
-.container-settings h5 {
-  margin: 14px 0 6px;
+/*
+ * 右の列の区分（Section.tsx）: 見出しは幅いっぱいのボタンで、押すと畳む。開閉の印は、枠線で描いた山形。
+ * 線は列の端まで引く（-12px は、列の左右の余白のぶん）。
+ */
+.panel-section {
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+}
+.panel-section > h5 {
+  margin: 0;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% + 24px);
+  min-height: 30px;
+  margin: 0 -12px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
   font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+.section-head:hover {
+  background: var(--soft);
+}
+.section-head::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.section-head[aria-expanded="false"]::before {
+  transform: translateX(-2px) rotate(-45deg);
+}
+/* 畳んでいる間の、中の直すものの数 */
+.section-problems {
+  margin-left: auto;
+  color: var(--danger);
+  font-weight: 600;
+}
+.section-body {
+  padding: 2px 0 10px;
+}
+.section-body > :first-child {
+  margin-top: 0;
+}
+/* 区分の中の小見出し（遷移・イベントのアクション） */
+.section-body h6 {
+  margin: 10px 0 4px;
   color: var(--muted);
+  font-size: 12px;
 }
 .container-settings p {
   margin: 6px 0 0;
   overflow-wrap: anywhere;
+}
+.container-settings > p {
+  margin-bottom: 10px;
 }
 .container-settings .row {
   display: grid;
@@ -2686,11 +2746,81 @@ button.heading-name:hover,
   min-width: 0;
   max-width: 100%;
 }
-.param-chip {
-  margin-right: 6px;
+/* パラメータ・state の定義: 1 つずつ枠で囲み、1 段目に名前・型・×、2 段目に残りの欄 */
+.defs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+.container-settings .defs > p {
+  margin: 0 0 2px;
+}
+.def {
+  padding: 6px 4px 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.container-settings .def > p {
+  margin: 4px 0 0;
+}
+.def-main,
+.def-detail {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.def-name {
+  flex: 1 1 100px;
+}
+.def-name input {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.def-main > select {
+  flex: none;
+}
+.def-remove {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+}
+.def-remove:hover {
   background: var(--soft);
-  border-radius: 4px;
-  padding: 1px 6px;
+  color: var(--ink);
+}
+.def-detail {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  margin-top: 5px;
+}
+.def-detail > select {
+  flex: 1 1 120px;
+}
+.def-initial {
+  display: flex;
+  flex: 1 1 150px;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+.def-initial > span:first-child {
+  flex: none;
+}
+.def-initial > .commit-input,
+.def-initial > select {
+  flex: 1;
+  min-width: 0;
+}
+button.link.uses {
+  min-height: 24px;
+  padding: 0;
+  color: var(--accent);
+  font-size: 11px;
+}
+button.link.uses:hover {
+  text-decoration: underline;
 }
 
 .node-panel {
@@ -2704,10 +2834,36 @@ button.heading-name:hover,
   align-items: baseline;
   margin: 0 0 8px;
 }
-.node-panel h5 {
-  margin: 10px 0 4px;
-  font-size: 12px;
-  color: var(--muted);
+/*
+ * 項目の行（PropRow.tsx）: 見出しと欄（label.row）に、既定と違う値の間だけ「既定に戻す」（↺）が付く。
+ * ボタンは label の外にあるので、見出しの列（72px）の右端に重ねて置く: 見出しは 4 字（48px）までで、残りの 24px に入る。
+ */
+.prop-row {
+  position: relative;
+}
+.prop-label.changed {
+  font-weight: 700;
+}
+button.prop-reset {
+  position: absolute;
+  inset: 0 auto 0 50px;
+  width: 24px;
+  height: 24px;
+  margin-block: auto;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+button.prop-reset:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+/* チェックと、その文字（「行を選べる」） */
+.check-field {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 .node-panel .row {
   display: grid;
@@ -2725,6 +2881,9 @@ button.heading-name:hover,
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
+  button.prop-reset {
+    inset: -3px 0 auto auto;
+  }
   .node-panel .action-row {
     flex-wrap: wrap;
   }
@@ -2736,6 +2895,10 @@ button.heading-name:hover,
   }
   .node-panel .columns-editor {
     gap: 8px;
+  }
+  /* 行は 2 段: 上に見出し（選択肢の値）、下に値（表示名）と × */
+  .column-row > .commit-input:first-child {
+    flex-basis: 100%;
   }
 }
 /* 160px に満たなくなるなら、欄を次の段に回す（どの幅でも id が読めるように） */
@@ -2941,6 +3104,20 @@ button.heading-name:hover,
   gap: 4px;
   margin: 4px 0 8px;
 }
+/* 行の欄のいちばん上の見出し（「列の見出し」「値」）: 下の行の欄と同じ幅の分け方。行が 2 段になる幅では出さない */
+.column-head {
+  display: flex;
+  gap: 4px;
+  padding-right: 28px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.column-head > :first-child {
+  flex: 1 1 90px;
+}
+.column-head > :last-child {
+  flex: 3 1 150px;
+}
 /* 列の行: 見出しの欄も伸びる。パネルが狭ければ、見出しが上・値と × が下の 2 段になる */
 .column-row {
   display: flex;
@@ -2954,11 +3131,12 @@ button.heading-name:hover,
 .column-row > .binding-input {
   flex: 3 1 150px;
 }
+/* × は欄の 1 段目にそろえる（欄の下に誤りの文が出ても、下へずれない） */
 .column-row > button {
   flex: none;
   min-width: 24px;
   min-height: 24px;
-  align-self: center;
+  margin-top: 1px;
 }
 /* 列が無いときの文 */
 .columns-empty {
@@ -2990,6 +3168,9 @@ button.heading-name:hover,
   margin: 0 0 6px 78px;
 }
 @container node-panel (max-width: 279px) {
+  .column-head {
+    display: none;
+  }
   .node-panel p.field-error,
   .node-panel p.field-note,
   .node-panel .field-actions {

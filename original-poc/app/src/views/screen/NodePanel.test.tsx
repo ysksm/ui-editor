@@ -124,7 +124,7 @@ describe("画面ビュー: 部品の編集", () => {
   it("表の列を足し、行の候補（row）を出す。イベントのアクションを足す", () => {
     const store = renderDetail();
     fireEvent.click(within(outline()).getByText("alarms"));
-    fireEvent.change(within(panel()).getByLabelText("行のエンティティ（alarms）"), {
+    fireEvent.change(within(panel()).getByLabelText("行の種類（alarms）"), {
       target: { value: "Alarm" },
     });
     fireEvent.click(within(panel()).getByRole("button", { name: "＋ 列" }));
@@ -517,7 +517,7 @@ describe("部品のパネル: 真偽の欄（無効・チェック）", () => {
       "文字列で保存されています。プレビューではいつも押せません。「いいえ」か「はい」を選び直すと直ります",
     );
     // 注記は「無効」の行のすぐ後ろ（行の中には入れない）
-    expect(note.previousElementSibling).toBe(field("無効（toDashboard）").closest("label"));
+    expect(note.previousElementSibling).toBe(field("無効（toDashboard）").closest(".prop-row"));
     expect(disabled(store)).toBe("false");
     choose("無効（toDashboard）", "no");
     expect(disabled(store)).toBe(false);
@@ -739,17 +739,17 @@ describe("部品のパネル: 注記（表示条件・表）と、表の列", ()
     pick("table");
     const NOTE = "行の種類を選ぶと、行を選べるようになります";
     expect(within(panel()).queryByText(NOTE)).toBeNull();
-    choose("行のエンティティ（table）", "");
+    choose("行の種類（table）", "");
     const note = within(panel()).getByText(NOTE);
     expect(note.tagName).toBe("P");
     expect(note.className).toBe("field-note");
-    expect(note.previousElementSibling).toBe(field("行を選べる（table）").closest("label"));
+    expect(note.previousElementSibling).toBe(field("行を選べる（table）").closest(".prop-row"));
     // 「選択」を外すと消える。入れ直すと出る
     fireEvent.click(field("行を選べる（table）"));
     expect(within(panel()).queryByText(NOTE)).toBeNull();
     fireEvent.click(field("行を選べる（table）"));
     expect(within(panel()).getByText(NOTE)).toBeTruthy();
-    choose("行のエンティティ（table）", "Device");
+    choose("行の種類（table）", "Device");
     expect(within(panel()).queryByText(NOTE)).toBeNull();
   });
 
@@ -764,7 +764,7 @@ describe("部品のパネル: 注記（表示条件・表）と、表の列", ()
     expect(within(panel()).queryByRole("button", { name: "属性から列を作る" })).toBeNull();
     expect(button("＋ 列").parentElement).toBe(editor());
     commit(`行（${id}）`, "{{ data.Device }}");
-    choose(`行のエンティティ（${id}）`, "Device");
+    choose(`行の種類（${id}）`, "Device");
     expect(within(panel()).getByText(EMPTY)).toBeTruthy();
     expect(button("属性から列を作る").previousElementSibling).toBe(button("＋ 列"));
     const before = past(store);
@@ -793,7 +793,7 @@ describe("部品のパネル: 注記（表示条件・表）と、表の列", ()
   it("表: 「属性から列を作る」が出ているときに「＋ 列」を押しても、フォーカスは「＋ 列」に残る", () => {
     const store = renderAt("dashboard");
     const id = addPart(store, "page", "Table");
-    choose(`行のエンティティ（${id}）`, "Device");
+    choose(`行の種類（${id}）`, "Device");
     button("＋ 列").focus();
     fireEvent.click(button("＋ 列"));
     expect(propsOf(store, "dashboard", id).columns).toEqual([
@@ -1071,7 +1071,7 @@ describe("部品のパネル: 欄・行が消える操作の後のフォーカ�
   it("表: 「属性から列を作る」・列が無いときの「＋ 列」を元に戻す → 作り直された「＋ 列」へ移る", () => {
     const store = renderAt("dashboard");
     const id = addPart(store, "page", "Table");
-    choose(`行のエンティティ（${id}）`, "Device");
+    choose(`行の種類（${id}）`, "Device");
     fireEvent.click(button("属性から列を作る"));
     expect(active()).toBe(button("＋ 列"));
     undo(store);
@@ -1146,7 +1146,7 @@ describe("部品のパネル: 欄に打ったまま下のボタンを押す（�
     expect(gaps()[0]!.getAttribute("aria-hidden")).toBe("true");
     expect(gaps()[0]!.style.height).toBe("0px");
     // 「無効」の行のすぐ後ろ（式の行があった所）
-    expect(field("無効（toDashboard）").closest(".row")!.nextElementSibling).toBe(gaps()[0]);
+    expect(field("無効（toDashboard）").closest(".prop-row")!.nextElementSibling).toBe(gaps()[0]);
     leave();
     expect(gaps()).toHaveLength(0);
   });

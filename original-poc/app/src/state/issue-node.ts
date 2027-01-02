@@ -81,8 +81,8 @@ export function issueNode(project: Containers, path: IssuePath): IssueNode | und
 const INPUT_LABELS = { label: "ラベル", value: "値", error: "エラー" };
 const PROP_LABELS: Readonly<Record<BuiltinNodeType, Readonly<Record<string, string>>>> = {
   Box: { direction: "並び", gap: "間隔" },
-  Text: { text: "文言", variant: "見た目" },
-  Button: { label: "文言", requires: "要る選択", disabled: "無効", variant: "見た目" },
+  Text: { text: "文言", variant: "見た目の種類" },
+  Button: { label: "文言", requires: "要る選択", disabled: "無効", variant: "見た目の種類" },
   TextInput: INPUT_LABELS,
   NumberInput: INPUT_LABELS,
   Select: { ...INPUT_LABELS, options: "選択肢" },

@@ -34,9 +34,14 @@ describe("表示の好みを覚える", () => {
     store.getState().setScreenColumns({ outlineWidth: 280 });
     store.getState().setScreenColumns({ inspectorWidth: 360 });
     expect(written(storage)).toMatchObject({ outlineWidth: 280, inspectorWidth: 360 });
+    // 右の列の区分は、畳んでいるものだけを覚える
+    store.getState().setSectionOpen("style", false);
+    store.getState().setSectionOpen("params", false);
+    store.getState().setSectionOpen("style", true);
+    expect(written(storage).closedSections).toEqual(["params"]);
     expect(UI_PREFS_KEY).not.toBe(AUTOSAVE_KEY);
     expect(JSON.stringify(store.getState().project)).not.toMatch(
-      /previewWidth|panel|outlineWidth|inspectorWidth/,
+      /previewWidth|panel|outlineWidth|inspectorWidth|closedSections/,
     );
     // 好みのほかの変化では書かない
     storage.map.clear();
@@ -53,6 +58,7 @@ describe("表示の好みを覚える", () => {
       previewWidth: 640,
       outlineWidth: 260,
       inspectorWidth: 420,
+      closedSections: ["behavior", "state"],
       panelTab: "history",
       panelHeight: 300,
     };
@@ -68,6 +74,7 @@ describe("表示の好みを覚える", () => {
       previewWidth: 400,
       outlineWidth: 240,
       inspectorWidth: 340,
+      closedSections: [],
       panelTab: null,
       panelHeight: null,
     });

@@ -85,6 +85,95 @@ describe("findReferences", () => {
     expect(findReferences(project, { container: "nope" })).toEqual([]);
   });
 
+  /** 題材を写して、部品・アクションを書き換えたもの。 */
+  const changed = (recipe: (p: typeof project) => void) => {
+    const p = structuredClone(project);
+    recipe(p);
+    return p;
+  };
+  const messages = (p: typeof project, target: Parameters<typeof findReferences>[1]) =>
+    findReferences(p, target).map((x) => x.message);
+
+  it("パラメータを使っている所: path・渡している値・その画面の中の式", () => {
+    expect(messages(project, { container: "deviceDetail", param: "deviceId" })).toEqual(
+      expect.arrayContaining([
+        "画面「機器詳細」の path",
+        "画面「機器一覧」の部品 table の rowClick（渡している値）",
+        "画面「機器詳細」の部品 delete の click（openDialog）: {{ params.deviceId }}",
+      ]),
+    );
+    const refs = findReferences(project, { container: "deviceDetail", param: "deviceId" });
+    // 式だけが、書き換わらないもの
+    expect(refs.filter((r) => r.expression).every((r) => r.message.includes("{{ "))).toBe(true);
+    // 別のダイアログの、同じ名前のパラメータは数えない
+    expect(refs.some((r) => r.message.startsWith("ダイアログ「削除の確認」の部品"))).toBe(false);
+    expect(messages(project, { container: "deviceDetail", param: "nope" })).toEqual([]);
+    expect(messages(project, { container: "nope", param: "deviceId" })).toEqual([]);
+
+    // 書き方のちがい（?.・["…"]）と、数えないもの（ほかの値の中の同じ名前・名前の一部）
+    const p = changed((d) => {
+      const root = d.screens.find((s) => s.id === "deviceDetail")!.root!;
+      root.children!.push(
+        { id: "a", type: "Text", props: { text: "{{ params?.deviceId }}" } },
+        { id: "b", type: "Text", style: { color: '{{ params["deviceId"] ? "red" : "" }}' } },
+        { id: "c", type: "Text", visible: "{{ row.params.deviceId }}" },
+        { id: "d", type: "Text", props: { text: "{{ params.deviceIds }}" } },
+      );
+    });
+    const nodes = findReferences(p, { container: "deviceDetail", param: "deviceId" })
+      .map((r) => /の部品 ([a-d]): /.exec(r.message)?.[1])
+      .filter(Boolean);
+    expect(nodes).toEqual(["a", "b"]);
+  });
+
+  it("state を使っている所: 変えるアクション・requires・式。閉じた後のアクションは 1 回だけ数える", () => {
+    const p = changed((d) => {
+      d.state = { keyword: "", filter: {} };
+      const root = d.screens[0]!.root!;
+      root.children!.push(
+        { id: "q", type: "Button", props: { label: "x", requires: "filter.status" } },
+        {
+          id: "r",
+          type: "Button",
+          props: { label: "{{ state.filter.status }}", requires: "selection.Device" },
+          events: {
+            click: [
+              {
+                type: "openDialog",
+                dialog: "deviceDelete",
+                onClose: {
+                  ok: [{ type: "setState", path: "filter.status", value: "{{ state.keyword }}" }],
+                },
+              },
+            ],
+          },
+        },
+      );
+    });
+    expect(messages(p, { state: "filter" })).toEqual([
+      "画面「ダッシュボード」のボタン q の requires",
+      "画面「ダッシュボード」の部品 r の click（state を変える）",
+      "画面「ダッシュボード」の部品 r: {{ state.filter.status }}",
+    ]);
+    expect(messages(p, { state: "keyword" })).toEqual([
+      "画面「ダッシュボード」の部品 r の click（setState）: {{ state.keyword }}",
+    ]);
+    expect(messages(p, { state: "key" })).toEqual([]);
+    // selection.<エンティティ> は、利用者の state ではない
+    expect(messages(p, { state: "selection" })).toEqual([]);
+    // エンティティの式も、閉じた後のアクションの分は 1 回だけ
+    const q = changed((d) => {
+      const open = extractTransitions(d).find((t) => t.to === "deviceDelete")!;
+      const action = open.path.reduce<unknown>((o, k) => (o as never)[k], d) as OpenDialogAction;
+      action.onClose = {
+        ok: [{ type: "setState", path: "n", value: "{{ data.Metric.length }}" }],
+      };
+    });
+    expect(messages(q, { entity: "Metric" }).filter((m) => m.includes("setState"))).toEqual([
+      "画面「機器詳細」のアクション setState: {{ data.Metric.length }}",
+    ]);
+  });
+
   it("参照が無ければ空", () => {
     expect(
       findReferences(project, { entity: "Metric", field: "trafficMbps" }).map((x) => x.message),

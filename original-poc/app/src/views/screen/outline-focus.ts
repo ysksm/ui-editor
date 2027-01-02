@@ -32,8 +32,9 @@ export function outlineRows(from: Element): HTMLElement[] {
 }
 
 /**
- * パネルの本体の最初の欄へ移す（見出しより後ろの、使える最初の欄。無ければ、見出しの「部品の id」）。
- * 見出しの「部品の id」を先にしないのは、続けて打った文字が id の下書きになるため。
+ * パネルの本体の最初の欄へ移す（見出しより後ろの、使える最初の欄。畳んだ区分の中の欄は飛ばす。
+ * 区分が全部畳んであれば、最初の区分の見出しへ: そのまま Enter で開ける）。
+ * 見出しの「部品の id」にしないのは、続けて打った文字が id の下書きになるため。
  * 文字の欄は、Tab で入ったときと同じに中身を選ぶ（そのまま打ち直せる）。
  */
 export function focusPanelField(): void {
@@ -43,8 +44,8 @@ export function focusPanelField(): void {
     ...panel.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
       "input, select, textarea",
     ),
-  ].filter((el) => !el.disabled);
-  const target = fields.find((el) => !el.closest("h4")) ?? fields[0];
+  ].filter((el) => !el.disabled && !el.closest("h4, [hidden]"));
+  const target = fields[0] ?? panel.querySelector<HTMLElement>(".section-head");
   target?.focus();
   if (target instanceof HTMLInputElement && target.type === "text") {
     target.select();

@@ -106,7 +106,7 @@ describe("画面ビュー: 三分割", () => {
     expect(screen.queryByRole("region", { name: "部品の編集" })).toBeNull();
     act(() => store.getState().select({ kind: "container", id: "deviceEdit" }));
     expect(settings().getAttribute("aria-label")).toBe("ダイアログの設定");
-    expect(settings().textContent).toContain("deviceId: ref<Device>");
+    expect(within(settings()).getByLabelText("パラメータ deviceId の参照先")).toBeTruthy();
   });
 
   it("左右の列の幅は仕切りで変える（キーでも）。片方を変えても、もう片方はそのまま", () => {

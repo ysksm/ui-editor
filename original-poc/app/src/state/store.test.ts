@@ -1,12 +1,15 @@
 import {
   addContainer,
+  addStateKey,
   createEmptyProject,
   deleteContainer,
+  deleteStateKey,
   extractTransitions,
   formatPath,
   renameContainerId,
   renameField,
   serializeProject,
+  setStateValue,
 } from "@ui-editor/poc-model";
 import { currentFrame, evaluate, fireEvent, scopeFor, startAt } from "@ui-editor/poc-runtime";
 import { describe, expect, it } from "vitest";
@@ -345,6 +348,60 @@ describe("エディタのストア", () => {
     expect(s().selection).toEqual({ kind: "node", container: "dashboard", node: "toDevices" });
     expect(s().screenPlace).toEqual({ container: "dashboard", node: "toDevices" });
   });
+
+  it("右の列の区分: 畳む・開く。検証の行から、畳んだ区分の中の欄へ行くときは開く", () => {
+    const store = createEditorStore({ project: loadExample(), view: "screen" });
+    const s = () => store.getState();
+    s().setSectionOpen("style", false);
+    s().setSectionOpen("behavior", false);
+    const closed = s().closedSections;
+    expect(closed).toEqual(["style", "behavior"]);
+    // もう畳んであるものを畳んでも、何も変わらない（好みの保存も走らない）
+    s().setSectionOpen("style", false);
+    expect(s().closedSections).toBe(closed);
+
+    const node = { kind: "node", container: "devices", node: "edit" } as const;
+    s().goTo({ view: "screen", selection: node, goal: ["props", "label"] });
+    expect(s().closedSections).toBe(closed);
+    s().goTo({ view: "screen", selection: node, goal: ["events", "click", 0, "to"] });
+    expect(s().closedSections).toEqual(["style"]);
+    // 欄の無い項目（type・style など）は、見出しの下に出るので、どの区分も開かない
+    s().goTo({ view: "screen", selection: node, goal: ["style", "color"] });
+    expect(s().closedSections).toEqual(["style"]);
+    s().goTo({ view: "screen", selection: node, goal: ["props", "variant"] });
+    expect(s().closedSections).toEqual([]);
+
+    // ほかのビューへ行くときは、触らない（遷移の path にも events・params がある）
+    s().setSectionOpen("params", false);
+    s().goTo({
+      view: "flow",
+      selection: { kind: "transition", key: "x" },
+      goal: ["params", "deviceId"],
+    });
+    expect(s().closedSections).toEqual(["params"]);
+  });
+
+  it("検証の行から、画面のパラメータ・state の欄へ: 前に選んでいた部品を残さず、画面の設定を開く", () => {
+    const store = createEditorStore({ project: loadExample(), view: "screen" });
+    const s = () => store.getState();
+    s().select({ kind: "node", container: "deviceDetail", node: "status" });
+    s().setView("flow");
+    s().setSectionOpen("params", false);
+    const container = { kind: "container", id: "deviceDetail" } as const;
+    s().goTo({ view: "screen", selection: container, goal: ["params", "deviceId", "entity"] });
+    expect(s()).toMatchObject({
+      view: "screen",
+      selection: container,
+      screenPlace: { container: "deviceDetail" },
+      fieldGoal: ["params", "deviceId", "entity"],
+      closedSections: [],
+    });
+    expect(s().screenPlace!.node).toBeUndefined();
+    // 行き先の欄が無ければ、今までどおり、最後に開いていた部品を選び直す
+    s().select({ kind: "node", container: "deviceDetail", node: "status" });
+    s().goTo({ view: "screen", selection: container });
+    expect(s().selection).toEqual({ kind: "node", container: "deviceDetail", node: "status" });
+  });
 });
 
 /** 区画の今のフレームの部品のイベントを起こす（PreviewPane がすることと同じ）。 */
@@ -368,6 +425,29 @@ const stale = (store: EditorStore) => {
 };
 
 describe("エディタのストア: プレビュー区画の鮮度", () => {
+  it("state を足す・名前を変える・消す・初期値を変えると、動いているプレビューの state も付いていく（動かして変えた値は残す）", () => {
+    const store = createEditorStore({ project: loadExample() });
+    const s = () => store.getState();
+    s().togglePreview(true);
+    const state = () => s().runtime!.state;
+    s().edit("state を追加", (d) => void addStateKey(d, { key: "keyword" }));
+    s().edit("state を追加", (d) => void addStateKey(d, { key: "page", value: 1 }));
+    expect(state()).toEqual({ keyword: "", page: 1 });
+    // アプリの中で値が変わった
+    s().setRuntime({ ...s().runtime!, state: { keyword: "コア", page: 1 } });
+    s().edit("state の初期値を変更", (d) => {
+      setStateValue(d, "keyword", "初期");
+      setStateValue(d, "page", 2);
+    });
+    expect(state()).toEqual({ keyword: "コア", page: 2 });
+    s().edit("state を削除", (d) => deleteStateKey(d, "page"));
+    expect(state()).toEqual({ keyword: "コア" });
+    s().undo();
+    expect(state()).toEqual({ keyword: "コア", page: 2 });
+    // データの鮮度（「サンプルデータが変わりました」）とは関わらない
+    expect(stale(store)).toBe(false);
+  });
+
   it("サンプルデータを直すと、区画のデータも変わる（閉じている間の編集も。選択と画面は残る）。元に戻す・やり直すにも付いていく", () => {
     const store = createEditorStore({ project: loadExample() });
     const s = () => store.getState();

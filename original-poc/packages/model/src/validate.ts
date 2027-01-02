@@ -1,5 +1,5 @@
 import { checkTemplate, extractExpressions } from "./binding.js";
-import { NODE_EVENTS, RESERVED_STATE_KEYS, SELECTION_PATH } from "./builtins.js";
+import { NODE_EVENTS, PATH_PARAM, RESERVED_STATE_KEYS, SELECTION_PATH } from "./builtins.js";
 import { checkFieldFormat, checkFieldValue, isBlank, isRecord } from "./data.js";
 import { extractTransitions } from "./flow.js";
 import { entityMap, findField, nestParents } from "./er.js";
@@ -608,5 +608,5 @@ function checkValue(ctx: Ctx, value: JsonValue, path: IssuePath): void {
 }
 
 function pathParams(path: string): string[] {
-  return [...path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1] ?? "");
+  return [...path.matchAll(PATH_PARAM)].map((m) => m[1] ?? "");
 }

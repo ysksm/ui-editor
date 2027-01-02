@@ -11,6 +11,8 @@ export * from "./io.js";
 export * from "./ops/ids.js";
 export * from "./ops/er.js";
 export * from "./ops/containers.js";
+export * from "./ops/params.js";
+export * from "./ops/state.js";
 export * from "./flow.js";
 export * from "./ops/flow.js";
 export * from "./ops/nodes.js";

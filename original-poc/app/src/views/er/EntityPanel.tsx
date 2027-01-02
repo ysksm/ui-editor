@@ -25,6 +25,7 @@ import {
   type RelationKind,
 } from "@ui-editor/poc-model";
 import { useState } from "react";
+import { confirmExpressions } from "../../components/confirm-rename";
 import { CommitInput } from "../../components/form/CommitInput";
 import { generateFor } from "../../components/generate";
 import { togglePanelFrom } from "../../components/panel/panel-focus";
@@ -586,28 +587,5 @@ function ScreensFor({ project, entity }: { project: Project; entity: Entity }) {
         画面を生成（一覧・詳細・編集・削除）
       </button>
     </div>
-  );
-}
-
-/**
- * id を変えるときの確認。構造の参照（フィールド・画面・アクションなど）は書き換えるが、
- * 式の中の参照は書き換わらないので、あれば示して確かめる（FR-ER-08）。
- */
-function confirmExpressions(
-  project: Project,
-  target: { entity: string; field?: string },
-  requestConfirm: (text: string, okLabel: string, onOk: () => void) => void,
-  what: string,
-  run: () => void,
-) {
-  const exprs = findReferences(project, target).filter((r) => r.expression);
-  if (exprs.length === 0) {
-    run();
-    return;
-  }
-  requestConfirm(
-    `${what}と、参照（フィールド・画面・アクションなど）は書き換えますが、次の式は書き換わりません（あとで直してください）:\n${describeReferences(exprs)}`,
-    "変える",
-    run,
   );
 }

@@ -1,11 +1,12 @@
+import { readSections, type PanelSection } from "./panel-sections";
 import { PANEL_HEIGHT_MIN, PANEL_TABS, type PanelTab } from "./panel-size";
 import { PREVIEW_WIDTH_MIN } from "./preview-width";
 import { INSPECTOR_WIDTH_MIN, OUTLINE_WIDTH_MIN } from "./screen-columns";
 import type { EditorStore } from "./store";
 
 /**
- * 表示の好み（プレビュー区画と、画面ビューの左右の列の幅、下のパネルの開閉・タブ・高さ）。プロジェクトのファイルには書かず、
- * 自動保存（AUTOSAVE_KEY）とは別のキーでブラウザに覚える。
+ * 表示の好み（プレビュー区画と、画面ビューの左右の列の幅、右の列で畳んでいる区分、下のパネルの開閉・タブ・高さ）。
+ * プロジェクトのファイルには書かず、自動保存（AUTOSAVE_KEY）とは別のキーでブラウザに覚える。
  * 値は 1 つのオブジェクト。ほかの好みを足すときは、同じオブジェクトに項目を足す。
  */
 export const UI_PREFS_KEY = "poc-editor:ui:v1";
@@ -16,6 +17,8 @@ export interface UiPrefs {
   /** 画面ビューの左の列（一覧と木）・右の列（部品・画面の設定）の幅（px）。 */
   outlineWidth?: number | undefined;
   inspectorWidth?: number | undefined;
+  /** 画面ビューの右の列（部品・画面の設定）で、畳んでいる区分。 */
+  closedSections?: readonly PanelSection[] | undefined;
   /** 下のパネルの高さ（px）。 */
   panelHeight?: number | undefined;
   /** 下のパネルで開いているタブ（null = 閉じている）。 */
@@ -43,6 +46,7 @@ export function readUiPrefs(storage: Pick<Storage, "getItem"> | undefined): UiPr
     previewWidth: px(raw.previewWidth, PREVIEW_WIDTH_MIN),
     outlineWidth: px(raw.outlineWidth, OUTLINE_WIDTH_MIN),
     inspectorWidth: px(raw.inspectorWidth, INSPECTOR_WIDTH_MIN),
+    closedSections: readSections(raw.closedSections),
     panelHeight: px(raw.panelHeight, PANEL_HEIGHT_MIN),
     panelTab:
       PANEL_TABS.find((t) => t === raw.panelTab) ?? (raw.panelTab === null ? null : undefined),
@@ -59,7 +63,14 @@ export function startUiPrefsSave(
 ): () => void {
   return store.subscribe((state, prev) => {
     const keys = (
-      ["previewWidth", "outlineWidth", "inspectorWidth", "panelHeight", "panelTab"] as const
+      [
+        "previewWidth",
+        "outlineWidth",
+        "inspectorWidth",
+        "closedSections",
+        "panelHeight",
+        "panelTab",
+      ] as const
     ).filter((k) => state[k] !== prev[k]);
     if (keys.length === 0) return;
     const changed = Object.fromEntries(keys.map((k) => [k, state[k]]));
