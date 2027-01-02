@@ -1,11 +1,11 @@
 import { findContainer, findTransition } from "@ui-editor/poc-model";
+import { currentFrame } from "@ui-editor/poc-runtime";
 import { entryText } from "../state/history";
 import {
-  samplePreviewShown,
+  shownApp,
   useEditor,
   useScreenPlace,
   type AutosaveResult,
-  type EditorState,
   type HistoryStep,
 } from "../state/store";
 import { PANEL_ID, PANEL_TOGGLE_ID, togglePanelFrom } from "./panel/panel-focus";
@@ -13,23 +13,34 @@ import { PANEL_ID, PANEL_TOGGLE_ID, togglePanelFrom } from "./panel/panel-focus"
 /**
  * 下端のステータスバー（1 行）。左に全体の状態（検証の件数・ファイル・保存・直前に元に戻したもの）、
  * 右に今のこと（選んでいるもの・プレビューで動いている画面）を出す。操作はヘッダーに置く。
- * 「部品を選ぶ」が入の間は、帯の色を変える（プレビューの中を押しても、アプリは動かない。押せるプレビューが出ている間だけ）。
+ * プレビューのモードが、そのビューのふだんと違う間は、帯の色を変えて、抜け方を書く。
  */
 export function StatusBar() {
-  const picking = useEditor(
-    (s) => s.picking && (s.previewOpen || (s.view === "screen" && samplePreviewShown(s))),
+  const mode = useEditor((s) =>
+    s.view === "screen"
+      ? s.running
+        ? "running"
+        : null
+      : s.picking && s.previewOpen
+        ? "picking"
+        : null,
   );
   return (
-    <footer className={picking ? "status-bar picking" : "status-bar"} aria-label="ステータスバー">
+    <footer className={mode ? `status-bar ${mode}` : "status-bar"} aria-label="ステータスバー">
       {/* 件数のボタンは左端（欄に打ったまま押した確定で、ほかの文の長さが変わっても、押しているボタンが動かないように） */}
       <IssueCount />
       <FileState />
       <LastStep />
       <SelectionState />
       <PreviewState />
-      {picking && (
+      {mode === "picking" && (
         <span className="status-mode" title="プレビューの中を押すと、その部品を画面ビューで選ぶ">
           部品を選ぶ: 入（Esc で切）
+        </span>
+      )}
+      {mode === "running" && (
+        <span className="status-mode" title="中央を押すと、アプリが動く（部品は選ばれない）">
+          動かしています（Esc で「選ぶ」に戻る）
         </span>
       )}
     </footer>
@@ -167,20 +178,18 @@ function SelectionState() {
   );
 }
 
-/** プレビューの区画で、いま動いている画面・ダイアログ（区画を閉じている間は出さない）。 */
+/** プレビューで、いま動いている画面・ダイアログ（動かしたアプリが見えていない間は出さない）。 */
 function PreviewState() {
   const project = useEditor((s) => s.project);
-  const running = useEditor(runningContainer);
-  if (running === undefined) return null;
-  const name = findContainer(project, running)?.container.name ?? running;
+  const shown = useEditor((s) => {
+    const app = shownApp(s);
+    return app ? currentFrame(app)?.container : undefined;
+  });
+  if (shown === undefined) return null;
+  const name = findContainer(project, shown)?.container.name ?? shown;
   return (
     <span className="status-preview" title={`プレビューで動いている画面: ${name}`}>
       <span aria-hidden="true">▶</span> {name}
     </span>
   );
-}
-
-function runningContainer(s: EditorState): string | undefined {
-  if (!s.previewOpen || !s.runtime) return undefined;
-  return (s.runtime.dialogs.at(-1) ?? s.runtime.history.at(-1))?.container;
 }

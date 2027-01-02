@@ -336,26 +336,28 @@ describe("App", () => {
     expect(selectable()).toBeUndefined();
     expect(pressed(check, { key: "z", ctrlKey: true })).toBe(true);
 
-    // 「この画面のプレビュー」と区画の中のアプリの欄では、エディタの元に戻す・やり直すを走らせない
-    fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
-    const pane = screen.getByRole("complementary", { name: "プレビュー" });
-    fireEvent.click(within(pane).getByRole("button", { name: "機器一覧へ" }));
-    const sample = screen.getByRole("region", { name: "この画面のプレビュー" });
-    // 区画を開いている間は畳まれているので、見出しのボタンで開く
-    fireEvent.click(within(sample).getByRole("button", { name: "この画面のプレビュー" }));
+    // 画面ビューの中央と区画の中のアプリの欄では、エディタの元に戻す・やり直すを走らせない
     const history = store.getState().history;
     expect(history.future).toHaveLength(1);
-    for (const area of [sample, pane]) {
+    const untouched = (area: HTMLElement) => {
       const radio = within(area).getByLabelText("dev-001 を選ぶ");
       expect(pressed(radio, { key: "z", metaKey: true })).toBe(false);
       expect(pressed(radio, { key: "z", metaKey: true, shiftKey: true })).toBe(false);
       expect(pressed(radio, { key: "y", ctrlKey: true })).toBe(false);
-    }
-    expect(store.getState().history).toBe(history);
+      expect(store.getState().history).toBe(history);
+    };
+    const canvas = () => screen.getByRole("region", { name: "この画面のプレビュー" });
+    untouched(canvas());
+    fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
+    untouched(canvas());
+    act(() => store.getState().setView("flow"));
+    fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
+    untouched(screen.getByRole("complementary", { name: "プレビュー" }));
+    act(() => store.getState().setView("screen"));
 
     // そこからブラウザの取り消しが確定済みの欄に届いても、欄の表示だけが巻き戻らないように止める
     const header = screen.getByLabelText("列 1 の見出し");
-    within(sample).getByLabelText("dev-001 を選ぶ").focus();
+    within(canvas()).getByLabelText("dev-001 を選ぶ").focus();
     expect(nativeHistory(header, "historyUndo")).toBe(true);
     expect(nativeHistory(header, "historyRedo")).toBe(true);
     // 打ちかけの欄の中の取り消しは止めない
@@ -432,23 +434,29 @@ describe("App", () => {
     expect(store.getState().history).toBe(history);
   });
 
-  it("プレビュー区画の中のアプリのダイアログは、エディタのモーダルとして扱わない", () => {
-    const store = renderApp("screen");
-    act(() => store.getState().edit("プロジェクト名を変更", (d) => void (d.name = "機器監視 2")));
-    fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
-    const pane = screen.getByRole("complementary", { name: "プレビュー" });
-    fireEvent.click(within(pane).getByRole("button", { name: "機器一覧へ" }));
-    fireEvent.click(within(pane).getByLabelText("dev-003 を選ぶ"));
-    fireEvent.click(within(pane).getByRole("button", { name: "編集" }));
-    const dialog = within(pane).getByRole("dialog", { name: "機器の編集" });
-    // 欄でないところ（ダイアログのボタン・欄の外）からのショートカットは、今までどおりエディタの元に戻すになる
-    expect(
-      pressed(within(dialog).getByRole("button", { name: "保存" }), { key: "z", metaKey: true }),
-    ).toBe(true);
-    expect(store.getState().project.name).toBe("機器の設定＆モニタリング");
-    expect(pressed(window, { key: "z", metaKey: true, shiftKey: true })).toBe(true);
-    expect(store.getState().project.name).toBe("機器監視 2");
-  });
+  it.each(["screen", "flow"] as const)(
+    "動かしているアプリのダイアログは、エディタのモーダルとして扱わない（%s ビュー）",
+    (view) => {
+      const store = renderApp(view);
+      act(() => store.getState().edit("プロジェクト名を変更", (d) => void (d.name = "機器監視 2")));
+      fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
+      const app =
+        view === "screen"
+          ? screen.getByRole("region", { name: "この画面のプレビュー" })
+          : screen.getByRole("complementary", { name: "プレビュー" });
+      fireEvent.click(within(app).getByRole("button", { name: "機器一覧へ" }));
+      fireEvent.click(within(app).getByLabelText("dev-003 を選ぶ"));
+      fireEvent.click(within(app).getByRole("button", { name: "編集" }));
+      const dialog = within(app).getByRole("dialog", { name: "機器の編集" });
+      // 欄でないところ（ダイアログのボタン・欄の外）からのショートカットは、今までどおりエディタの元に戻すになる
+      expect(
+        pressed(within(dialog).getByRole("button", { name: "保存" }), { key: "z", metaKey: true }),
+      ).toBe(true);
+      expect(store.getState().project.name).toBe("機器の設定＆モニタリング");
+      expect(pressed(window, { key: "z", metaKey: true, shiftKey: true })).toBe(true);
+      expect(store.getState().project.name).toBe("機器監視 2");
+    },
+  );
 
   it("Cmd/Ctrl+S は、打ちかけの欄を確定してから保存する", async () => {
     const store = renderApp();

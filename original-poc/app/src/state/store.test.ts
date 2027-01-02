@@ -16,7 +16,7 @@ import { parseProjectFile } from "./files";
 import { HISTORY_LIMIT } from "./history";
 import { previewStale, promotionErrors } from "./preview-sync";
 import { resolveScreenPlace } from "./screen-place";
-import { createEditorStore, samplePreviewShown, type EditorStore } from "./store";
+import { createEditorStore, type EditorStore } from "./store";
 
 describe("エディタのストア", () => {
   it("編集すると履歴に積み、Undo / Redo で戻せる", () => {
@@ -92,29 +92,20 @@ describe("エディタのストア", () => {
     expect(store.getState().history.past).toEqual([]);
   });
 
-  it("「この画面のプレビュー」は、利用者が切り替えるまでプレビュー区画を開いていない間だけ開く", () => {
+  it("画面ビューの左右の列の幅: 片方ずつ変えられ、プロジェクトを入れ替えても保つ。読めない値は入れない", () => {
     const store = createEditorStore({ project: loadExample() });
-    const shown = () => samplePreviewShown(store.getState());
-    expect(store.getState().samplePreviewOpen).toBeNull();
-    expect(shown()).toBe(true);
-    store.getState().togglePreview(true);
-    expect(shown()).toBe(false);
-    store.getState().togglePreview(false);
-    expect(shown()).toBe(true);
-
-    // 利用者が開いたら、区画を開いても閉じても開いたまま
-    store.getState().togglePreview(true);
-    store.getState().setSamplePreviewOpen(true);
-    expect(shown()).toBe(true);
-    store.getState().togglePreview(false);
-    expect(shown()).toBe(true);
-    // 畳んだら、区画を閉じていても畳んだまま。表示の好みなので、プロジェクトを入れ替えても保つ
-    store.getState().setSamplePreviewOpen(false);
-    expect(shown()).toBe(false);
+    const widths = () => [store.getState().outlineWidth, store.getState().inspectorWidth];
+    expect(widths()).toEqual([240, 340]);
+    store.getState().setScreenColumns({ outlineWidth: 300.4 });
+    expect(widths()).toEqual([300, 340]);
+    store.getState().setScreenColumns({ inspectorWidth: 400 });
+    expect(widths()).toEqual([300, 400]);
+    store.getState().setScreenColumns({ outlineWidth: Number.NaN });
+    expect(widths()).toEqual([300, 400]);
     store.getState().replaceProject(createEmptyProject(), null);
-    expect(store.getState().samplePreviewOpen).toBe(false);
+    expect(widths()).toEqual([300, 400]);
     // ファイルに書く Project には入れない
-    expect(JSON.stringify(store.getState().project)).not.toContain("samplePreview");
+    expect(JSON.stringify(store.getState().project)).not.toMatch(/outlineWidth|inspectorWidth/);
   });
 
   it("プレビュー区画の幅は既定で 400px。決めた幅は、プロジェクトを入れ替えても保つ", () => {

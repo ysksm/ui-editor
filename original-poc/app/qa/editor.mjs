@@ -3,6 +3,7 @@
  * - ダイアログ（`<dialog>` のモーダル）: 中へフォーカスが移る・Tab で後ろへ出ない・後ろを押せない・Esc で元の所へ戻る
  * - 「探して開く」: どこからでも ⌘K / Ctrl+K で開き、名前で引いて、開いた場所へフォーカスが移る。図の外のものは見える所へ
  * - 使われている所: 下のパネルに並び、行でその場所を開く
+ * - 画面ビューの中央: 「選ぶ」では押した部品を選び、「動かす」ではアプリが動く。左右の列の幅は仕切りで変わる
  *
  *   pnpm --filter "./original-poc/**" build
  *   pnpm --filter @ui-editor/poc-app qa:editor
@@ -148,6 +149,64 @@ try {
     "行を押すと、その部品が画面ビューで開く",
     (await view("画面").getAttribute("aria-pressed")) === "true" &&
       /table/.test(await p.locator(".outline-row[aria-pressed=true]").innerText()),
+  );
+
+  // 画面ビューの中央（選ぶ｜動かす）
+  const canvas = p.getByRole("region", { name: "この画面のプレビュー" });
+  const tool = (name) => canvas.getByRole("button", { name, exact: true });
+  const title = () => canvas.locator(".pv-frame-name").first().innerText();
+  const status = p.getByRole("contentinfo", { name: "ステータスバー" });
+  /** 中央の部品を、本物のポインタで押す（「選ぶ」の間は、上に透明な面がある）。 */
+  const press = async (id) => {
+    const at = await canvas.locator(`[data-node="${id}"]`).first().boundingBox();
+    await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  };
+  await press("toDashboard");
+  qa.check(
+    "「選ぶ」の間に中央の部品を押すと、画面は移らずに、木のその行が選ばれてフォーカスが移る",
+    (await title()) === "機器一覧" && /^Button\s*toDashboard/.test(await focused()),
+    await focused(),
+  );
+  await p.getByRole("button", { name: "▶ プレビュー" }).click();
+  await press("toDashboard");
+  qa.check(
+    "「動かす」にして同じ部品を押すと、アプリが動く。ステータスバーが、動かしていることを知らせる",
+    (await title()) === "ダッシュボード" && /動かしています/.test(await status.innerText()),
+  );
+  await p.screenshot({ path: `${OUT_DIR}editor-run.png` });
+  await p.keyboard.press("Escape");
+  await tool("編集中の画面に戻る").click();
+  qa.check(
+    "Esc で「選ぶ」に戻り、「編集中の画面に戻る」で、編集していた画面が出る",
+    (await title()) === "機器一覧" && (await focused()) === "選ぶ",
+    await focused(),
+  );
+  const divider = p.getByRole("separator", { name: "右の列の幅" });
+  const width = () => p.locator("#screen-inspector").evaluate((e) => e.offsetWidth);
+  const before = await width();
+  await divider.focus();
+  await p.keyboard.press("ArrowLeft");
+  qa.check("仕切りの ← で、右の列が 16px 広がる", (await width()) === before + 16);
+  await divider.dblclick();
+  qa.check("仕切りをダブルクリックすると、既定の幅に戻る", (await width()) === before);
+
+  // お知らせは本体の下に出る（上に出すと、部品のパネルの × に重なって、続けて押せない）
+  const outline = p.getByRole("region", { name: "中身" });
+  await p
+    .getByRole("navigation", { name: "画面とダイアログ" })
+    .getByRole("button", { name: /機器詳細/ })
+    .click();
+  await outline.getByText("model", { exact: true }).click();
+  const cross = await p.getByRole("button", { name: "部品を削除" }).boundingBox();
+  for (let i = 0; i < 2; i++) {
+    await p.mouse.click(cross.x + cross.width / 2, cross.y + cross.height / 2);
+    await p.waitForTimeout(100);
+  }
+  qa.check(
+    "部品のパネルの × を、同じ位置で続けて押して消せる（お知らせに隠れない）",
+    (await p.locator(".notice").isVisible()) &&
+      (await outline.getByText(/^(model|status)$/).count()) === 0 &&
+      (await outline.getByText("ipAddress", { exact: true }).count()) === 1,
   );
 
   // ヘッダーは、幅 960px（1920px の画面の半分）でも 1 段

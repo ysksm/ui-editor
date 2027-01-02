@@ -79,7 +79,7 @@ describe("生成の UI", () => {
       );
       store.getState().select({ kind: "container", id: "s1" });
     });
-    const settings = screen.getByRole("region", { name: "役割とエンティティ" });
+    const settings = screen.getByRole("region", { name: "画面の設定" });
     fireEvent.change(within(settings).getByLabelText("役割"), { target: { value: "list" } });
     fireEvent.click(within(settings).getByRole("button", { name: "テンプレートを適用" }));
     expect(screen.getByRole("alertdialog").textContent).toContain(

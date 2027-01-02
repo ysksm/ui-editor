@@ -57,6 +57,11 @@ export function markOf(node: Box, frame: Box, body: Box): Mark {
   };
 }
 
+/** その部品が箱より高くて、一部でも見えているか（それ以上送っても、全部は見えない）。 */
+export function coversView(el: RectLike, box: RectLike): boolean {
+  return el.height > box.height && el.top < box.top + box.height && el.top + el.height > box.top;
+}
+
 /** フレームの中身（.pv-frame-body）の中で、その id の部品の要素を全部返す（repeat で複数あれば全部）。 */
 export function nodesById(body: Element, id: string): Element[] {
   return [...body.querySelectorAll(`[${NODE_ATTR}]`)].filter(
@@ -83,7 +88,7 @@ export function nodeAt(stack: Iterable<Element>, body: Element): Element | undef
 }
 
 /**
- * 「部品を選ぶ」の面を押した後の Tab・Shift+Tab が、面が無いときと同じく「押した所の次・前の欄」へ進むようにする。
+ * 面の、部品の無い所を押した後の Tab・Shift+Tab が、面が無いときと同じく「押した所の次・前の欄」へ進むようにする。
  *
  * ブラウザは、押した要素を Tab の出発点にする。面は中身の後ろに置いてあるので、そのままだと出発点が
  * フレームの終わりになる。出発点を直接決める方法は無いので、押した所の中身を一瞬だけフォーカスして外す

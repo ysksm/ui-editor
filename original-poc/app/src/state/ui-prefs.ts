@@ -1,9 +1,10 @@
 import { PANEL_HEIGHT_MIN, PANEL_TABS, type PanelTab } from "./panel-size";
 import { PREVIEW_WIDTH_MIN } from "./preview-width";
+import { INSPECTOR_WIDTH_MIN, OUTLINE_WIDTH_MIN } from "./screen-columns";
 import type { EditorStore } from "./store";
 
 /**
- * 表示の好み（プレビュー区画の幅、下のパネルの開閉・タブ・高さ）。プロジェクトのファイルには書かず、
+ * 表示の好み（プレビュー区画と、画面ビューの左右の列の幅、下のパネルの開閉・タブ・高さ）。プロジェクトのファイルには書かず、
  * 自動保存（AUTOSAVE_KEY）とは別のキーでブラウザに覚える。
  * 値は 1 つのオブジェクト。ほかの好みを足すときは、同じオブジェクトに項目を足す。
  */
@@ -12,6 +13,9 @@ export const UI_PREFS_KEY = "poc-editor:ui:v1";
 export interface UiPrefs {
   /** プレビュー区画の幅（px）。 */
   previewWidth?: number | undefined;
+  /** 画面ビューの左の列（一覧と木）・右の列（部品・画面の設定）の幅（px）。 */
+  outlineWidth?: number | undefined;
+  inspectorWidth?: number | undefined;
   /** 下のパネルの高さ（px）。 */
   panelHeight?: number | undefined;
   /** 下のパネルで開いているタブ（null = 閉じている）。 */
@@ -37,6 +41,8 @@ export function readUiPrefs(storage: Pick<Storage, "getItem"> | undefined): UiPr
     typeof v === "number" && Number.isFinite(v) && v >= min ? Math.round(v) : undefined;
   return {
     previewWidth: px(raw.previewWidth, PREVIEW_WIDTH_MIN),
+    outlineWidth: px(raw.outlineWidth, OUTLINE_WIDTH_MIN),
+    inspectorWidth: px(raw.inspectorWidth, INSPECTOR_WIDTH_MIN),
     panelHeight: px(raw.panelHeight, PANEL_HEIGHT_MIN),
     panelTab:
       PANEL_TABS.find((t) => t === raw.panelTab) ?? (raw.panelTab === null ? null : undefined),
@@ -52,9 +58,9 @@ export function startUiPrefsSave(
   storage: Pick<Storage, "getItem" | "setItem"> | undefined,
 ): () => void {
   return store.subscribe((state, prev) => {
-    const keys = (["previewWidth", "panelHeight", "panelTab"] as const).filter(
-      (k) => state[k] !== prev[k],
-    );
+    const keys = (
+      ["previewWidth", "outlineWidth", "inspectorWidth", "panelHeight", "panelTab"] as const
+    ).filter((k) => state[k] !== prev[k]);
     if (keys.length === 0) return;
     const changed = Object.fromEntries(keys.map((k) => [k, state[k]]));
     try {

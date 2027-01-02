@@ -31,8 +31,13 @@ describe("表示の好みを覚える", () => {
     expect(written(storage)).toEqual({ previewWidth: 512, panelTab: "log", panelHeight: 240 });
     store.getState().openPanel(null);
     expect(written(storage).panelTab).toBeNull();
+    store.getState().setScreenColumns({ outlineWidth: 280 });
+    store.getState().setScreenColumns({ inspectorWidth: 360 });
+    expect(written(storage)).toMatchObject({ outlineWidth: 280, inspectorWidth: 360 });
     expect(UI_PREFS_KEY).not.toBe(AUTOSAVE_KEY);
-    expect(JSON.stringify(store.getState().project)).not.toMatch(/previewWidth|panel/);
+    expect(JSON.stringify(store.getState().project)).not.toMatch(
+      /previewWidth|panel|outlineWidth|inspectorWidth/,
+    );
     // 好みのほかの変化では書かない
     storage.map.clear();
     store.getState().edit("名前", (d) => void (d.name = "x"));
@@ -44,19 +49,28 @@ describe("表示の好みを覚える", () => {
   });
 
   it("覚えたものを、次に開くストアの初期値にできる。覚えていなければ既定（パネルは閉じている）", () => {
-    const storage = memoryStorage({ previewWidth: 640, panelTab: "history", panelHeight: 300 });
-    const store = createEditorStore({ project: createEmptyProject(), ...readUiPrefs(storage) });
-    expect(store.getState()).toMatchObject({
+    const saved = {
       previewWidth: 640,
+      outlineWidth: 260,
+      inspectorWidth: 420,
       panelTab: "history",
       panelHeight: 300,
-    });
+    };
+    const storage = memoryStorage(saved);
+    const store = createEditorStore({ project: createEmptyProject(), ...readUiPrefs(storage) });
+    expect(store.getState()).toMatchObject(saved);
     expect(
       createEditorStore({
         project: createEmptyProject(),
         ...readUiPrefs(memoryStorage()),
       }).getState(),
-    ).toMatchObject({ previewWidth: 400, panelTab: null, panelHeight: null });
+    ).toMatchObject({
+      previewWidth: 400,
+      outlineWidth: 240,
+      inspectorWidth: 340,
+      panelTab: null,
+      panelHeight: null,
+    });
   });
 
   it("無い・壊れている・範囲の外の項目は読まない（ほかの項目は読む）", () => {

@@ -3,14 +3,16 @@ import { resetData, start, startAt, type RuntimeState } from "@ui-editor/poc-run
 import { freeze } from "immer";
 import { createContext, useContext, useMemo } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
-import type { FileHandle } from "./files";
 import { newFailures } from "../preview/failure";
+import { backTo, lostFrame, openingRuntime, showsNow, type SampleChoices } from "./canvas";
+import type { FileHandle } from "./files";
 import { applyEdit, EMPTY_HISTORY, redo, undo, type History, type Recipe } from "./history";
 import type { PanelTab } from "./panel-size";
 import { baseAfterOperation, followProject, type PreviewData } from "./preview-sync";
 import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
 import { projectIssues } from "./project-issues";
 import { targetAfterEdit } from "./reference-target";
+import { INSPECTOR_WIDTH_DEFAULT, OUTLINE_WIDTH_DEFAULT } from "./screen-columns";
 import type { UiPrefs } from "./ui-prefs";
 import {
   placeAfterRename,
@@ -127,7 +129,7 @@ export interface EditorState {
    * パネルが受け取ったら null に戻る（form/field-goal.ts）。
    */
   fieldGoal: IssuePath | null;
-  /** プレビューの区画を開いているか。 */
+  /** プレビューの区画を開いているか（ER・データ・フローのビューの右。画面ビューでは出さない）。 */
   previewOpen: boolean;
   /** プレビューの実行状態（開いていない・まだ始めていないなら null）。 */
   runtime: RuntimeState | null;
@@ -156,10 +158,23 @@ export interface EditorState {
    */
   previewWidth: number;
   /**
-   * 画面ビューの「この画面のプレビュー」を開いているか。null は自動（samplePreviewShown）。
-   * 利用者が切り替えたら、その選択を保つ（表示の好みなのでファイルには書かない）。
+   * 画面ビューの左の列（一覧と木）と右の列（部品・画面の設定）の幅（px）。利用者が仕切りで決めた値をそのまま持つ。
+   * 今の窓に合わせて収めるのは表示のとき（screen-columns.ts）。ファイルには書かない。
    */
-  samplePreviewOpen: boolean | null;
+  outlineWidth: number;
+  inspectorWidth: number;
+  /**
+   * 画面ビューの中央を「動かす」にしているか（false = 「選ぶ」）。
+   * 「選ぶ」の間は、中央を押すとその部品を選ぶ。「動かす」の間は、アプリとして動く。
+   */
+  running: boolean;
+  /**
+   * 画面ビューの中央に、動かしたアプリ（runtime）を出しているか。false の間は、開いている画面を開いた直後の状態を出す
+   * （state/canvas.ts）。「動かす」にすると入り、「選ぶ」に戻しても、そのまま残る（動かした状態で、部品を選んで直せる）。
+   */
+  canvasLive: boolean;
+  /** 「表示するデータ」で選んだレコード（選んだ画面・ダイアログの分だけ）。 */
+  samples: SampleChoices;
   /**
    * 画面ビューで最後に開いていた画面・部品（selection とは別。ほかのビューで別のものを選んでも残る）。
    * 画面ビューにいる間の選択と、画面ビューへ切り替えたときの選択で書き換える。開く場所は screen-place.ts が決める
@@ -168,8 +183,7 @@ export interface EditorState {
    */
   screenPlace: ScreenPlace | null;
   /**
-   * 「部品を選ぶ」が入か（区画と「この画面のプレビュー」で共通）。
-   * 入の間は、プレビューの中を押してもアクションを走らせず、その位置の部品を選ぶ。
+   * 区画の「部品を選ぶ」が入か。入の間は、区画の中を押してもアクションを走らせず、その位置の部品を画面ビューで選ぶ。
    */
   picking: boolean;
 
@@ -215,12 +229,26 @@ export interface EditorState {
   reloadPreviewData: () => void;
   /** 失敗の帯を消す。 */
   dismissPreviewFailure: () => void;
-  /** 「この画面のプレビュー」を開く・畳む（利用者の選択として覚える）。 */
-  setSamplePreviewOpen: (open: boolean) => void;
   /** プレビュー区画の幅を決める（利用者の選択として覚える）。 */
   setPreviewWidth: (width: number) => void;
-  /** 「部品を選ぶ」を入・切にする。 */
+  /** 画面ビューの左・右の列の幅を決める（利用者の選択として覚える）。 */
+  setScreenColumns: (width: Partial<Pick<EditorState, "outlineWidth" | "inspectorWidth">>) => void;
+  /** 区画の「部品を選ぶ」を入・切にする。 */
   setPicking: (on: boolean) => void;
+  /**
+   * 画面ビューの中央を「動かす」・「選ぶ」にする。見えているものは変えない: 動かした状態が残っていれば、その続き。
+   * 残っていなければ、開いている画面を開いた直後の状態から始める。
+   */
+  setRunning: (on: boolean) => void;
+  /** 中央を、開いている画面を開いた直後の状態に戻す（動かして変えたデータも）。動かしている間は、そこから動かし直す。 */
+  restartCanvas: () => void;
+  /**
+   * 中央での操作（部品のイベント・戻る・編集中の画面に戻る）の結果を入れる。`from` は、操作する前の状態
+   * （まだ動かしていない画面の欄にキーボードで打ったときは、開いた直後の状態から始まる）。
+   */
+  operateCanvas: (from: RuntimeState, next: RuntimeState) => void;
+  /** 「表示するデータ」を選ぶ（中央は、そのレコードで開いた直後の状態になる）。 */
+  setSample: (container: string, key: string) => void;
   /**
    * その画面・ダイアログからプレビューを始める（区画が閉じていれば開く）。
    * ダイアログなら、下の画面なしでダイアログだけを開く。
@@ -236,13 +264,13 @@ export interface EditorState {
 }
 
 /**
- * 画面ビューの「この画面のプレビュー」を開いて見せるか。
- * 利用者が切り替えていなければ、プレビュー区画を開いていない間だけ開く（同じ画面のプレビューを 2 つ並べない）。
+ * 今見えているプレビュー（画面ビューでは中央、ほかのビューでは区画）が出しているアプリ。
+ * 出していない（画面ビューの中央が、まだ動かしていない・区画を閉じている）なら null。
  */
-export function samplePreviewShown(
-  state: Pick<EditorState, "samplePreviewOpen" | "previewOpen">,
-): boolean {
-  return state.samplePreviewOpen ?? !state.previewOpen;
+export function shownApp(
+  s: Pick<EditorState, "view" | "canvasLive" | "previewOpen" | "runtime">,
+): RuntimeState | null {
+  return (s.view === "screen" ? s.canvasLive : s.previewOpen) ? s.runtime : null;
 }
 
 export type EditorStore = StoreApi<EditorState>;
@@ -301,6 +329,8 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
   // 画面・ダイアログの id が変わった（フローのパネルでの変更と、その元に戻す・やり直す）: 選択と、画面ビューが覚えた場所は
   // 古い id を指したままになるので、新しい id へ付け替える（付け替えないと、画面ビューが先頭の画面を開く）
   const renamed = renamedContainer(s.project, r.project);
+  // 画面ビューの中央で動かしている画面が無くなった（元に戻すで、作る前に戻ったなど）: 編集中の画面の表示へ戻る
+  const lost = s.canvasLive && link.runtime !== null && lostFrame(r.project, link.runtime);
   return {
     project: r.project,
     history: r.history,
@@ -310,6 +340,7 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
     previewPrior: link.prior ?? null,
     previewUntouched: link.untouched,
     references: targetAfterEdit(s.references, s.project, r.project),
+    ...(lost && { canvasLive: false, running: false }),
     ...(renamed && {
       selection: selectionAfterRename(s.selection, renamed),
       screenPlace: placeAfterRename(s.screenPlace, renamed),
@@ -353,7 +384,11 @@ export function createEditorStore(initial: InitialState): EditorStore {
     previewOpen: false,
     ...NOT_BEGUN,
     previewWidth: initial.previewWidth ?? PREVIEW_WIDTH_DEFAULT,
-    samplePreviewOpen: null,
+    outlineWidth: initial.outlineWidth ?? OUTLINE_WIDTH_DEFAULT,
+    inspectorWidth: initial.inspectorWidth ?? INSPECTOR_WIDTH_DEFAULT,
+    running: false,
+    canvasLive: false,
+    samples: {},
     screenPlace: null,
     picking: false,
 
@@ -400,22 +435,26 @@ export function createEditorStore(initial: InitialState): EditorStore {
         confirm: null,
         references: null,
         ...(get().previewOpen ? begun(project, start(project), true) : NOT_BEGUN),
+        running: false,
+        canvasLive: false,
+        samples: {},
         screenPlace: null,
         picking: false,
       });
     },
     markSaved: (file) => set({ file, dirty: false }),
     setView: (view) =>
-      set((s) => ({
-        view,
-        screenPlace:
-          view === "screen" ? placeOnEnter(s.project, s.selection, s.screenPlace) : s.screenPlace,
-      })),
+      set((s) => {
+        if (view !== "screen") return { view };
+        const screenPlace = placeOnEnter(s.project, s.selection, s.screenPlace);
+        return { view, screenPlace, ...canvasOpens(s, screenPlace) };
+      }),
     select: (selection) =>
-      set((s) => ({
-        selection,
-        screenPlace: s.view === "screen" ? remembered(s, selection) : s.screenPlace,
-      })),
+      set((s) => {
+        if (s.view !== "screen") return { selection };
+        const screenPlace = remembered(s, selection);
+        return { selection, screenPlace, ...canvasOpens(s, screenPlace) };
+      }),
     setNotice: (notice) => set({ notice }),
     confirmDiscard: (text, okLabel, onOk) => {
       if (!get().dirty) onOk();
@@ -488,11 +527,37 @@ export function createEditorStore(initial: InitialState): EditorStore {
           : {},
       ),
     dismissPreviewFailure: () => set({ previewFailure: NO_FAILURE }),
-    setSamplePreviewOpen: (open) => set({ samplePreviewOpen: open }),
     setPreviewWidth: (width) => {
       if (Number.isFinite(width)) set({ previewWidth: Math.round(width) });
     },
+    setScreenColumns: (width) =>
+      set(
+        Object.fromEntries(
+          Object.entries(width).flatMap(([k, v]) =>
+            Number.isFinite(v) ? [[k, Math.round(v)]] : [],
+          ),
+        ),
+      ),
     setPicking: (on) => set({ picking: on }),
+    setRunning: (on) =>
+      set((s) => {
+        if (!on || (s.canvasLive && s.runtime)) return { running: on };
+        const runtime = opening(s);
+        return runtime
+          ? { running: true, canvasLive: true, ...begun(s.project, runtime, false) }
+          : {};
+      }),
+    restartCanvas: () =>
+      set((s) => {
+        const runtime = s.running ? opening(s) : undefined;
+        return runtime ? begun(s.project, runtime, false) : { canvasLive: false };
+      }),
+    operateCanvas: (from, next) => {
+      if (!get().canvasLive) set((s) => ({ canvasLive: true, ...begun(s.project, from, false) }));
+      get().setRuntime(next);
+    },
+    setSample: (container, key) =>
+      set((s) => ({ samples: { ...s.samples, [container]: key }, canvasLive: false })),
     startPreviewAt: (container, params) =>
       set((s) => ({
         previewOpen: true,
@@ -510,7 +575,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
           place.node === undefined
             ? { kind: "container", id: place.container }
             : { kind: "node", container: place.container, node: place.node };
-        return { view: "screen", selection, screenPlace: place };
+        return { view: "screen", selection, screenPlace: place, ...canvasOpens(s, place) };
       }),
     goTo: ({ view, selection, goal }) => {
       // 画面ビューの場所は、ビュー・選択・画面ビューが覚える場所を 1 回で替える（どのビューからでも、そこが開く）
@@ -539,6 +604,33 @@ export function createEditorStore(initial: InitialState): EditorStore {
     if (changed) store.setState({ notice: null });
   });
   return store;
+}
+
+/** 画面ビューで開いている画面・ダイアログを、「表示するデータ」で開いた直後の実行状態。 */
+function opening(
+  s: Pick<EditorState, "project" | "selection" | "screenPlace" | "samples">,
+): RuntimeState | undefined {
+  const place = resolveScreenPlace(s.project, s.selection, s.screenPlace);
+  return place && openingRuntime(s.project, place.container, s.samples);
+}
+
+/**
+ * 画面ビューで画面・ダイアログ（とその部品）を開いたときに、中央に出すもの。
+ *
+ * - 「動かす」の間は、アプリに触らない（一覧・木・パネルは、動かしたまま使える）。
+ * - 「選ぶ」の間は、選んだ画面を中央に出す: 動かした状態がその画面を持っていれば、そこまで戻した続き。無ければ、開いた直後の状態。
+ * - ほかのビューから来たときは、区画で（または前に中央で）動かしていたアプリが、その画面を出しているときだけ、その続きを出す。
+ *   まだ何も操作していなければ、開いた直後と同じなので、続きにはしない。
+ */
+function canvasOpens(s: EditorState, place: ScreenPlace | null): Partial<EditorState> {
+  const container = place?.container ?? resolveScreenPlace(s.project, s.selection, null)?.container;
+  if (s.running || container === undefined) return {};
+  const shown = showsNow(s.runtime, container);
+  if (s.view !== "screen")
+    return { canvasLive: shown && !s.previewUntouched && (s.canvasLive || s.previewOpen) };
+  if (!s.canvasLive || shown) return {};
+  const back = s.runtime && backTo(s.runtime, container);
+  return back ? { runtime: back, previewFailure: NO_FAILURE } : { canvasLive: false };
 }
 
 /** 選択が画面ビューの場所を指していればそこを、指していなければ今覚えている場所を返す。 */

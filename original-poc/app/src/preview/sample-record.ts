@@ -5,7 +5,7 @@ type DataRecord = ReturnType<typeof listRecords>[number];
 
 /**
  * 画面・ダイアログが「そのエンティティのレコード 1 件」をパラメータで受け取るときの、渡せるレコード
- * （「この画面のプレビュー」の「表示するデータ」。「ここからプレビュー」でも同じものを渡す）。受け取らなければ undefined。
+ * （画面ビューの「表示するデータ」。フローの「ここからプレビュー」は先頭のものを渡す）。受け取らなければ undefined。
  */
 export interface SampleRecords {
   /** レコードを受け取るパラメータの名前。 */
@@ -44,6 +44,19 @@ export function chosenName(sample: SampleRecords, key: string): string | undefin
 export function defaultSample(sample: SampleRecords | undefined): string {
   const first = sample?.records[0];
   return sample && first ? sampleKey(sample, first) : "";
+}
+
+/**
+ * 「表示するデータ」で選んでいるレコード（主キー。"" はレコードなし）。まだ選んでいない（undefined）か、選んだレコードが
+ * サンプルデータに無い（データビューで消した）なら、はじめに選ぶレコード。
+ */
+export function chosenSample(
+  sample: SampleRecords | undefined,
+  chosen: string | undefined,
+): string {
+  if (!sample || chosen === "") return "";
+  const found = chosen !== undefined && sample.records.some((r) => sampleKey(sample, r) === chosen);
+  return found ? chosen : defaultSample(sample);
 }
 
 /** 選んだレコード（主キー。"" はレコードなし）を、画面・ダイアログに渡すパラメータにする。 */

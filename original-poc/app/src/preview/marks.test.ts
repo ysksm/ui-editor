@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   contentAt,
+  coversView,
   innerScroller,
   MARK_LABEL_HEIGHT,
   markOf,
@@ -38,6 +39,20 @@ describe("選択の枠の位置", () => {
   it("フレームの右へはみ出した部品では、ラベルの幅を枠の幅までにする（送れる範囲を広げない）", () => {
     expect(markOf({ x: 340, y: 120, w: 90, h: 29.5 }, frame, body).labelMax).toBe(90);
     expect(markOf({ x: 400, y: 120, w: 50, h: 29.5 }, frame, body).labelMax).toBe(50);
+  });
+});
+
+describe("選んだ部品を見える所へ送るか", () => {
+  const box = { left: 0, top: 100, width: 400, height: 300 };
+  const el = (top: number, height: number) => ({ left: 0, top, width: 300, height });
+
+  it("箱より高い部品が一部でも見えていれば、送らない（送っても全部は見えない）", () => {
+    expect(coversView(el(140, 500), box)).toBe(true);
+    expect(coversView(el(-200, 320), box)).toBe(true);
+    // 見えていない・箱に収まる大きさ: 送って見せる（見えていれば、ブラウザは動かさない）
+    expect(coversView(el(400, 500), box)).toBe(false);
+    expect(coversView(el(-400, 500), box)).toBe(false);
+    expect(coversView(el(140, 300), box)).toBe(false);
   });
 });
 

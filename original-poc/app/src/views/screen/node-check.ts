@@ -153,7 +153,7 @@ function addNotes(out: Building, container: Container, scope: Scope, opening: st
 
 /**
  * その画面・ダイアログの部品ごとの誤り。
- * `sample`・`sampleId` は「この画面のプレビュー」の「表示するデータ」。式は、それで開いた直後のスコープで評価する
+ * `sample`・`sampleId` は「表示するデータ」。式は、それで開いた直後のスコープで評価する
  * （`scope`。画面ビューは、欄の結果と同じものを渡す。無ければ、評価はしない）。
  */
 export function nodeChecks(

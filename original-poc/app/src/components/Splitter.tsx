@@ -4,7 +4,8 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 export const SPLITTER_STEP = 16;
 
 /**
- * 仕切り。大きさを変える区画の端に置く（`side` = 仕切りから見た区画の側。右の区画なら左端、下の区画なら上端に置く）。
+ * 仕切り。大きさを変える区画の端に置く（`side` = 仕切りから見た区画の側。右の区画なら左端、左の区画なら右端、
+ * 下の区画なら上端に置く）。
  * ドラッグ・矢印キー（16px ずつ。仕切りが動く向き）・Home/End（最小・最大）で大きさを変え、ダブルクリックで既定の大きさに戻す。
  * size は今表示している大きさ（今の窓に収めたあとの値）。キーもドラッグもそこから動かす
  * （前に広い窓で決めた大きさが残っていても、押した向きに必ず動くように）。範囲へ収めるのは呼び出し側。
@@ -21,7 +22,7 @@ export function Splitter({
   className,
   onResize,
 }: {
-  side: "right" | "bottom";
+  side: "left" | "right" | "bottom";
   size: number;
   min: number;
   /** 窓の大きさが分からないあいだは Infinity。 */
@@ -38,8 +39,12 @@ export function Splitter({
   // ドラッグの起点（押した位置と、そのときの大きさ）。離すまで持つ
   const drag = useRef<{ at: number; size: number } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const at = (e: PointerEvent) => (side === "right" ? e.clientX : e.clientY);
-  const [grow, shrink] = side === "right" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+  const at = (e: PointerEvent) => (side === "bottom" ? e.clientY : e.clientX);
+  const [grow, shrink] = {
+    left: ["ArrowRight", "ArrowLeft"],
+    right: ["ArrowLeft", "ArrowRight"],
+    bottom: ["ArrowUp", "ArrowDown"],
+  }[side];
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -52,8 +57,10 @@ export function Splitter({
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const from = drag.current;
-    // 区画は右（下）にあるので、左（上）へ動かすほど大きくなる
-    if (from) onResize(from.size + from.at - at(e));
+    if (!from) return;
+    // 右（下）の区画は左（上）へ、左の区画は右へ動かすほど大きくなる
+    const moved = at(e) - from.at;
+    onResize(from.size + (side === "left" ? moved : -moved));
   };
   const endDrag = () => {
     drag.current = null;
@@ -79,7 +86,7 @@ export function Splitter({
     <div
       className={dragging ? `${className} dragging` : className}
       role="separator"
-      aria-orientation={side === "right" ? "vertical" : "horizontal"}
+      aria-orientation={side === "bottom" ? "horizontal" : "vertical"}
       aria-label={label}
       aria-controls={controls}
       aria-valuenow={size}
