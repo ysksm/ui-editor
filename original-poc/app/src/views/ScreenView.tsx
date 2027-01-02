@@ -1,8 +1,17 @@
 import { findContainer, findNode, type ContainerRef, type Project } from "@ui-editor/poc-model";
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { ExprHelpContext } from "../components/form/expr-help";
 import { Splitter } from "../components/Splitter";
 import { useWidth } from "../components/useWidth";
+import { createNodeHover, NodeHoverContext } from "../preview/node-hover";
 import {
   INSPECTOR_WIDTH_DEFAULT,
   OUTLINE_WIDTH_DEFAULT,
@@ -17,6 +26,7 @@ import { ContainerSettings } from "./screen/ContainerSettings";
 import { nodeTrail } from "./screen/Crumbs";
 import { nodeChecks } from "./screen/node-check";
 import { containerHelp, nodeHelp } from "./screen/node-help";
+import { NodeMenu, type NodeMenuAt } from "./screen/NodeMenu";
 import { NodePanel } from "./screen/NodePanel";
 import { useOpening } from "./screen/opening";
 import { OutlinePane } from "./screen/OutlinePane";
@@ -181,8 +191,12 @@ function ScreenEditor({
     () => (selectedNode ? nodeTrail(c.root, selectedNode) : []),
     [c.root, selectedNode],
   );
+  // 木と中央で共通のもの: ポインタを載せた部品（互いに光らせる）と、部品のメニュー
+  const [hover] = useState(createNodeHover);
+  const [menu, setMenu] = useState<NodeMenuAt | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   return (
-    <>
+    <NodeHoverContext.Provider value={hover}>
       <OutlinePane
         key={`outline/${c.id}`}
         id={OUTLINE_ID}
@@ -190,6 +204,7 @@ function ScreenEditor({
         container={c}
         selectedNode={selectedNode}
         checks={checks}
+        onMenu={(node, box) => setMenu({ container: c.id, node, box })}
       />
       <ExprHelpContext.Provider value={help}>
         {node ? (
@@ -219,7 +234,9 @@ function ScreenEditor({
         selectedNode={selectedNode}
         sample={sample}
         sampleId={sampleId}
+        onMenu={(container, node, box) => setMenu({ container, node, box })}
       />
-    </>
+      {menu && <NodeMenu container={c} at={menu} onClose={closeMenu} />}
+    </NodeHoverContext.Provider>
   );
 }

@@ -34,6 +34,7 @@ export function DeviceFrames({
   selected,
   picking,
   onPick,
+  onMenu,
   onClose,
   link,
 }: {
@@ -47,6 +48,8 @@ export function DeviceFrames({
   /** 中を押したら、アクションを動かす代わりに部品を選ぶか。 */
   picking: boolean;
   onPick: (container: string, node: string) => void;
+  /** 部品を選ぶ間に、中の部品を右クリックした。 */
+  onMenu?: ((container: string, node: string, box: DOMRect) => void) | undefined;
   /** 最前面のダイアログを閉じる（渡したときだけ、帯に × を出す）。 */
   onClose?: (() => void) | undefined;
   /** 最前面のフレームの帯に出すボタン。 */
@@ -67,16 +70,14 @@ export function DeviceFrames({
           onClose={top === frame && frame !== screen ? onClose : undefined}
           link={top === frame ? link(frame) : undefined}
         />
-        {/* 選択の枠と、「部品を選ぶ」の面。どちらも要らない間は置かない */}
-        {(node !== undefined || picking) && (
-          <NodeMarks
-            project={project}
-            container={frame.container}
-            selected={node}
-            picking={picking}
-            onPick={(id) => onPick(frame.container, id)}
-          />
-        )}
+        <NodeMarks
+          project={project}
+          container={frame.container}
+          selected={node}
+          picking={picking}
+          onPick={(id) => onPick(frame.container, id)}
+          onMenu={onMenu && ((id, box) => onMenu(frame.container, id, box))}
+        />
       </>
     );
   };

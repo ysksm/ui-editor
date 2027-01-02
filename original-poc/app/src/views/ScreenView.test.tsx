@@ -324,7 +324,7 @@ describe("画面ビュー: 中身の木", () => {
       container: "devices",
       node: "table",
     });
-    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(row.getAttribute("aria-selected")).toBe("true");
     expect(within(panel()).getByLabelText("部品の id")).toBeTruthy();
   });
 

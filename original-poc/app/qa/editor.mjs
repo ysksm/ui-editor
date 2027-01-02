@@ -4,6 +4,7 @@
  * - 「探して開く」: どこからでも ⌘K / Ctrl+K で開き、名前で引いて、開いた場所へフォーカスが移る。図の外のものは見える所へ
  * - 使われている所: 下のパネルに並び、行でその場所を開く
  * - 画面ビューの中央: 「選ぶ」では押した部品を選び、「動かす」ではアプリが動く。左右の列の幅は仕切りで変わる
+ * - 画面ビューの木: Box を畳む・開く、行と中央の部品が互いに光る、右クリックのメニューとキーで組み替える（ブラウザの戻る・ブックマークは起きない）
  * - 画面ビューの右の列: 打ったままでも区分の見出しを 1 回で押せる・検証の行から畳んだ区分の中の欄が見える・アプリの state
  *
  *   pnpm --filter "./original-poc/**" build
@@ -149,7 +150,7 @@ try {
   qa.check(
     "行を押すと、その部品が画面ビューで開く",
     (await view("画面").getAttribute("aria-pressed")) === "true" &&
-      /table/.test(await p.locator(".outline-row[aria-pressed=true]").innerText()),
+      /table/.test(await p.locator(".outline-row[aria-selected=true]").innerText()),
   );
 
   // 画面ビューの中央（選ぶ｜動かす）
@@ -191,8 +192,50 @@ try {
   await divider.dblclick();
   qa.check("仕切りをダブルクリックすると、既定の幅に戻る", (await width()) === before);
 
-  // 右の列の区分（内容・見た目・動作）と、アプリの state
+  // 木（畳む・互いに光る・右クリックのメニュー・組み替えのキー）
   const outline = p.getByRole("region", { name: "中身" });
+  const row = (id) => outline.locator(`[data-row="${id}"] > .outline-row`);
+  const rows = () => outline.locator(".outline-id").allTextContents();
+  await row("edit").click();
+  await p.keyboard.press("ArrowLeft");
+  await p.keyboard.press("ArrowLeft");
+  const folded = await rows();
+  await canvas.locator('[data-node="edit"]').hover({ force: true });
+  qa.check(
+    "← で外の Box へ移り、もう一度で畳む。中央の部品にポインタを載せると、その部品を持つ行が光る",
+    folded.join() === "page,title,toolbar,table" &&
+      (await outline.locator(".outline-row.lit .outline-id").allTextContents()).join() ===
+        "toolbar",
+  );
+  await row("table").click({ button: "right" });
+  const menu = p.getByRole("menu", { name: "table の操作" });
+  const size = p.viewportSize();
+  const list = await menu.boundingBox();
+  await p.screenshot({ path: `${OUT_DIR}editor-menu.png` });
+  await menu.getByRole("menuitem", { name: "複製" }).click();
+  qa.check(
+    "木の行の右クリックで、窓の中にメニューが出る。「複製」で写しができて、写しの行へフォーカスが移る",
+    list.y >= 0 &&
+      list.y + list.height <= size.height &&
+      (await rows()).join() === "page,title,toolbar,table,table2" &&
+      /table2/.test(await focused()),
+    await focused(),
+  );
+  await p.keyboard.press("Alt+ArrowUp");
+  await p.keyboard.press("Alt+ArrowRight");
+  const into = await rows();
+  await p.keyboard.press("Alt+ArrowLeft");
+  qa.check(
+    "⌥↑ で前へ、⌥→ で前の Box（畳んであれば開く）の中へ、⌥← で外へ。フォーカスは動かした行に残り、ページは移らない",
+    into.join() === "page,title,toolbar,edit,toDashboard,table2,table" &&
+      (await rows()).join() === "page,title,toolbar,edit,toDashboard,table2,table" &&
+      /table2/.test(await focused()) &&
+      (await row("table2").getAttribute("aria-level")) === "2",
+    into.join(),
+  );
+  for (let i = 0; i < 4; i++) await p.keyboard.press(`${MOD}+z`);
+
+  // 右の列の区分（内容・見た目・動作）と、アプリの state
   const openScreen = (name) =>
     p.getByRole("navigation", { name: "画面とダイアログ" }).getByRole("button", { name }).click();
   const inspector = p.locator("#screen-inspector");

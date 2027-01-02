@@ -1,11 +1,12 @@
 import { removeNode } from "@ui-editor/poc-model";
+import { useCallback } from "react";
 import { flushSync } from "react-dom";
 import { useEditorStore, type EditorStore } from "../../state/store";
 import { focusSelectedRow, swallowEnterRepeat } from "./outline-focus";
 import { confirmText, needsConfirm, removalOf, removedText, type Removal } from "./remove-node";
 
 /**
- * 部品を消す（パネルの × と、木の行の Delete / Backspace が、同じ道を通る）。
+ * 部品を消す（パネルの ×・木の行の Delete / Backspace・部品のメニューの「削除」が、同じ道を通る）。
  *
  * - 遷移の無い葉は、すぐ消す。子を持つ・遷移が出ている・いちばん上の部品は、一緒に消えるものの数を示して確かめる。
  * - 消した後は、近くの部品を選び（消す前の木から決める）、消したことと戻し方をお知らせに出す。
@@ -17,19 +18,22 @@ import { confirmText, needsConfirm, removalOf, removedText, type Removal } from 
  */
 export function useRemoveNode(containerId: string): (nodeId: string, byKeyboard: boolean) => void {
   const store = useEditorStore();
-  return (nodeId, byKeyboard) => {
-    const state = store.getState();
-    const asked = removalOf(state.project, containerId, nodeId);
-    if (!asked) return;
-    if (!needsConfirm(asked)) {
-      remove(store, containerId, asked, byKeyboard);
-      return;
-    }
-    state.requestConfirm(confirmText(asked), "削除する", () => {
-      remove(store, containerId, asked, true);
-      swallowEnterRepeat();
-    });
-  };
+  return useCallback(
+    (nodeId, byKeyboard) => {
+      const state = store.getState();
+      const asked = removalOf(state.project, containerId, nodeId);
+      if (!asked) return;
+      if (!needsConfirm(asked)) {
+        remove(store, containerId, asked, byKeyboard);
+        return;
+      }
+      state.requestConfirm(confirmText(asked), "削除する", () => {
+        remove(store, containerId, asked, true);
+        swallowEnterRepeat();
+      });
+    },
+    [store, containerId],
+  );
 }
 
 function remove(store: EditorStore, containerId: string, r: Removal, thenFocus: boolean): void {

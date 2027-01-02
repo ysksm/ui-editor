@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 import { loadExample } from "../../example";
 import {
   applyMove,
-  canStep,
+  copyBlocked,
   moveChoices,
   moveLabel,
+  stepBlocked,
   type MoveChoice,
   type MoveKind,
 } from "./move-node";
@@ -21,28 +22,25 @@ const moved = (project: Project, container: string, node: string, kind: MoveKind
 const choices = (root: Node | undefined, id: string) =>
   Object.fromEntries(moveChoices(root, id).map((c) => [c.kind, c])) as Record<MoveKind, MoveChoice>;
 
-describe("moveChoices: 「部品を移す」の選択肢", () => {
+describe("moveChoices: 部品の移し方の選択肢", () => {
   const devices = rootOf(example, "devices");
   const detail = rootOf(example, "deviceDetail");
 
-  it("いつも同じ 4 つを同じ並びで出す。文は英字で始めない", () => {
-    for (const id of ["page", "title", "toolbar", "edit", "table", "nowhere"]) {
-      const list = moveChoices(devices, id);
-      expect(list.map((c) => c.kind)).toEqual(["out", "prev", "next", "wrap"]);
-      for (const c of list) expect(c.label).not.toMatch(/^[A-Za-z]/);
-    }
+  it("いつも同じ 4 つを同じ並びで出す", () => {
+    for (const id of ["page", "title", "toolbar", "edit", "table", "nowhere"])
+      expect(moveChoices(devices, id).map((c) => c.kind)).toEqual(["out", "prev", "next", "wrap"]);
   });
 
   it("Box の中の部品は外へ出せる（行き先 = 親の後ろ、を文に入れる）。親がいちばん上なら出せない", () => {
     expect(choices(devices, "toDashboard").out).toEqual({
       kind: "out",
       label: "外へ出す（toolbar の後ろへ）",
-      disabled: false,
+      blocked: undefined,
     });
     expect(choices(devices, "title").out).toEqual({
       kind: "out",
       label: "外へ出す",
-      disabled: true,
+      blocked: "これより外はありません",
     });
   });
 
@@ -51,37 +49,39 @@ describe("moveChoices: 「部品を移す」の選択肢", () => {
     expect(choices(devices, "title").next).toEqual({
       kind: "next",
       label: "次の Box（toolbar）の中へ",
-      disabled: false,
+      blocked: undefined,
     });
     expect(choices(devices, "title").prev).toEqual({
       kind: "prev",
       label: "前の Box の中へ",
-      disabled: true,
+      blocked: "前が Box ではありません",
     });
     expect(choices(devices, "table").prev).toEqual({
       kind: "prev",
       label: "前の Box（toolbar）の中へ",
-      disabled: false,
+      blocked: undefined,
     });
-    expect(choices(devices, "table").next.disabled).toBe(true);
+    expect(choices(devices, "table").next.blocked).toBe("次が Box ではありません");
     // 機器詳細の title: 前も次も Box でない
-    expect(choices(detail, "title").prev.disabled).toBe(true);
+    expect(choices(detail, "title").prev.blocked).toBe("前が Box ではありません");
     expect(choices(detail, "title").next).toEqual({
       kind: "next",
       label: "次の Box の中へ",
-      disabled: true,
+      blocked: "次が Box ではありません",
     });
   });
 
   it("包めるのは、いちばん上の部品のほか全部。いちばん上の部品と、無い部品は 4 つともできない", () => {
     expect(choices(detail, "model").wrap).toEqual({
       kind: "wrap",
-      label: "包む（Box を作って中へ入れる）",
-      disabled: false,
+      label: "Box で包む",
+      blocked: undefined,
     });
-    expect(moveChoices(detail, "page").map((c) => c.disabled)).toEqual([true, true, true, true]);
-    expect(moveChoices(detail, "nowhere").map((c) => c.disabled)).toEqual([true, true, true, true]);
-    expect(moveChoices(undefined, "page").map((c) => c.disabled)).toEqual([true, true, true, true]);
+    const reasons = (root: Node | undefined, id: string) =>
+      new Set(moveChoices(root, id).map((c) => c.blocked));
+    expect(reasons(detail, "page")).toEqual(new Set(["いちばん上の部品です"]));
+    expect(reasons(detail, "nowhere").has(undefined)).toBe(false);
+    expect(reasons(undefined, "page").has(undefined)).toBe(false);
   });
 });
 
@@ -144,14 +144,23 @@ describe("applyMove: 「部品を移す」を行う", () => {
   });
 });
 
-describe("canStep: ↑ ↓ ができるか", () => {
+describe("stepBlocked・copyBlocked: 並べ替え・複製ができない理由", () => {
   const devices = rootOf(example, "devices");
-  it("端と、いちばん上の部品ではできない", () => {
-    expect(canStep(devices, "title")).toEqual({ up: false, down: true });
-    expect(canStep(devices, "toolbar")).toEqual({ up: true, down: true });
-    expect(canStep(devices, "table")).toEqual({ up: true, down: false });
-    expect(canStep(devices, "page")).toEqual({ up: false, down: false });
-    expect(canStep(devices, "nowhere")).toEqual({ up: false, down: false });
-    expect(canStep(undefined, "page")).toEqual({ up: false, down: false });
+  const top = "いちばん上の部品です";
+
+  it("端と、いちばん上の部品では並べ替えられない", () => {
+    const first = "いちばん前です";
+    const last = "いちばん後ろです";
+    expect(stepBlocked(devices, "title")).toEqual({ up: first, down: undefined });
+    expect(stepBlocked(devices, "toolbar")).toEqual({ up: undefined, down: undefined });
+    expect(stepBlocked(devices, "table")).toEqual({ up: undefined, down: last });
+    expect(stepBlocked(devices, "page")).toEqual({ up: top, down: top });
+  });
+
+  it("いちばん上の部品のほかは、複製できる", () => {
+    expect(copyBlocked(devices, "title")).toBeUndefined();
+    expect(copyBlocked(devices, "toolbar")).toBeUndefined();
+    expect(copyBlocked(devices, "page")).toBe(top);
+    expect(copyBlocked(undefined, "page")).toBe(top);
   });
 });

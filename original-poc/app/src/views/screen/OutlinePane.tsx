@@ -7,24 +7,49 @@ import {
   type Node,
   type Project,
 } from "@ui-editor/poc-model";
-import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { flushSync } from "react-dom";
+import { nodeShortcut, type NodeShortcut } from "../../commands/shortcuts";
 import { briefAction, describeAction } from "../../components/actions/describe";
 import { isComposingKey } from "../../components/form/useCommitField";
-import { useEditor } from "../../state/store";
+import { NodeHoverContext, useHoveredNode } from "../../preview/node-hover";
+import { useEditor, useEditorStore } from "../../state/store";
 import { addPlaces, chosenAdd, NODE_TYPE_LABELS } from "./add-place";
+import { nodeTrail } from "./Crumbs";
+import { copyBlocked, moveChoices, type MoveKind } from "./move-node";
+import { makeNode, useNodeActions } from "./node-actions";
 import { treeReasons, type NodeChecks } from "./node-check";
-import { nodePlace, nodeSummary, rowBeside, rowKeeper } from "./outline";
+import { nodePlace, nodeSummary, rowKeeper, shownNodes } from "./outline";
 import {
   focusPanelField,
   focusSelectedRow,
   outlineRows,
   swallowEnterRepeat,
 } from "./outline-focus";
-import { useRemoveNode } from "./useRemoveNode";
 
-/** 木の行が扱うキー（行そのものにフォーカスがあるとき）。 */
-const ROW_KEYS = new Set(["ArrowUp", "ArrowDown", " ", "Enter", "Delete", "Backspace"]);
+/** 木の行が扱うキー（行そのものにフォーカスがあり、修飾キーを押していないとき）。 */
+const ROW_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  " ",
+  "Enter",
+]);
+
+const NONE_CLOSED: readonly string[] = [];
 
 /**
  * 木の行が、フォーカスを持ったまま消えたとき（部品を足したのを元に戻した・別の Box へ移したのを元に戻した）に、
@@ -57,9 +82,10 @@ function useRowFocusHandoff() {
 /**
  * 画面ビューの左の列の下側: 中身（ノードの木）と「＋ 部品を追加…」。
  *
- * キーボードでも使える: Tab で止まる行は 1 つ（選んでいる部品）で、行の上では ↑ ↓ で隣の行を選び、
- * Enter でパネルの欄へ移り、Delete / Backspace で消す（消し方はパネルの × と同じ。useRemoveNode.ts）。
- * 誤り（検証のエラー・式の誤り）のある部品の行には、印（⚠）を付ける。
+ * 木の作法は WAI-ARIA の tree に合わせる: Tab で止まる行は 1 つ（選んでいる部品）で、↑ ↓・Home・End で見えている行を選び、
+ * → で Box を開くか中へ、← で畳むか親へ、Enter でパネルの欄へ移る。Box の前の印（▾）を押しても、畳む・開く。
+ * 組み替えも行の上でできる: 修飾キーつきの矢印などと、右クリック（Shift+F10）のメニュー（NodeMenu.tsx）。
+ * 誤り（検証のエラー・式の誤り）のある部品の行には、印（⚠）を付ける（畳んだ Box には、中の部品の分も）。
  */
 export function OutlinePane({
   project,
@@ -67,6 +93,7 @@ export function OutlinePane({
   selectedNode,
   checks,
   id,
+  onMenu,
 }: {
   project: Project;
   container: Container;
@@ -74,11 +101,28 @@ export function OutlinePane({
   checks: NodeChecks;
   /** 左の仕切りが指す id。 */
   id: string;
+  /** 部品のメニューを開く（開く部品は、先に選んである）。 */
+  onMenu: (node: string, box: DOMRect) => void;
 }) {
-  const edit = useEditor((s) => s.edit);
+  const store = useEditorStore();
   const select = useEditor((s) => s.select);
-  const remove = useRemoveNode(c.id);
+  const setNodesOpen = useEditor((s) => s.setNodesOpen);
+  const setNotice = useEditor((s) => s.setNotice);
+  const actions = useNodeActions(c.id);
+  const hover = useContext(NodeHoverContext);
   const rowRef = useRowFocusHandoff();
+
+  // 畳んでいる Box。選んだ部品が中に隠れていたら（中央・「探して開く」・元に戻すで選んだ）、その Box は開いておく。
+  // 隠れた行が 1 度も出ないように、開いたことにして描いてから、ストアの側も開く
+  const folded = useEditor((s) => s.closedNodes[c.id] ?? NONE_CLOSED);
+  const { closed, hiding } = useMemo(() => {
+    const above = selectedNode ? nodeTrail(c.root, selectedNode).slice(0, -1) : [];
+    const hiding = above.map((n) => n.id).filter((id) => folded.includes(id));
+    return { closed: new Set(folded.filter((id) => !hiding.includes(id))), hiding };
+  }, [c.root, selectedNode, folded]);
+  useEffect(() => {
+    if (hiding.length > 0) setNodesOpen(c.id, hiding, true);
+  }, [c.id, hiding, setNodesOpen]);
 
   // 選んだ部品の行を、木の列だけを送って見える位置にする。選び直したとき・足したときと、
   // 並べ替え・移動で木の中の場所が変わったとき（文言などの編集では動かさない）。jsdom には無いので ?.
@@ -116,57 +160,105 @@ export function OutlinePane({
       list.removeEventListener("scroll", keeper.scrolled);
     };
   }, [selectedNode, place, hasRoot]);
+  // 木が消えるとき（画面・ビューを替えた）に、光らせたままにしない
+  useEffect(() => () => hover?.setState({ at: null }), [hover]);
 
   // 「部品を追加」で足した部品が入る場所（今の選択から決まる。screen/add-place.ts）
   const places = addPlaces(c.root, selectedNode);
   // Tab で木に入ったときに止まる行は 1 つ: 選んでいる部品。選んでいなければ、いちばん上の部品
-  const tabStop =
-    selectedNode !== undefined && findNode(c.root, selectedNode) ? selectedNode : c.root?.id;
+  const tabStop = (selectedNode !== undefined && findNode(c.root, selectedNode)) || c.root;
   const choose = (node: string) => select({ kind: "node", container: c.id, node });
+  const setOpen = (node: Node, open: boolean) => {
+    // 選んでいる部品が中に隠れるなら、畳む Box のほうを選ぶ
+    if (!open && selectedNode !== undefined && findNode(node, selectedNode)) choose(node.id);
+    setNodesOpen(c.id, [node.id], open);
+  };
+  const openMenu = (node: string, box: DOMRect) => {
+    flushSync(() => choose(node));
+    onMenu(node, box);
+  };
+  /** 修飾キーつきの組み替え・削除・メニュー（行そのものにフォーカスがあるとき）。扱ったら true。 */
+  const onNodeKey = (e: KeyboardEvent<HTMLElement>, node: string): boolean => {
+    const shortcut = nodeShortcut(e.nativeEvent);
+    if (!shortcut) return false;
+    e.preventDefault();
+    if (shortcut === "nodeUp" || shortcut === "nodeDown") {
+      actions.step(node, shortcut === "nodeUp" ? -1 : 1);
+      return true;
+    }
+    // ほかは、押したままの繰り返しでは動かさない（続けて消す・何段も外へ出す、を防ぐ）
+    if (e.repeat) return true;
+    if (shortcut === "nodeMenu") openMenu(node, e.currentTarget.getBoundingClientRect());
+    else if (shortcut === "nodeRemove") actions.remove(node, true);
+    else {
+      const kind = MOVES[shortcut];
+      const blocked = kind
+        ? moveChoices(c.root, node).find((m) => m.kind === kind)?.blocked
+        : copyBlocked(c.root, node);
+      // できないときは、理由を言う（メニューなら見えている）
+      if (blocked) setNotice({ kind: "info", text: `${node}: ${blocked}`, about: "project" });
+      else if (kind) actions.move(node, kind);
+      else actions.duplicate(node);
+    }
+    return true;
+  };
   /** 木の行のキー操作（行そのものにフォーカスがあるとき）。 */
-  const onRowKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
-    if (e.target !== e.currentTarget) return;
-    // 修飾キーつき（ブラウザ・エディタのショートカット）・変換中・行が扱わないキーは、何もしない
-    if (e.ctrlKey || e.metaKey || e.altKey || isComposingKey(e) || !ROW_KEYS.has(e.key)) return;
+  const onRowKey = (e: KeyboardEvent<HTMLElement>, node: Node) => {
+    if (e.target !== e.currentTarget || isComposingKey(e) || onNodeKey(e, node.id)) return;
+    // ほかの修飾キーつき（ブラウザ・エディタのショートカット）と、行が扱わないキーは、何もしない
+    if (e.ctrlKey || e.metaKey || e.altKey || !ROW_KEYS.has(e.key)) return;
     // 行が扱うキーは、既定の動き（↑ ↓・Space は木のスクロール）を止める。端の行でも
     e.preventDefault();
+    // 行は、木に見えている順の番号で指す（id が重複した木でも、見えている順に 1 行ずつ進む）
+    const rows = outlineRows(e.currentTarget);
+    const shown = shownNodes(c.root, closed);
+    const at = rows.indexOf(e.currentTarget);
+    const go = (to: number) => {
+      const next = shown[to];
+      if (!next || to === at) return;
+      // 選んだ描画を済ませてから、その行へ移す（見える位置へ送るのは、上の effect）。
+      // 選択が変わっても行は作り直されないので、その行そのものへ移せる
+      flushSync(() => choose(next.id));
+      const row = rows[to];
+      if (row?.isConnected) row.focus({ preventScroll: true });
+      else focusSelectedRow();
+    };
+    const inside = (node.children?.length ?? 0) > 0;
     switch (e.key) {
       case "ArrowUp":
-      case "ArrowDown": {
-        const step = e.key === "ArrowUp" ? -1 : 1;
-        // 行は、木に見えている順の番号で指す（id が重複した木でも、見えている順に 1 行ずつ進む）
-        const rows = outlineRows(e.currentTarget);
-        const at = rows.indexOf(e.currentTarget);
-        const next = rowBeside(c.root, at, step);
-        if (next === undefined) return;
-        // 選んだ描画を済ませてから、隣の行へ移す（見える位置へ送るのは、上の effect）。
-        // 選択が変わっても行は作り直されないので、隣の行そのものへ移せる
-        flushSync(() => choose(next));
-        const to = rows[at + step];
-        if (to?.isConnected) to.focus({ preventScroll: true });
-        else focusSelectedRow();
-        return;
-      }
+        return go(at - 1);
+      case "ArrowDown":
+        return go(at + 1);
+      case "Home":
+        return go(0);
+      case "End":
+        return go(shown.length - 1);
+      case "ArrowRight":
+        if (!inside) return;
+        return closed.has(node.id) ? setOpen(node, true) : go(at + 1);
+      case "ArrowLeft":
+        if (inside && !closed.has(node.id)) return setOpen(node, false);
+        return go(shown.findIndex((n) => n.children?.includes(node)));
       // 押したままの繰り返しは扱わない: × や確認の「削除する」を Enter で押したままにすると、
       // 消した後にフォーカスが移った行へ繰り返しが届き、パネルの欄へ進んで、その欄を確定してしまう
       case " ":
-        if (!e.repeat) choose(id);
+        if (!e.repeat) choose(node.id);
         return;
       case "Enter":
         if (e.repeat) return;
         // パネルは部品ごとに作り直すので、選んだ描画を済ませてから欄へ移す
-        flushSync(() => choose(id));
+        flushSync(() => choose(node.id));
         focusPanelField();
         // 押したままの繰り返しは、移った先の欄に届く。離すまで止める（欄の Enter は、確定してフォーカスを外す）
         swallowEnterRepeat();
         return;
-      case "Delete":
-      case "Backspace":
-        // 押したままの繰り返しでは消さない（続けて、選び直された隣の部品まで消さないように）
-        if (!e.repeat) remove(id, true);
-        return;
     }
   };
+  /** ポインタの下の行の部品（行と、そのイベントの説明）。 */
+  const nodeUnder = (e: MouseEvent) =>
+    (e.target as Element)
+      .closest(".outline-row, .outline-event")
+      ?.closest<HTMLElement>("[data-row]")?.dataset.row;
 
   return (
     <section className="node-outline" id={id} aria-label="中身" ref={outlineRef}>
@@ -182,24 +274,9 @@ export function OutlinePane({
             const chosen = chosenAdd(e.target.value, places);
             if (!chosen) return;
             const { type, place } = chosen;
-            let id = "";
-            let added = false;
-            // 足す → 描画 → 選ぶ、の順に分ける。足したのと同じ描画で選び直すと、前の部品のパネルの欄が
-            // 「プロジェクトが変わって消えた」ことになり、弾かれた打ちかけが、お知らせなしで捨てられる（CommitInput）
-            flushSync(() => {
-              added = edit(
-                `${type} を追加`,
-                (d) =>
-                  void (id = addNode(d, c.id, type, {
-                    parent: place.parent,
-                    index: place.index,
-                  })),
-              );
-            });
-            if (!added) return;
-            flushSync(() => choose(id));
-            // 足した部品の行へ移す（続けて ↑ ↓・Enter・Delete が使える。選ぶ欄に残すと、次のキーがまた部品を足す）
-            focusSelectedRow();
+            makeNode(store, c.id, `${type} を追加`, (d) =>
+              addNode(d, c.id, type, { parent: place.parent, index: place.index }),
+            );
           }}
         >
           <option value="">＋ 部品を追加…</option>
@@ -215,17 +292,40 @@ export function OutlinePane({
         </select>
       </h4>
       {c.root ? (
-        <ul>
+        <ul
+          role="tree"
+          aria-label="中身"
+          onMouseOver={(e) => {
+            const node = nodeUnder(e);
+            hover?.setState({ at: node ? { container: c.id, node, from: "tree" } : null });
+          }}
+          onMouseLeave={() => hover?.setState({ at: null })}
+          onContextMenu={(e) => {
+            const node = nodeUnder(e);
+            // 行の外では、ブラウザのメニューのまま
+            if (!node) return;
+            e.preventDefault();
+            openMenu(node, new DOMRect(e.clientX, e.clientY));
+          }}
+        >
           <Outline
-            project={project}
-            entity={c.entity}
             node={c.root}
-            selected={selectedNode}
-            tabStop={tabStop}
-            checks={checks}
-            onSelect={choose}
-            onRowKey={onRowKey}
-            rowRef={rowRef}
+            level={1}
+            at={0}
+            of={1}
+            tree={{
+              project,
+              container: c.id,
+              entity: c.entity,
+              selected: selectedNode,
+              tabStop,
+              closed,
+              checks,
+              choose,
+              setOpen,
+              onRowKey,
+              rowRef,
+            }}
           />
         </ul>
       ) : (
@@ -240,48 +340,108 @@ export function OutlinePane({
   );
 }
 
-function Outline({
-  project,
-  entity,
-  node,
-  selected,
-  tabStop,
-  checks,
-  onSelect,
-  onRowKey,
-  rowRef,
-}: {
+/** 部品を別の Box へ移す・包むキーの、移し方。 */
+const MOVES: Partial<Record<NodeShortcut, MoveKind>> = {
+  nodeOut: "out",
+  nodeInto: "prev",
+  nodeWrap: "wrap",
+};
+
+/** 木の全部の行で同じもの。 */
+interface Tree {
   project: Project;
+  container: string;
   /** 画面・ダイアログのエンティティ（下書きを変えるアクションの、項目の名前を引く）。 */
   entity: string | undefined;
-  node: Node;
   selected: string | undefined;
-  /** Tab で止まる行の部品（木に 1 つ。ほかの行へは、行の上の ↑ ↓ で移る）。 */
-  tabStop: string | undefined;
+  /** Tab で止まる行の部品（木に 1 つ。ほかの行へは、行の上のキーで移る）。 */
+  tabStop: Node | undefined;
+  /** 畳んでいる Box。 */
+  closed: ReadonlySet<string>;
   /** 部品ごとの誤り（検証のエラーか式の誤りがある部品の行に、印を付ける）。 */
   checks: NodeChecks;
-  onSelect: (id: string) => void;
-  /** 行のキー操作（↑ ↓・Space・Enter・Delete / Backspace）。 */
-  onRowKey: (e: KeyboardEvent<HTMLElement>, id: string) => void;
+  choose: (id: string) => void;
+  setOpen: (node: Node, open: boolean) => void;
+  onRowKey: (e: KeyboardEvent<HTMLElement>, node: Node) => void;
   /** 行に付ける ref（フォーカスを持ったまま消えた行の、フォーカスの引き取り）。 */
   rowRef: (el: HTMLElement | null) => (() => void) | undefined;
+}
+
+/**
+ * 部品 1 つの行と、その中（Box の子）。
+ *
+ * 読み上げには、行（treeitem）だけを並べて、段と位置を `aria-level`・`aria-posinset` で伝える（入れ子の ul・li は見た目のため）。
+ * イベントの説明は、行の説明（`aria-describedby`）として読まれる。
+ */
+function Outline({
+  node,
+  level,
+  at,
+  of,
+  tree,
+}: {
+  node: Node;
+  level: number;
+  /** 兄弟の中での番号（0 から）と、兄弟の数。 */
+  at: number;
+  of: number;
+  tree: Tree;
 }) {
+  const eventsId = useId();
+  const children = node.children ?? [];
+  const open = children.length > 0 ? !tree.closed.has(node.id) : undefined;
   const about = nodeSummary(node);
-  const reasons = treeReasons(node, checks.get(node.id));
+  const reasons = [
+    ...treeReasons(node, tree.checks.get(node.id)),
+    ...(open === false ? hiddenReasons(children, tree.checks) : []),
+  ];
+  // 中央でポインタが載っている部品の行（畳んだ Box の中なら、その Box の行）を光らせる。
+  // 中央には、木と別の画面が出ていることもある（ダイアログの下の画面）
+  const lit = useHoveredNode(
+    (h) =>
+      h?.from === "canvas" &&
+      h.container === tree.container &&
+      (h.node === node.id || (open === false && findNode(node, h.node) !== undefined)),
+  );
+  const events = Object.entries(node.events ?? {});
+  const selected = tree.selected === node.id;
+  const classes = [
+    "outline-row",
+    node.placeholder && "placeholder",
+    selected && "selected",
+    lit && "lit",
+  ];
   return (
-    <li>
+    <li role="none" data-row={node.id}>
       {/* 行は 1 行に収める（id は残し、要約を先に省略する）。省略した全文は title で読める。
           要約の内側の span は、幅が 1 文字ぶんも無いときに切れ端を出さないために CSS が隠す。
-          誤りの印（⚠）は CSS で描く（行の文字は変えない。QA・テストは行を文字で引く）。理由は title */}
+          開閉の印（▾ ▸）と誤りの印（⚠）は CSS で描く（行の文字は変えない。QA・テストは行を文字で引く）。理由は title */}
       <div
-        ref={rowRef}
-        className={`outline-row${node.placeholder ? " placeholder" : ""}${selected === node.id ? " selected" : ""}`}
-        role="button"
-        tabIndex={tabStop === node.id ? 0 : -1}
-        aria-pressed={selected === node.id}
-        onClick={() => onSelect(node.id)}
-        onKeyDown={(e) => onRowKey(e, node.id)}
+        ref={tree.rowRef}
+        className={classes.filter(Boolean).join(" ")}
+        role="treeitem"
+        aria-level={level}
+        aria-posinset={at + 1}
+        aria-setsize={of}
+        aria-expanded={open}
+        aria-selected={selected}
+        aria-describedby={events.map((_, i) => `${eventsId}-${i}`).join(" ") || undefined}
+        tabIndex={tree.tabStop === node ? 0 : -1}
+        onClick={() => tree.choose(node.id)}
+        onKeyDown={(e) => tree.onRowKey(e, node)}
       >
+        {open !== undefined && (
+          <span
+            className="outline-twisty"
+            aria-hidden="true"
+            title={open ? "畳む（←）" : "開く（→）"}
+            onClick={(e) => {
+              // 畳む・開くだけで、その部品は選ばない
+              e.stopPropagation();
+              tree.setOpen(node, !open);
+            }}
+          />
+        )}
         <code className="outline-type">{node.type}</code>
         <span className="outline-id" title={node.id}>
           {node.id}
@@ -299,39 +459,48 @@ function Outline({
         )}
         {node.placeholder && <span className="placeholder-count">仮</span>}
       </div>
-      {Object.entries(node.events ?? {}).map(([event, actions]) => {
+      {events.map(([event, actions], i) => {
         const label = eventLabel(event);
-        const full = actions.map((a, i) => `${i + 1}. ${describeAction(project, a, entity)}`);
+        const full = actions.map(
+          (a, i) => `${i + 1}. ${describeAction(tree.project, a, tree.entity)}`,
+        );
         return (
           // イベントの説明も 1 行。押すとその部品を選ぶ（マウス用の近道。Tab でも ↑ ↓ でも止まらない。キーボードは行から選ぶ）
           <div
             key={event}
+            id={`${eventsId}-${i}`}
             className="outline-event muted small"
+            aria-hidden="true"
             title={[label, ...full].join("\n")}
-            onClick={() => onSelect(node.id)}
+            onClick={() => tree.choose(node.id)}
           >
-            {label} {actions.map((a) => briefAction(project, a)).join("、")}
+            {label} {actions.map((a) => briefAction(tree.project, a)).join("、")}
           </div>
         );
       })}
-      {node.children?.length ? (
-        <ul>
-          {node.children.map((c) => (
+      {open && (
+        <ul role="none">
+          {children.map((c, i) => (
             <Outline
-              key={c.id}
-              project={project}
-              entity={entity}
+              // id が重複していても（検証エラーの状態）、key は重ねない
+              key={`${c.id}/${children.slice(0, i).filter((n) => n.id === c.id).length}`}
               node={c}
-              selected={selected}
-              tabStop={tabStop}
-              checks={checks}
-              onSelect={onSelect}
-              onRowKey={onRowKey}
-              rowRef={rowRef}
+              level={level + 1}
+              at={i}
+              of={children.length}
+              tree={tree}
             />
           ))}
         </ul>
-      ) : null}
+      )}
     </li>
   );
+}
+
+/** 畳んだ Box の中にある誤り（「部品の id: 理由」）。 */
+function hiddenReasons(nodes: readonly Node[], checks: NodeChecks): string[] {
+  return nodes.flatMap((n) => [
+    ...treeReasons(n, checks.get(n.id)).map((reason) => `${n.id}: ${reason}`),
+    ...hiddenReasons(n.children ?? [], checks),
+  ]);
 }

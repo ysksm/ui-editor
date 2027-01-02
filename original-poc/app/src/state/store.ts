@@ -167,6 +167,8 @@ export interface EditorState {
   inspectorWidth: number;
   /** 画面ビューの右の列で、畳んでいる区分（panel-sections.ts）。ファイルには書かない。 */
   closedSections: readonly PanelSection[];
+  /** 画面ビューの木で、畳んでいる Box（画面・ダイアログの id → 部品の id）。ファイルには書かない。 */
+  closedNodes: Readonly<Record<string, readonly string[]>>;
   /**
    * 画面ビューの中央を「動かす」にしているか（false = 「選ぶ」）。
    * 「選ぶ」の間は、中央を押すとその部品を選ぶ。「動かす」の間は、アプリとして動く。
@@ -239,6 +241,8 @@ export interface EditorState {
   setScreenColumns: (width: Partial<Pick<EditorState, "outlineWidth" | "inspectorWidth">>) => void;
   /** 右の列の区分を、開く・畳む（利用者の選択として覚える）。 */
   setSectionOpen: (section: PanelSection, open: boolean) => void;
+  /** 画面ビューの木の Box を、開く・畳む。 */
+  setNodesOpen: (container: string, nodes: readonly string[], open: boolean) => void;
   /** 区画の「部品を選ぶ」を入・切にする。 */
   setPicking: (on: boolean) => void;
   /**
@@ -350,6 +354,7 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
     ...(renamed && {
       selection: selectionAfterRename(s.selection, renamed),
       screenPlace: placeAfterRename(s.screenPlace, renamed),
+      closedNodes: { ...s.closedNodes, [renamed.to]: s.closedNodes[renamed.from] ?? [] },
     }),
   } satisfies Partial<EditorState>;
 }
@@ -393,6 +398,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
     outlineWidth: initial.outlineWidth ?? OUTLINE_WIDTH_DEFAULT,
     inspectorWidth: initial.inspectorWidth ?? INSPECTOR_WIDTH_DEFAULT,
     closedSections: initial.closedSections ?? [],
+    closedNodes: {},
     running: false,
     canvasLive: false,
     samples: {},
@@ -446,6 +452,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
         canvasLive: false,
         samples: {},
         screenPlace: null,
+        closedNodes: {},
         picking: false,
       });
     },
@@ -546,6 +553,13 @@ export function createEditorStore(initial: InitialState): EditorStore {
         ),
       ),
     setSectionOpen: (section, open) => set((s) => sections(s.closedSections, section, open)),
+    setNodesOpen: (container, nodes, open) =>
+      set((s) => {
+        const others = (s.closedNodes[container] ?? []).filter((id) => !nodes.includes(id));
+        return {
+          closedNodes: { ...s.closedNodes, [container]: open ? others : [...others, ...nodes] },
+        };
+      }),
     setPicking: (on) => set({ picking: on }),
     setRunning: (on) =>
       set((s) => {

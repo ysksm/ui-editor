@@ -1,11 +1,11 @@
 import { findContainer, findNode, type Project } from "@ui-editor/poc-model";
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent,
 } from "react";
 import {
   contentAt,
@@ -21,6 +21,7 @@ import {
   type Box,
   type Mark,
 } from "./marks";
+import { NodeHoverContext, useHoveredNode } from "./node-hover";
 
 interface MarkView extends Mark {
   kind: "selected" | "hover";
@@ -39,9 +40,31 @@ const EMPTY: Measured = { marks: [], body: null };
 const child = (parent: Element | null | undefined, className: string) =>
   [...(parent?.children ?? [])].find((c) => c.classList.contains(className));
 
+interface Props {
+  project: Project;
+  /** このフレームが表示している画面・ダイアログの id（ラベルに部品の種類を出すために使う）。 */
+  container: string;
+  /** 枠を出す部品の id（このフレームの画面で選んでいる部品。無ければ undefined）。 */
+  selected: string | undefined;
+  /** 「部品を選ぶ」が入か。入の間は、中身を押すとアクションの代わりに onPick が呼ばれる。 */
+  picking: boolean;
+  onPick: (node: string) => void;
+  /** 部品を右クリックした（キーボードのメニューのキーでも）。渡さなければ、ブラウザのメニューのまま。 */
+  onMenu?: ((node: string, box: DOMRect) => void) | undefined;
+}
+
+/** フレームに重ねる層（NodeLayer）。枠も面も要らない間は置かない。 */
+export function NodeMarks(props: Props) {
+  const lit = useHoveredNode((at) =>
+    at?.from === "tree" && at.container === props.container ? at.node : undefined,
+  );
+  if (props.selected === undefined && !props.picking && lit === undefined) return null;
+  return <NodeLayer {...props} lit={lit} />;
+}
+
 /**
- * プレビューのフレームに重ねる層: 木で選んだ部品の「選択の枠」と、部品を選ぶ間（画面ビューの中央の「選ぶ」・
- * 区画の「部品を選ぶ」）の透明な面。
+ * プレビューのフレームに重ねる層: 木で選んだ部品の「選択の枠」・木の行にポインタを載せた部品の薄い枠と、
+ * 部品を選ぶ間（画面ビューの中央の「選ぶ」・区画の「部品を選ぶ」）の透明な面。
  *
  * 送る箱（`.preview-scroll`・`.preview-dialog`）の中に、フレーム（`.pv-frame`）の兄弟として置く。
  * 層は箱の中身の左上に貼り付いて中身と一緒に動くので、
@@ -54,24 +77,20 @@ const child = (parent: Element | null | undefined, className: string) =>
  * 面は中身を覆うので、面が無いときにブラウザがしていたことを 2 つ、代わりにする:
  * 中身の中の送れる箱（横に長い表）をホイールで送ることと、部品の無い所を押したときに、そこを Tab の出発点にすること
  * （部品を選んだときは、フォーカスは木の行へ移る = onPick の側）。
- * キーボードで中のボタンを押したとき（面を通らない click）も、入の間はアクションの代わりにその部品を選ぶ。
+ * キーボードで中のボタンを押したとき（面を通らない click・メニューのキー）も、入の間はアクションの代わりにその部品を選ぶ。
  * 入の間も、Tab での移動・欄への入力・箱のキーボードでの送りは今までどおり。
  */
-export function NodeMarks({
+function NodeLayer({
   project,
   container,
   selected,
   picking,
   onPick,
-}: {
-  project: Project;
-  /** このフレームが表示している画面・ダイアログの id（ラベルに部品の種類を出すために使う）。 */
-  container: string;
-  /** 枠を出す部品の id（このフレームの画面で選んでいる部品。無ければ undefined）。 */
-  selected: string | undefined;
-  /** 「部品を選ぶ」が入か。入の間は、中身を押すとアクションの代わりに onPick が呼ばれる。 */
-  picking: boolean;
-  onPick: (node: string) => void;
+  onMenu,
+  lit,
+}: Props & {
+  /** 木の行にポインタが載っている部品。 */
+  lit: string | undefined;
 }) {
   /** 枠のラベル（木の行と同じ「種類 id」）。 */
   const label = (id: string) => {
@@ -81,8 +100,10 @@ export function NodeMarks({
   const ref = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Measured>(EMPTY);
-  // 「部品を選ぶ」の間にポインタが載っている部品（どれが選ばれるかを薄い色の枠で見せる）
+  // 「部品を選ぶ」の間にポインタが載っている部品（どれが選ばれるかを薄い色の枠で見せる。木の行も光らせる）
   const [hover, setHover] = useState<Element | null>(null);
+  /** 面の上のポインタの位置（面の外なら null）。 */
+  const pointer = useRef<{ clientX: number; clientY: number } | null>(null);
   const [frame, setFrame] = useState<Element | null>(null);
 
   const measure = () => {
@@ -110,6 +131,10 @@ export function NodeMarks({
       const hovered = picking && hover && body.contains(hover) ? hover : null;
       const hoveredId = hovered?.getAttribute(NODE_ATTR) ?? "";
       if (hovered && hoveredId !== selected) marks.push(mark(hovered, "hover", label(hoveredId)));
+      if (lit !== undefined && lit !== selected)
+        nodesById(body, lit).forEach((el, i) =>
+          marks.push(mark(el, "hover", i === 0 ? label(lit) : "")),
+        );
       next = { marks, body: bodyBox };
     }
     setView((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -166,13 +191,34 @@ export function NodeMarks({
     if (!body || typeof document.elementsFromPoint !== "function") return undefined;
     return { stack: document.elementsFromPoint(e.clientX, e.clientY), body };
   };
-  /** ポインタの位置にある、いちばん内側の部品。 */
-  const at = (e: MouseEvent): Element | undefined => {
-    const hit = under(e);
-    return hit && nodeAt(hit.stack, hit.body);
+  /** ポインタが載っている部品（いちばん内側）を覚え直す。 */
+  const track = () => {
+    const hit = pointer.current && under(pointer.current);
+    const el = (hit && nodeAt(hit.stack, hit.body)) ?? null;
+    if (el !== hover) setHover(el);
   };
   const underRef = useRef(under);
   underRef.current = under;
+  const trackRef = useRef(track);
+  trackRef.current = track;
+
+  // ポインタを動かさずに中身を送ると、下の部品が替わる（枠が、押して選ばれる部品とずれないように）
+  const box = frame?.parentElement ?? null;
+  useEffect(() => {
+    if (!picking || !box) return;
+    const onScroll = () => trackRef.current();
+    box.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => box.removeEventListener("scroll", onScroll, { capture: true });
+  }, [picking, box]);
+
+  // 中央でポインタが載っている部品を、木の行にも知らせる
+  const nodeHover = useContext(NodeHoverContext);
+  const hoveredNode = (picking && hover?.getAttribute(NODE_ATTR)) || undefined;
+  useEffect(() => {
+    if (!nodeHover || hoveredNode === undefined) return;
+    nodeHover.setState({ at: { container, node: hoveredNode, from: "canvas" } });
+    return () => nodeHover.setState({ at: null });
+  }, [nodeHover, container, hoveredNode]);
 
   // 面の上のホイール: 中身の中に送れる箱があれば、代わりに送る（無ければ何もしない = 外の箱が送られる）。
   // 既定の動きを止めるので、React の onWheel（passive）ではなく自分で付ける
@@ -202,20 +248,37 @@ export function NodeMarks({
     picked.current = id;
     onPick(id);
   };
-  const pickRef = useRef(pick);
-  pickRef.current = pick;
+  /** 部品のメニューを開く（選ぶのは onMenu の側）。押した所が逃げないように、枠を見せるために送らない。 */
+  const menu = (id: string, box: DOMRect) => {
+    picked.current = id;
+    onMenu?.(id, box);
+  };
+  const keys = useRef({ pick, menu: onMenu && menu });
+  keys.current = { pick, menu: onMenu && menu };
   const bodyEl = child(frame, "pv-frame-body") ?? null;
   useEffect(() => {
     if (!picking || !bodyEl) return;
+    const part = (e: Event) =>
+      e.target instanceof Element ? nodeAt([e.target], bodyEl) : undefined;
     const onClick = (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
-      const id =
-        e.target instanceof Element ? nodeAt([e.target], bodyEl)?.getAttribute(NODE_ATTR) : null;
-      if (id) pickRef.current(id);
+      const id = part(e)?.getAttribute(NODE_ATTR);
+      if (id) keys.current.pick(id);
+    };
+    const onContextMenu = (e: Event) => {
+      const el = part(e);
+      const id = el?.getAttribute(NODE_ATTR);
+      if (!el || !id || !keys.current.menu) return;
+      e.preventDefault();
+      keys.current.menu(id, el.getBoundingClientRect());
     };
     bodyEl.addEventListener("click", onClick, true);
-    return () => bodyEl.removeEventListener("click", onClick, true);
+    bodyEl.addEventListener("contextmenu", onContextMenu, true);
+    return () => {
+      bodyEl.removeEventListener("click", onClick, true);
+      bodyEl.removeEventListener("contextmenu", onContextMenu, true);
+    };
   }, [picking, bodyEl]);
 
   return (
@@ -227,10 +290,20 @@ export function NodeMarks({
           ref={surface}
           style={place(view.body)}
           onMouseMove={(e) => {
-            const el = at(e) ?? null;
-            if (el !== hover) setHover(el);
+            pointer.current = { clientX: e.clientX, clientY: e.clientY };
+            track();
           }}
-          onMouseLeave={() => setHover(null)}
+          onMouseLeave={() => {
+            pointer.current = null;
+            setHover(null);
+          }}
+          onContextMenu={(e) => {
+            const hit = onMenu && under(e);
+            const id = hit && nodeAt(hit.stack, hit.body)?.getAttribute(NODE_ATTR);
+            if (!id) return;
+            e.preventDefault();
+            menu(id, new DOMRect(e.clientX, e.clientY));
+          }}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();

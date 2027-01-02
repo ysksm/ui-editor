@@ -1,5 +1,4 @@
 import {
-  moveNode,
   NODE_EVENTS,
   nodeIdProblem,
   renameNodeId,
@@ -25,10 +24,12 @@ import {
 } from "../../components/form/keep-focus";
 import { boxOf, useHeld } from "../../components/form/press-hold";
 import { exprOnly } from "../../components/form/value-text";
+import { MenuButton } from "../../components/MenuButton";
 import { fieldLabel, fieldOf } from "../../state/issue-node";
 import { sectionOf, type NodeSection } from "../../state/panel-sections";
 import { useEditor } from "../../state/store";
-import { applyMove, canStep, moveChoices, moveLabel, type MoveKind } from "./move-node";
+import { stepBlocked } from "./move-node";
+import { nodeMenuItems, useNodeActions } from "./node-actions";
 import { fieldMessage, placeChecks, slotOf, type NodeCheck } from "./node-check";
 import { rowHelp } from "./node-help";
 import { NodeEvent } from "./NodeEvent";
@@ -59,7 +60,6 @@ import {
   type Parsed,
 } from "./prop-values";
 import { Section } from "./Section";
-import { useRemoveNode } from "./useRemoveNode";
 
 /** 見た目の種類（保存する値 → 呼び名）。既定のものを先頭に置く。 */
 const VARIANTS: Partial<Record<BuiltinNodeType, Readonly<Record<string, string>>>> = {
@@ -116,7 +116,7 @@ type RowOf = (key: string, label: string) => Omit<Parameters<typeof PropRow>[0],
  *
  * 式の欄には、使える候補と、打ちかけの式の結果が出る（BindingInput。何を使うかは、画面ビューが ExprHelpContext で渡す）。
  *
- * 見出しの ↑ ↓（兄弟の中での並べ替え）・「移す…」（別の Box へ・包む。move-node.ts）は、部品の id を変えないので、
+ * 見出しの ↑ ↓（兄弟の中での並べ替え）と、「操作」のメニュー（木の行の右クリックと同じ。node-actions.ts）での移動は、部品の id を変えないので、
  * 操作の後も同じパネルのまま（フォーカスも残る）。できない操作は効かなくする。
  * ×（削除。useRemoveNode.ts）の後は、近くの部品のパネルに作り直される（フォーカスの行き先は useRemoveNode が決める）。
  */
@@ -138,16 +138,16 @@ export function NodePanel({
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const cid = container.id;
-  const remove = useRemoveNode(cid);
-  const step = canStep(container.root, node.id);
+  const folded = useEditor((s) => s.closedNodes[cid]?.includes(node.id) ?? false);
+  const setNodesOpen = useEditor((s) => s.setNodesOpen);
+  const actions = useNodeActions(cid);
   /**
-   * ↑ ↓ で並べ替える。端（と、いちばん上の部品）では、押しても何も起きない
-   * （moveNode は端の先へは動かさない。変更が無ければ、履歴も積まれない）。
+   * ↑ ↓ の並べ替えができるか。端（と、いちばん上の部品）では、押しても何も起きない。
    * 端のボタンは disabled にしない（aria-disabled で「押せない」と伝え、見た目も薄くする）:
    * disabled にすると、キーボードで押して端に着いたとたんに、フォーカスが行き場を失う（キーが効かなくなる）。
    * もう片方のボタンへ移すと、続けて押した次の 1 回が逆向きに効く（押したままだと、端と端の間を往復する）。
    */
-  const stepNode = (by: -1 | 1) => edit("部品を並べ替え", (d) => moveNode(d, cid, node.id, by));
+  const blocked = stepBlocked(container.root, node.id);
   const props = node.props ?? {};
   const placed = useMemo(() => placeChecks(node, check), [node, check]);
   const at: MessageAt = (slot, other) => ({
@@ -241,8 +241,10 @@ export function NodePanel({
           {...at("id")}
           validate={(v) => nodeIdProblem(container, v, node.id)}
           onCommit={(v) => {
-            if (edit("部品の id を変更", (d) => renameNodeId(d, cid, node.id, v)))
-              select({ kind: "node", container: cid, node: v });
+            if (!edit("部品の id を変更", (d) => renameNodeId(d, cid, node.id, v))) return;
+            // 木で畳んである Box は、畳んだままにする
+            if (folded) setNodesOpen(cid, [v], false);
+            select({ kind: "node", container: cid, node: v });
           }}
         />
         <span className="node-buttons">
@@ -250,8 +252,9 @@ export function NodePanel({
             className="link"
             data-repeat
             aria-label="部品を上へ"
-            aria-disabled={step.up ? undefined : true}
-            onClick={() => stepNode(-1)}
+            aria-disabled={blocked.up ? true : undefined}
+            title={blocked.up ?? "前へ"}
+            onClick={() => actions.step(node.id, -1)}
           >
             ↑
           </button>
@@ -259,34 +262,24 @@ export function NodePanel({
             className="link"
             data-repeat
             aria-label="部品を下へ"
-            aria-disabled={step.down ? undefined : true}
-            onClick={() => stepNode(1)}
+            aria-disabled={blocked.down ? true : undefined}
+            title={blocked.down ?? "後ろへ"}
+            onClick={() => actions.step(node.id, 1)}
           >
             ↓
           </button>
-          {/* 選んだら、すぐ行って「移す…」に戻す（value はいつも ""）。選択肢はいつも同じ 4 つで、できないものは選べない */}
-          <select
-            className="node-move"
-            aria-label="部品を移す"
-            title="部品を移す（外へ出す・前後の Box の中へ・Box で包む）"
-            value=""
-            onChange={(e) => {
-              const kind = e.target.value as MoveKind | "";
-              if (kind) edit(moveLabel(kind), (d) => applyMove(d, cid, node.id, kind));
-            }}
-          >
-            <option value="">移す…</option>
-            {moveChoices(container.root, node.id).map((choice) => (
-              <option key={choice.kind} value={choice.kind} disabled={choice.disabled}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
+          <MenuButton
+            label="操作"
+            name="部品の操作"
+            title="部品を移す・Box で包む・複製・削除（木の行の右クリックでも開ける）"
+            items={nodeMenuItems(container.root, node, actions)}
+            float
+          />
           {/* detail が 0 の click は、キーボード（Enter・Space）で押したもの */}
           <button
             className="link"
             aria-label="部品を削除"
-            onClick={(e) => remove(node.id, e.detail === 0)}
+            onClick={(e) => actions.remove(node.id, e.detail === 0)}
           >
             ×
           </button>

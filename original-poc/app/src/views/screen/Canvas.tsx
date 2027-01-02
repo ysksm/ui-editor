@@ -17,7 +17,7 @@ const KINDS = { screen: "画面", dialog: "ダイアログ" } as const;
 /**
  * 画面ビューの中央: 編集中の画面・ダイアログを、「表示するデータ」で描く。
  *
- * 「選ぶ」の間は、押すとその部品を選ぶ（アプリは動かない）。「動かす」にすると、見えている状態から、アプリとして動く
+ * 「選ぶ」の間は、押すとその部品を選ぶ（アプリは動かない。右クリックなら、部品のメニューも開く）。「動かす」にすると、見えている状態から、アプリとして動く
  * （動くのはストアの runtime = ほかのビューの区画と同じアプリ）。「選ぶ」に戻しても、動かした状態のまま残る
  * （開いたダイアログや入力中の画面の部品を、そのまま選んで直せる）。何を出すかは state/canvas.ts が決める。
  *
@@ -30,6 +30,7 @@ export function Canvas({
   selectedNode,
   sample,
   sampleId,
+  onMenu,
 }: {
   project: Project;
   info: ContainerRef;
@@ -40,6 +41,8 @@ export function Canvas({
   sample: SampleRecords | undefined;
   /** 選んでいるレコード（主キー。"" はレコードなし）。 */
   sampleId: string;
+  /** 部品のメニューを開く（開く部品は、先に選んである）。 */
+  onMenu: (container: string, node: string, box: DOMRect) => void;
 }) {
   const c = info.container;
   const kind = KINDS[info.kind];
@@ -224,6 +227,10 @@ export function Canvas({
           flushSync(() => choose(container, node));
           focusSelectedRow();
           swallowEnterRepeat();
+        }}
+        onMenu={(container, node, box) => {
+          flushSync(() => choose(container, node));
+          onMenu(container, node, box);
         }}
         onClose={running ? () => advance(back(project, runtime)) : undefined}
         link={(frame) =>

@@ -136,7 +136,7 @@ describe("探して開く", () => {
     expect(at().className).toContain("outline-row");
     expect(at().textContent).toContain("page");
     pick("一覧へ戻る");
-    expect(at().getAttribute("aria-pressed")).toBe("true");
+    expect(at().getAttribute("aria-selected")).toBe("true");
     expect(at().textContent).toContain("back");
     pick("アラーム ER 図");
     expect(at().tagName).toBe("H3");

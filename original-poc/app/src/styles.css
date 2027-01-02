@@ -206,6 +206,39 @@ code {
   color: var(--muted);
   font-size: 11px;
 }
+/* 項目の右端の、キーの書き方か、選べない理由 */
+.menu-line {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-line > kbd,
+.menu-reason {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+/* 前に区切りの線を引く項目 */
+.menu-list button.divided {
+  position: relative;
+  margin-top: 9px;
+}
+.menu-list button.divided::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0 auto;
+  border-top: 1px solid var(--line);
+}
 .menu-list button[aria-disabled="true"] {
   color: var(--muted);
   cursor: default;
@@ -2492,6 +2525,11 @@ button.heading-name:hover,
   .node-outline ul ul {
     padding-left: 8px;
   }
+  .node-outline .outline-row > .outline-twisty {
+    inset-inline-start: -8px;
+    width: 12px;
+    padding-left: 1px;
+  }
 }
 /*
  * 行は 1 行に収める。種類と id を残し、要約を先に省略する（全文は title）。
@@ -2499,6 +2537,7 @@ button.heading-name:hover,
  * id に下限は置かない（深い行で、下限のぶん行が列からはみ出して横に送れてしまうため）。
  */
 .outline-row {
+  position: relative;
   display: flex;
   gap: 6px;
   align-items: baseline;
@@ -2517,6 +2556,48 @@ button.heading-name:hover,
 .outline-row.selected {
   background: var(--accent-soft);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+/* 中央のプレビューで、ポインタが載っている部品の行（.pv-mark-hover と同じ色） */
+.outline-row.lit:not(.selected) {
+  background: rgb(47 91 211 / 10%);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+/*
+ * Box の前の、開閉の印（右の列の区分の見出しと同じ山形）。行の幅を使わないように、字下げ（ul の左の余白）に重ねる。
+ * 印は ::before で描く（行の文字を変えない）。
+ */
+.outline-twisty {
+  position: absolute;
+  inset: 0 auto 0 -16px;
+  width: 16px;
+  display: flex;
+  align-items: center;
+  padding-left: 5px;
+  border-radius: 4px;
+}
+.outline-twisty::before {
+  content: "";
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1.5px) rotate(45deg);
+}
+.outline-row[aria-expanded="false"] > .outline-twisty::before {
+  transform: translateX(-1.5px) rotate(-45deg);
+}
+.outline-twisty:hover {
+  background: var(--line);
+}
+.outline-twisty:hover::before {
+  border-color: var(--ink);
+}
+/* いちばん上の行の左には、8px しか無い（印は余白に収め、押せる幅は行の左の余白 4px まで使う） */
+[role="tree"] > li > .outline-row > .outline-twisty {
+  inset-inline-start: -8px;
+  width: 12px;
+  padding-left: 1px;
 }
 .outline-row.placeholder .outline-id {
   color: var(--warn);
@@ -2846,8 +2927,8 @@ button.prop-reset:hover {
   flex: 1 1 160px;
 }
 /*
- * 「移す…」のぶん（44px + 間 2px）は、型・id・ボタンが 1 段に並ぶ幅のパネルでは、id の欄から取る（114px まで縮む）。
- * 見出しの段の数を、「移す…」を足す前と同じにするため: 1 段に並ぶのは、前と同じ「型 + 256px」以上のとき
+ * 「操作 ▾」のぶん（44px + 間 2px）は、型・id・ボタンが 1 段に並ぶ幅のパネルでは、id の欄から取る（114px まで縮む）。
+ * 見出しの段の数を、「操作 ▾」を足す前と同じにするため: 1 段に並ぶのは、前と同じ「型 + 256px」以上のとき
  * （256 = 間 6 + id 114 + 間 6 + ボタン 130）。
  * 277px に満たないパネルは、どの種類の部品でも 1 段には並ばない（いちばん短い型の Box が 21.6px）ので、
  * 160px のままにする（id の欄が自分の段を取る。ここを縮めると、型と id が 1 段に並ぶ幅が変わる）。
@@ -2866,31 +2947,24 @@ button.prop-reset:hover {
   gap: 2px;
 }
 /*
- * 「移す…」（↑ ↓ と × の間）。選ぶ欄だが、見た目は隣の ↑ ↓ × と同じにする（枠なし・薄い字。向けると地が付く）。
- * OS の選ぶ欄の形（枠と矢印）のままだと 64px 要り、そのぶん id の欄が狭くなって、1400×900 で NumberInput を選ぶと、
- * 自動で付く id（numberInput1）の末尾が欄から切れる。矢印の幅は OS で違うので、字が欠ける環境も出る。
- * 幅は決めておく（選ぶ欄は、いちばん長い選択肢の幅になろうとする）: 「移す…」の 3 字 36px + 左右 4px。
- * 高さは ↑ ↓ × と同じ 24px。見出しの太字は継がない。
+ * 「操作 ▾」（↑ ↓ と × の間）。見た目は隣の ↑ ↓ × と同じにする（枠なし・薄い字。向けると地が付く）。見出しの太字は継がない。
+ * 幅は決めておく: 広いと、そのぶん id の欄が狭くなって、1400×900 で NumberInput を選ぶと、自動で付く id（numberInput1）の
+ * 末尾が欄から切れる。
  */
-.node-move {
-  appearance: none;
+.node-buttons > .menu > button {
   width: 44px;
   height: 24px;
-  padding: 0 4px;
+  padding: 0;
   border: none;
   border-radius: 4px;
   background: none;
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
-  cursor: pointer;
+  white-space: nowrap;
 }
-.node-move:hover {
+.node-buttons > .menu > button:is(:hover, [aria-expanded="true"]) {
   background: var(--soft);
-  color: var(--ink);
-}
-/* 開いた一覧の字は、薄くしない（閉じた表示の色を、一覧の字に使う環境がある） */
-.node-move option {
   color: var(--ink);
 }
 .binding-input {

@@ -10,7 +10,7 @@
 export function focusSelectedRow(): void {
   const outline = document.querySelector<HTMLElement>(".node-outline");
   const target =
-    outline?.querySelector<HTMLElement>('.outline-row[aria-pressed="true"]') ??
+    outline?.querySelector<HTMLElement>(".outline-row.selected") ??
     outline?.querySelector<HTMLElement>("h4 select");
   target?.focus({ preventScroll: true });
 }

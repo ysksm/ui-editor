@@ -40,7 +40,18 @@ const row = (id: string) =>
   within(outline()).getByText(id, { exact: true }).closest<HTMLElement>(".outline-row")!;
 const pick = (id: string) => fireEvent.click(row(id));
 const button = (name: string) => within(panel()).getByRole("button", { name }) as HTMLButtonElement;
-const move = () => within(panel()).getByLabelText("部品を移す") as HTMLSelectElement;
+/** パネルの見出しの「操作」を開いて（開いていれば、そのまま）、項目を返す。 */
+const actions = () => {
+  const open = screen.queryByRole("menu", { name: "部品の操作" });
+  if (!open) fireEvent.click(button("部品の操作"));
+  return within(screen.getByRole("menu", { name: "部品の操作" })).getAllByRole("menuitem");
+};
+const choose = (label: string | RegExp) =>
+  fireEvent.click(
+    within(actions()[0]!.closest<HTMLElement>('[role="menu"]')!).getByRole("menuitem", {
+      name: label,
+    }),
+  );
 const adder = () => within(outline()).getByLabelText("部品を追加") as HTMLSelectElement;
 const rootOf = (store: Store, container: string) =>
   [...store.getState().project.screens, ...store.getState().project.dialogs].find(
@@ -69,38 +80,55 @@ const focusedRow = () =>
     ? document.activeElement.querySelector(".outline-id")!.textContent
     : null;
 
-describe("部品のパネル: 「移す…」（別の Box へ・包む）", () => {
-  const choices = () =>
-    [...move().querySelectorAll("option")].map((o) => [o.textContent, o.value, o.disabled]);
+describe("部品のパネル: 「操作」のメニュー（移す・包む・複製・削除）", () => {
+  /** 項目の文と、選べない理由（選べるものは undefined）。見終わったら閉じる。 */
+  const shown = () => {
+    const list = actions().map((item) => {
+      const reason = item.querySelector(".menu-reason")?.textContent;
+      expect(item.getAttribute("aria-disabled")).toBe(reason === undefined ? null : "true");
+      const label = item.querySelector(".menu-label")?.textContent ?? item.textContent;
+      return reason === undefined ? label : `${label}: ${reason}`;
+    });
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    return list;
+  };
 
-  it("選択肢はいつも同じ 4 つ。できないものは選べない（行き先の id を文に入れる）", () => {
+  it("項目はいつも同じ並び。行き先の id を文に入れ、できないものには理由を出す", () => {
     renderAt("devices");
     pick("toDashboard");
-    expect(choices()).toEqual([
-      ["移す…", "", false],
-      ["外へ出す（toolbar の後ろへ）", "out", false],
-      ["前の Box の中へ", "prev", true],
-      ["次の Box の中へ", "next", true],
-      ["包む（Box を作って中へ入れる）", "wrap", false],
+    expect(shown()).toEqual([
+      "前へ",
+      "後ろへ: いちばん後ろです",
+      "外へ出す（toolbar の後ろへ）",
+      "前の Box の中へ: 前が Box ではありません",
+      "次の Box の中へ: 次が Box ではありません",
+      "Box で包む",
+      "複製",
+      "削除",
     ]);
     pick("title");
-    expect(choices().map((c) => [c[0], c[2]])).toEqual([
-      ["移す…", false],
-      ["外へ出す", true],
-      ["前の Box の中へ", true],
-      ["次の Box（toolbar）の中へ", false],
-      ["包む（Box を作って中へ入れる）", false],
+    expect(shown()).toEqual([
+      "前へ: いちばん前です",
+      "後ろへ",
+      "外へ出す: これより外はありません",
+      "前の Box の中へ: 前が Box ではありません",
+      "次の Box（toolbar）の中へ",
+      "Box で包む",
+      "複製",
+      "削除",
     ]);
-    // いちばん上の部品は、どれもできない
+    // いちばん上の部品でできるのは、削除だけ
     pick("page");
-    expect(choices().map((c) => c[2])).toEqual([false, true, true, true, true]);
+    expect(shown().map((text) => text!.split(": ")[1])).toEqual([
+      ...Array<string>(7).fill("いちばん上の部品です"),
+      undefined,
+    ]);
   });
 
-  it("外へ出して、前の Box の中へ戻せる。選択とフォーカスは、同じ部品・同じ欄に残る", () => {
+  it("外へ出して、前の Box の中へ戻せる。選択とフォーカスは、同じ部品・同じボタンに残る", () => {
     const store = renderAt("devices");
     pick("toDashboard");
-    move().focus();
-    fireEvent.change(move(), { target: { value: "out" } });
+    choose(/^外へ出す/);
     expect(childIds(store, "devices", "page")).toEqual([
       "title",
       "toolbar",
@@ -109,11 +137,9 @@ describe("部品のパネル: 「移す…」（別の Box へ・包む）", () 
     ]);
     expect(childIds(store, "devices", "toolbar")).toEqual(["edit"]);
     expect(selected(store)).toBe("toDashboard");
-    expect(document.activeElement).toBe(move());
-    // 選んだら「移す…」に戻る。選択肢は、移った先の場所のものに替わる
-    expect(move().value).toBe("");
-    expect(choices()[2]).toEqual(["前の Box（toolbar）の中へ", "prev", false]);
-    fireEvent.change(move(), { target: { value: "prev" } });
+    expect(document.activeElement).toBe(button("部品の操作"));
+    // 項目は、移った先の場所のものに替わる
+    choose("前の Box（toolbar）の中へ");
     expect(childIds(store, "devices", "page")).toEqual(["title", "toolbar", "table"]);
     expect(childIds(store, "devices", "toolbar")).toEqual(["edit", "toDashboard"]);
     expect(past(store)).toBe(2);
@@ -123,7 +149,7 @@ describe("部品のパネル: 「移す…」（別の Box へ・包む）", () 
   it("次の Box の中へは先頭に入る。元に戻す 1 回で戻る", () => {
     const store = renderAt("devices");
     pick("title");
-    fireEvent.change(move(), { target: { value: "next" } });
+    choose(/^次の Box/);
     expect(childIds(store, "devices", "toolbar")).toEqual(["title", "edit", "toDashboard"]);
     act(() => store.getState().undo());
     expect(childIds(store, "devices", "page")).toEqual(["title", "toolbar", "table"]);
@@ -133,15 +159,46 @@ describe("部品のパネル: 「移す…」（別の Box へ・包む）", () 
     const store = renderAt("deviceDetail");
     pick("model");
     const before = childIds(store, "deviceDetail", "page");
-    fireEvent.change(move(), { target: { value: "wrap" } });
+    choose("Box で包む");
     expect(childIds(store, "deviceDetail", "page")[1]).toBe("box1");
     expect(childIds(store, "deviceDetail", "box1")).toEqual(["model"]);
     expect(selected(store)).toBe("model");
     expect(past(store)).toBe(1);
     // 包んだ部品は、外へ出せる
-    expect(choices()[1]).toEqual(["外へ出す（box1 の後ろへ）", "out", false]);
+    expect(shown()[2]).toBe("外へ出す（box1 の後ろへ）");
     act(() => store.getState().undo());
     expect(childIds(store, "deviceDetail", "page")).toEqual(before);
+  });
+
+  it("複製: 中の部品・イベントごと、すぐ後ろに写しを作る。写しを選び、その行へ移る。元に戻す 1 回で戻る", () => {
+    const store = renderAt("devices");
+    pick("toolbar");
+    choose("複製");
+    expect(childIds(store, "devices", "page")).toEqual(["title", "toolbar", "toolbar2", "table"]);
+    expect(childIds(store, "devices", "toolbar2")).toEqual(["edit2", "toDashboard2"]);
+    const root = rootOf(store, "devices");
+    expect(findNode(root, "edit2")!.events).toEqual(findNode(root, "edit")!.events);
+    expect(selected(store)).toBe("toolbar2");
+    expect(focusedRow()).toBe("toolbar2");
+    expect(past(store)).toBe(1);
+    expect(store.getState().history.past.at(-1)!.label).toBe("部品を複製");
+    act(() => store.getState().undo());
+    expect(childIds(store, "devices", "page")).toEqual(["title", "toolbar", "table"]);
+  });
+
+  it("削除: パネルの × と同じ決まり。消した後は、選び直した行へ移る", () => {
+    const store = renderAt("deviceDetail");
+    pick("model");
+    choose("削除");
+    expect(findNode(rootOf(store, "deviceDetail"), "model")).toBeUndefined();
+    expect(noticeText()).toBe("model を削除しました（元に戻すで戻せます）");
+    expect(focusedRow()).toBe("status");
+    // 中に部品がある Box は、確かめる。「やめる」で、開いたボタンへ戻る
+    pick("toolbar");
+    choose("削除");
+    expect(confirmText()).toContain("toolbar を削除しますか？");
+    fireEvent.click(inConfirm("やめる"));
+    expect(document.activeElement).toBe(button("部品の操作"));
   });
 });
 
@@ -449,7 +506,7 @@ describe("中身の木: キーボードで使う", () => {
       { key: "Delete", repeat: true },
       { key: "Backspace", metaKey: true },
       { key: "Delete", ctrlKey: true },
-      { key: "ArrowDown", altKey: true },
+      { key: "ArrowDown", ctrlKey: true },
       { key: "Delete", keyCode: 229 },
       { key: "Enter", isComposing: true },
     ])
@@ -459,8 +516,9 @@ describe("中身の木: キーボードで使う", () => {
     expect(focusedRow()).toBe("model");
     // 修飾キーつきのキーは、既定の動き（ブラウザ・エディタのショートカット）を止めない
     expect(key("model", { key: "Backspace", metaKey: true })).toBe(true);
-    // 行が扱わないキー（文字・Tab・Home など）も止めない
+    // 行が扱わないキー（文字・Tab・PageDown など）も止めない
     expect(key("model", { key: "a" })).toBe(true);
+    expect(key("model", { key: "PageDown" })).toBe(true);
     expect(key("model", { key: "Tab" })).toBe(true);
   });
 
