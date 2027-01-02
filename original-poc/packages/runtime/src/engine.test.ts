@@ -289,29 +289,20 @@ describe("入れ子のエンティティを作るフォーム", () => {
       occurredAt: "",
       acknowledged: false,
     });
-    rt = click(p, rt, "message", "change", { value: "温度が高い" });
     rt = click(p, rt, "level", "change", { value: "warn" });
     rt = click(p, rt, "save");
-    expect(top(rt).errors).toMatchObject({ occurredAt: expect.stringContaining("日付") });
+    expect(top(rt).errors).toEqual({ message: expect.stringContaining("必須") });
     rt = click(p, rt, "message", "change", { value: "温度が高い" });
-    rt = fireEvent(p, rt, {
-      frameId: top(rt).id,
-      node: "message",
-      event: "change",
-      payload: { value: "温度が高い" },
-    });
-    // occurredAt を入れる部品が無いので、下書きを直接直してから保存する
-    rt = {
-      ...rt,
-      dialogs: rt.dialogs.map((f) => ({
-        ...f,
-        draft: { ...f.draft!, occurredAt: "2026-10-23T09:00:00Z" },
-      })),
-    };
     rt = click(p, rt, "save");
     expect(rt.dialogs).toEqual([]);
     const alarms = rt.data.Device!.find((d) => d.id === "dev-004")!.alarms as DataRecord[];
-    expect(alarms.at(-1)).toMatchObject({ id: "alm-011", message: "温度が高い", level: "warn" });
+    // 必須でない日付（occurredAt）は、空のまま保存できる
+    expect(alarms.at(-1)).toMatchObject({
+      id: "alm-011",
+      message: "温度が高い",
+      level: "warn",
+      occurredAt: "",
+    });
   });
 });
 

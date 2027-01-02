@@ -1,5 +1,5 @@
 import { findContainer, type Project, type ReferenceTarget } from "@ui-editor/poc-model";
-import { renamedContainer, renamedId } from "./screen-place";
+import { renamedContainer, renamedId } from "./renames";
 
 /** 名前 → 値のまとまり（state・パラメータ）の、名前の変更（並びは変わらない）。 */
 function renamedKey(before: object | undefined, after: object | undefined, key: string): string {
