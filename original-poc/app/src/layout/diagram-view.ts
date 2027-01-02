@@ -1,6 +1,9 @@
 /**
  * フロー図・ER 図の表示位置（React Flow の viewport）の世話。
- * - 図の領域の幅が変わったとき（プレビュー区画の開閉・仕切り・窓の幅）、利用者が自分でズーム・移動していなければ、全体を合わせ直す
+ * - ビューの幅が変わったとき（プレビュー区画の開閉・仕切り・窓の幅）、利用者が自分でズーム・移動していなければ、全体を合わせ直す
+ * - 選んだものに合わせて右のパネルの幅だけが変わったときは、すぐには動かさない（押したものが、押した所から逃げないように）。
+ *   パネルの下に隠れたものがあれば、少し後で、全体を合わせ直す（自分でズーム・移動した後なら、選んだノードだけを見える所へ寄せる）。
+ *   一度合わせれば、選び直しても・選ぶのをやめても、もう動かない
  * - プレビューの現在地のノード・図の外（一覧・「探して開く」・検証の行）で選んだノードが、見えている範囲の外なら、
  *   縮尺を変えずに視界へ入れる
  *
@@ -66,14 +69,21 @@ export function panIntoView(
 export interface ViewDriver {
   /** 全体を合わせ直す（その場で。アニメーションはしない）。 */
   fit(): void;
-  /** そのノードが見えている範囲の外なら、縮尺を変えずに視界へ入れる。 */
-  reveal(id: string): void;
+  /**
+   * そのノードが見えている範囲の外なら、縮尺を変えずに視界へ入れる。
+   * - `seenIn`: 図の領域がこの幅だったときに全部見えていたノードだけを入れる（利用者が外へ出したものは、そのまま）。
+   * - `soon`: 少し待ってから、滑らかに入れる（押したノード。ダブルクリックの 2 回目が、同じ所に届くように）。
+   * - `all`: ほかのノードにも隠れたものがあれば、縮尺も変えて、全体を入れる。
+   */
+  reveal(id: string, how?: { seenIn?: number; soon?: boolean; all?: boolean }): void;
 }
 
-/** 図の今の状態。 */
+/** 図の今の状態（幅は 2 つとも、画面のとおりのもの。片方だけが新しいと、何の幅が変わったのかを取り違える）。 */
 export interface DiagramState {
   /** 図の領域の幅（px）。まだ測れていなければ 0。 */
   width: number;
+  /** 図と右のパネルを合わせた、ビューの幅（px）。 */
+  frame: number;
   /** ノードの寸法が測れているか。 */
   ready: boolean;
   /** プレビューの現在地のノード。 */
@@ -107,32 +117,42 @@ export function createViewKeeper(driver: ViewDriver): ViewKeeper {
   let touched = false;
   /** 動き始めたときの表示位置。 */
   let from: DiagramView | undefined;
-  let seenWidth: number | undefined;
+  let seen: Pick<DiagramState, "width" | "frame"> | undefined;
   let seenCurrent: string | undefined;
   let seenSelected: DiagramState["selected"];
   let pressed = false;
+  /** 今選んでいるものは、図の中を押して選んだか。 */
+  let inside = false;
 
   return {
     get touched() {
       return touched;
     },
-    sync({ width, ready, current, selected }) {
+    sync({ width, frame, ready, current, selected }) {
       // 寸法が測れるまで待つ（測れたときに、待っていた分をまとめて見る）
       if (!ready || width <= 0) return;
-      // 最初の 1 回は合わせない（React Flow が最初の表示で合わせている）
-      const first = seenWidth === undefined;
-      const resized = !first && width !== seenWidth;
+      const before = seen;
+      seen = { width, frame };
+      const resized = before !== undefined && width !== before.width;
+      const panelOnly = resized && frame === before.frame;
       const moved = current !== seenCurrent;
       const chosen = selected !== seenSelected;
-      const inside = pressed;
-      seenWidth = width;
       seenCurrent = current;
       seenSelected = selected;
-      if (chosen) pressed = false;
-      if (resized && !touched) driver.fit();
+      if (chosen) {
+        inside = pressed;
+        pressed = false;
+      }
+      // 最初の 1 回は合わせない（React Flow が最初の表示で合わせている）
+      if (resized && !panelOnly && !touched) driver.fit();
       // 合わせ直しても入らないことがある（倍率の下限）ので、その後で見る
-      if (current !== undefined && (first || resized || moved)) driver.reveal(current);
-      if (selected && chosen && !inside) driver.reveal(selected.id);
+      if (current !== undefined) {
+        if (!before || moved) driver.reveal(current);
+        else if (resized && !panelOnly)
+          driver.reveal(current, touched ? { seenIn: before.width } : undefined);
+      }
+      if (selected && (panelOnly || (chosen && !inside)))
+        driver.reveal(selected.id, { all: panelOnly && !touched, soon: panelOnly && inside });
     },
     pressed() {
       pressed = true;

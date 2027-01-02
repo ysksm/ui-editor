@@ -4,13 +4,13 @@ import type { FlowNodeData } from "./graph";
 export type ContainerFlowNode = Node<FlowNodeData, "container">;
 
 /** フロー図の画面・ダイアログ。 */
-export function ContainerNode({ data, selected }: NodeProps<ContainerFlowNode>) {
+export function ContainerNode({ data }: NodeProps<ContainerFlowNode>) {
   return (
     <div
       className={[
         "flow-node",
         `flow-node-${data.kind}`,
-        selected ? "selected" : "",
+        data.selected ? "selected" : "",
         data.current ? "current" : "",
         data.visited ? "visited" : "",
       ]
@@ -50,10 +50,14 @@ export function ContainerNode({ data, selected }: NodeProps<ContainerFlowNode>) 
         <span className={`kind-badge kind-${data.kind}`}>
           {data.kind === "screen" ? "画面" : "ダイアログ"}
         </span>
-        <code>{data.id}</code>
+        <code title={data.id}>{data.id}</code>
         {data.placeholders > 0 && <span className="placeholder-count">仮 {data.placeholders}</span>}
       </div>
-      <Handle type="source" position={Position.Right} />
+      <Handle
+        type="source"
+        position={Position.Right}
+        title="相手へドラッグするか、押してから相手を押すと、遷移を作れる"
+      />
     </div>
   );
 }

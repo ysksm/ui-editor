@@ -27,6 +27,23 @@ describe("flowGraph", () => {
     ]);
   });
 
+  it("同じ 2 つの間に同じ向きの遷移が 2 本あれば、線をずらす。自動の配置では、ラベルが間に入る", () => {
+    const g = flowGraph(project, []);
+    expect(g.edges.map((e) => e.data.shift)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    const twice = structuredClone(project);
+    const dashboard = twice.screens[0]!.root!;
+    dashboard.children!.push({
+      id: "again",
+      type: "Button",
+      props: { label: "もう一度" },
+      events: { click: [{ type: "navigate", to: "devices" }] },
+    });
+    const toDevices = flowGraph(twice, []).edges.filter(
+      (e) => e.source === "dashboard" && e.target === "devices",
+    );
+    expect(toDevices.map((e) => e.data.shift)).toEqual([0, -24]);
+  });
+
   it("onClose の中の遷移と mount の説明", () => {
     expect(
       triggerLabel({

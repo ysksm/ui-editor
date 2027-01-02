@@ -1,24 +1,17 @@
 import {
   addTransition,
+  extractTransitions,
   findContainer,
   findTransition,
   setFlowPosition,
   setFlowPositions,
 } from "@ui-editor/poc-model";
-import {
-  Background,
-  Controls,
-  MarkerType,
-  ReactFlow,
-  ReactFlowProvider,
-  useNodesState,
-  type EdgeTypes,
-  type NodeTypes,
-} from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import { currentFrame } from "@ui-editor/poc-runtime";
-import { useEffect, useMemo } from "react";
-import { FIT_VIEW } from "../layout/diagram-view";
+import { ReactFlowProvider, type EdgeTypes, type NodeTypes } from "@xyflow/react";
+import { useCallback, useMemo } from "react";
+import { flushSync } from "react-dom";
+import { Diagram, spoken, useArrange } from "../layout/Diagram";
+import { DiagramOverview } from "../layout/DiagramOverview";
 import { useDiagramView } from "../layout/useDiagramView";
 import { useEditor } from "../state/store";
 import { useAddContainer } from "./flow/add-container";
@@ -28,6 +21,7 @@ import { ContainerPanel } from "./flow/ContainerPanel";
 import { flowAutoPositions, flowGraph } from "./flow/graph";
 import { TransitionEdge, type TransitionFlowEdge } from "./flow/TransitionEdge";
 import { TransitionPanel } from "./flow/TransitionPanel";
+import { focusOutline } from "./screen/outline-focus";
 
 const nodeTypes: NodeTypes = { container: ContainerNode };
 const edgeTypes: EdgeTypes = { transition: TransitionEdge };
@@ -48,6 +42,7 @@ function FlowEditor() {
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const setOverlay = useEditor((s) => s.setOverlay);
+  const openInScreenView = useEditor((s) => s.openInScreenView);
   const selectedContainer = selection?.kind === "container" ? selection.id : undefined;
   const selectedTransition = selection?.kind === "transition" ? selection.key : undefined;
   const ref = selectedContainer ? findContainer(project, selectedContainer) : undefined;
@@ -81,22 +76,31 @@ function FlowEditor() {
   );
   // 図の幅が変わったら全体を合わせ直し、現在地・図の外で選んだものが視界の外なら入れる
   const view = useDiagramView(shown, highlight?.current);
-  const derivedNodes = useMemo<ContainerFlowNode[]>(
+  const arrange = useArrange(view);
+  const nodes = useMemo<ContainerFlowNode[]>(
     () =>
-      graph.nodes.map((n) => ({
-        id: n.id,
-        type: "container",
-        position: n.position,
-        data: highlight
-          ? { ...n.data, current: n.id === highlight.current, visited: highlight.visited.has(n.id) }
-          : n.data,
-        selected: n.id === selectedContainer,
-      })),
+      graph.nodes.map((n) => {
+        const selected = n.id === selectedContainer;
+        return {
+          id: n.id,
+          type: "container",
+          position: n.position,
+          data: {
+            ...n.data,
+            selected,
+            current: n.id === highlight?.current,
+            visited: highlight?.visited.has(n.id) ?? false,
+          },
+          selected,
+          ...spoken(n.data.kind === "dialog" ? "ダイアログ" : "画面", n.data.name),
+        };
+      }),
     [graph, selectedContainer, highlight],
   );
-  // ドラッグ中の位置はローカルに持ち、ドラッグ終了でプロジェクトに書く（履歴は 1 回だけ）
-  const [nodes, setNodes, onNodesChange] = useNodesState<ContainerFlowNode>(derivedNodes);
-  useEffect(() => setNodes(derivedNodes), [derivedNodes, setNodes]);
+  const nameOf = useCallback(
+    (id: string) => findContainer(project, id)?.container.name ?? id,
+    [project],
+  );
   const edges = useMemo<TransitionFlowEdge[]>(
     () =>
       graph.edges.map((e) => ({
@@ -105,12 +109,17 @@ function FlowEditor() {
         source: e.source,
         target: e.target,
         data: highlight
-          ? { ...e.data, visited: highlight.keys.has(e.id), last: e.id === highlight.last }
+          ? {
+              ...e.data,
+              visited: highlight.keys.has(e.id),
+              last: e.id === highlight.last,
+              next: e.source === highlight.current && !e.data.transition.onClose,
+            }
           : e.data,
         selected: e.id === selectedTransition,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+        ...spoken("遷移", `${nameOf(e.source)} → ${nameOf(e.target)}（${e.data.label}）`),
       })),
-    [graph, selectedTransition, highlight],
+    [graph, nameOf, selectedTransition, highlight],
   );
 
   const add = useAddContainer();
@@ -125,10 +134,9 @@ function FlowEditor() {
           ＋ ダイアログ
         </button>
         <button
-          onClick={() => {
-            if (edit("フロー図を整列", (d) => setFlowPositions(d, flowAutoPositions(project))))
-              view.fitAll();
-          }}
+          onClick={() =>
+            arrange("フロー図を整列", (d) => setFlowPositions(d, flowAutoPositions(project)))
+          }
           disabled={project.screens.length + project.dialogs.length === 0}
         >
           整列
@@ -139,52 +147,39 @@ function FlowEditor() {
         <span className="legend">
           <span>→ 画面遷移</span>
           <span>⇢ ダイアログの呼び出し（破線）</span>
-          <span className="muted">
-            ノードの右の点から別のノードへドラッグすると遷移（仮のボタン）を作れる
-          </span>
         </span>
       </div>
       <div className="flow-body">
         <ContainerList project={project} selected={selectedContainer} />
-        <div className="flow-canvas" aria-label="フロー図">
-          <ReactFlow<ContainerFlowNode, TransitionFlowEdge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            onNodesChange={onNodesChange}
-            onNodeDragStop={(_, node) =>
-              edit("画面・ダイアログを移動", (d) => setFlowPosition(d, node.id, node.position))
-            }
-            onNodeClick={(_, node) => {
-              view.keeper.pressed();
-              select({ kind: "container", id: node.id });
-            }}
-            onEdgeClick={(_, edge) => {
-              view.keeper.pressed();
-              select({ kind: "transition", key: edge.id });
-            }}
-            onPaneClick={() => select(null)}
-            onConnect={(c) => {
-              if (!c.source || !c.target) return;
-              let key = "";
-              if (edit("遷移を追加", (d) => void (key = addTransition(d, c.source, c.target))))
-                select({ kind: "transition", key });
-            }}
-            {...view.flowProps}
-            fitView
-            fitViewOptions={FIT_VIEW}
-            minZoom={0.2}
-            deleteKeyCode={null}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background gap={16} size={1} />
-            <Controls showInteractive={false} {...view.controlsProps} />
-          </ReactFlow>
+        <Diagram<ContainerFlowNode, TransitionFlowEdge>
+          className="flow-canvas"
+          label="フロー図"
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          view={view}
+          nameOf={nameOf}
+          onMoved={(id, position) =>
+            edit("画面・ダイアログを移動", (d) => setFlowPosition(d, id, position))
+          }
+          onPick={(id) => select({ kind: "container", id })}
+          onOpen={(id) => {
+            flushSync(() => openInScreenView(id));
+            focusOutline();
+          }}
+          onPickEdge={(edge) => select({ kind: "transition", key: edge.id })}
+          onClear={() => select(null)}
+          onConnect={(from, to) => {
+            let key = "";
+            if (edit("遷移を追加", (d) => void (key = addTransition(d, from, to))))
+              select({ kind: "transition", key });
+          }}
+        >
           {project.screens.length + project.dialogs.length === 0 && (
             <p className="canvas-empty muted">「＋ 画面」「＋ ダイアログ」で作ってください</p>
           )}
-        </div>
+        </Diagram>
         {ref ? (
           <ContainerPanel key={ref.container.id} project={project} info={ref} />
         ) : transition ? (
@@ -195,11 +190,36 @@ function FlowEditor() {
             transition={transition}
           />
         ) : (
-          <aside className="inspector muted" aria-label="選んだものの編集">
-            画面・ダイアログや遷移の線を選ぶと、ここで編集できます。
-          </aside>
+          <FlowOverview />
         )}
       </div>
     </div>
+  );
+}
+
+/** 何も選んでいないときの、右のパネル。 */
+function FlowOverview() {
+  const project = useEditor((s) => s.project);
+  const issues = useEditor((s) => s.issues);
+  const transitions = extractTransitions(project);
+  const placeholders = transitions.filter((t) => t.placeholder).length;
+  const entry = project.entry ?? project.screens[0]?.id;
+  return (
+    <DiagramOverview
+      title="フロー図"
+      counts={[
+        ["画面", project.screens.length],
+        ["ダイアログ", project.dialogs.length],
+        ["遷移", `${transitions.length}${placeholders > 0 ? `（仮の部品 ${placeholders}）` : ""}`],
+        ["最初の画面", project.screens.find((s) => s.id === entry)?.name ?? "ありません"],
+      ]}
+      issues={issues.filter((i) => ["screens", "dialogs", "entry"].includes(String(i.path[0])))}
+    >
+      <li>画面・ダイアログか線を押す: ここで編集する</li>
+      <li>画面・ダイアログをダブルクリックする: 中身を画面ビューで開く</li>
+      <li>
+        右の点から相手へドラッグする（点と相手を続けて押してもよい）: 遷移と、仮のボタンを作る
+      </li>
+    </DiagramOverview>
   );
 }

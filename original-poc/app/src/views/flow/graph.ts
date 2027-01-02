@@ -8,6 +8,7 @@ import {
   type Transition,
 } from "@ui-editor/poc-model";
 import { autoLayout } from "../../layout/dagre";
+import { edgeShifts, labelWidth } from "./route";
 
 export const CONTAINER_WIDTH = 190;
 export const CONTAINER_HEIGHT = 70;
@@ -23,6 +24,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   /** 検証の問題の件数（エラー・警告）。 */
   errors: number;
   warnings: number;
+  /** 選んでいるか。 */
+  selected?: boolean;
   /** プレビューで今いる画面・ダイアログ。 */
   current?: boolean;
   /** プレビューでたどった画面・ダイアログ。 */
@@ -32,9 +35,13 @@ export interface FlowNodeData extends Record<string, unknown> {
 export interface FlowEdgeData extends Record<string, unknown> {
   transition: Transition;
   label: string;
+  /** 線の真ん中（ラベル）を、上下にずらす量（ラベルが重ならないように。route.ts）。 */
+  shift: number;
   /** プレビューでたどった遷移（last は最後にたどったもの）。 */
   visited?: boolean;
   last?: boolean;
+  /** プレビューで今いる画面・ダイアログから出ている遷移。 */
+  next?: boolean;
 }
 
 export interface FlowGraph {
@@ -59,7 +66,6 @@ export function flowGraph(project: Project, issues: readonly Issue[]): FlowGraph
   const refs = containers(project);
   const transitions = extractTransitions(project);
   const entry = project.entry ?? project.screens[0]?.id;
-  const ids = new Set(refs.map((r) => r.container.id));
   const issueCounts = new Map<string, { errors: number; warnings: number }>();
   for (const i of issues) {
     const [head, index] = i.path;
@@ -72,47 +78,56 @@ export function flowGraph(project: Project, issues: readonly Issue[]): FlowGraph
       issueCounts.set(c.id, n);
     }
   }
-  const edges: FlowGraph["edges"] = transitions
-    .filter((t) => ids.has(t.from) && ids.has(t.to))
-    .map((t) => ({
-      id: t.key,
-      source: t.from,
-      target: t.to,
-      data: { transition: t, label: triggerLabel(t) },
-    }));
-
   const saved = project.layout?.flow ?? {};
   const missing = refs.some((r) => !saved[r.container.id]);
   const auto = missing ? flowAutoPositions(project) : {};
-  return {
-    nodes: refs.map((r) => {
-      const out = transitions.filter((t) => t.from === r.container.id);
-      return {
+  const nodes = refs.map((r) => {
+    const out = transitions.filter((t) => t.from === r.container.id);
+    return {
+      id: r.container.id,
+      position: saved[r.container.id] ?? auto[r.container.id] ?? { x: 0, y: 0 },
+      data: {
         id: r.container.id,
-        position: saved[r.container.id] ?? auto[r.container.id] ?? { x: 0, y: 0 },
-        data: {
-          id: r.container.id,
-          name: r.container.name,
-          kind: r.kind,
-          entry: r.container.id === entry,
-          placeholders: out.filter((t) => t.placeholder).length,
-          outgoing: out.length,
-          errors: issueCounts.get(r.container.id)?.errors ?? 0,
-          warnings: issueCounts.get(r.container.id)?.warnings ?? 0,
-        },
-      };
-    }),
-    edges,
+        name: r.container.name,
+        kind: r.kind,
+        entry: r.container.id === entry,
+        placeholders: out.filter((t) => t.placeholder).length,
+        outgoing: out.length,
+        errors: issueCounts.get(r.container.id)?.errors ?? 0,
+        warnings: issueCounts.get(r.container.id)?.warnings ?? 0,
+      },
+    };
+  });
+  const boxes = new Map(
+    nodes.map((n) => [n.id, { ...n.position, width: CONTAINER_WIDTH, height: CONTAINER_HEIGHT }]),
+  );
+  const lines = transitions
+    .filter((t) => boxes.has(t.from) && boxes.has(t.to))
+    .map((t) => ({ transition: t, source: t.from, target: t.to, label: triggerLabel(t) }));
+  const shifts = edgeShifts(boxes, lines);
+  return {
+    nodes,
+    edges: lines.map(({ transition, source, target, label }, i) => ({
+      id: transition.key,
+      source,
+      target,
+      data: { transition, label, shift: shifts[i]! },
+    })),
   };
 }
 
 /** すべての画面・ダイアログを自動配置した位置（「整列」用）。最初の画面が左に来る。 */
 export function flowAutoPositions(project: Project): Record<string, Position> {
   const refs = containers(project);
+  const transitions = extractTransitions(project);
   return autoLayout(
     refs.map((r) => ({ id: r.container.id, width: CONTAINER_WIDTH, height: CONTAINER_HEIGHT })),
-    extractTransitions(project).map((t) => ({ source: t.from, target: t.to })),
-    { nodesep: 40, ranksep: 110 },
+    transitions.map((t) => ({ source: t.from, target: t.to })),
+    {
+      nodesep: 40,
+      // 隣どうしの間に、いちばん長いラベルが（つなぐ点を避けて）入るように
+      ranksep: Math.max(110, ...transitions.map((t) => labelWidth(triggerLabel(t)) + 16)),
+    },
   );
 }
 

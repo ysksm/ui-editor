@@ -17,6 +17,7 @@ import {
   type TriggerSpec,
 } from "@ui-editor/poc-model";
 import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ActionListEditor } from "../../components/actions/ActionListEditor";
 import { problemsUnder } from "../../components/actions/field-at";
 import { ParamFields } from "../../components/actions/ParamFields";
@@ -24,9 +25,10 @@ import { CommitInput } from "../../components/form/CommitInput";
 import { ExprHelpContext } from "../../components/form/expr-help";
 import { closestField, fieldControl, useFieldGoal } from "../../components/form/field-goal";
 import { FieldMessage } from "../../components/form/FieldMessage";
-import { useEditor } from "../../state/store";
+import { useEditor, type Place } from "../../state/store";
 import { containerHelp, eventHelp, nodeHelp } from "../screen/node-help";
 import { useOpening } from "../screen/opening";
+import { focusOutline, swallowEnterRepeat } from "../screen/outline-focus";
 import { triggerLabel } from "./graph";
 
 const TRIGGERS: { kind: TriggerSpec["kind"]; label: string; note: string }[] = [
@@ -48,6 +50,17 @@ const TRIGGERS: { kind: TriggerSpec["kind"]; label: string; note: string }[] = [
   },
 ];
 const NEW = "";
+
+/** トリガーを直す場所: 部品か、画面の設定の「画面を開いたとき」。 */
+function triggerPlace({ from, node }: Transition): Place {
+  return node
+    ? { view: "screen", selection: { kind: "node", container: from, node } }
+    : {
+        view: "screen",
+        selection: { kind: "container", id: from },
+        goal: ["events", "mount"],
+      };
+}
 
 /** 遷移から先の path の、このパネルの上の欄（`to`・`params.<名前>`）。付随アクションの中の欄なら undefined。 */
 function fieldAt(rest: IssuePath): string | undefined {
@@ -71,6 +84,7 @@ export function TransitionPanel({
 }) {
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
+  const goTo = useEditor((s) => s.goTo);
   const targets = containers(project);
   const name = (id: string) => targets.find((c) => c.container.id === id)?.container.name ?? id;
   const target = findContainer(project, t.to);
@@ -151,6 +165,22 @@ export function TransitionPanel({
       <p className="trigger-now">
         {triggerLabel(t)}
         {t.placeholder && <span className="placeholder-count">仮の部品</span>}
+        <button
+          className="link"
+          title={
+            t.node
+              ? "画面ビューで、この部品を選んで開く"
+              : "画面ビューで、この画面の「画面を開いたときのアクション」を開く"
+          }
+          onClick={() => {
+            flushSync(() => goTo(triggerPlace(t)));
+            // ビューが替わってこのパネルは消えるので、フォーカスは開いた画面の木へ移す
+            if (t.node) focusOutline();
+            swallowEnterRepeat();
+          }}
+        >
+          画面ビューで開く
+        </button>
       </p>
       {node?.type === "Button" && (
         <label className="row">

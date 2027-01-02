@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { createEmptyProject } from "@ui-editor/poc-model";
+import { createEmptyProject, extractTransitions } from "@ui-editor/poc-model";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { loadExample } from "../example";
@@ -99,5 +99,63 @@ describe("フロービュー: 遷移", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "遷移を削除" }));
     expect(store.getState().project.screens[3]!.root).toBeUndefined();
     expect(store.getState().selection).toBeNull();
+  });
+});
+
+describe("フロービュー: 何も選んでいないとき", () => {
+  it("図の数・最初の画面・直すものを出す", () => {
+    const store = renderFlow(loadExample());
+    const overview = () => screen.getByRole("complementary", { name: "フロー図の要約" });
+    expect(overview().textContent).toContain("画面3");
+    expect(overview().textContent).toContain("ダイアログ2");
+    expect(overview().textContent).toContain("遷移7");
+    expect(overview().textContent).toContain("最初の画面ダッシュボード");
+    expect(overview().textContent).toContain("直すものありません");
+    // どこからも呼ばれないダイアログ = 警告 1 件
+    act(() =>
+      store.getState().edit("準備", (d) => void d.dialogs.push({ id: "extra", name: "予備" })),
+    );
+    fireEvent.click(within(overview()).getByRole("button", { name: "エラー 0・警告 1" }));
+    expect(store.getState().panelTab).toBe("issues");
+    act(() => store.getState().select({ kind: "container", id: "devices" }));
+    expect(screen.queryByRole("complementary", { name: "フロー図の要約" })).toBeNull();
+  });
+});
+
+describe("フロービュー: 遷移から、きっかけの部品へ", () => {
+  const open = () =>
+    fireEvent.click(
+      within(screen.getByRole("complementary", { name: "遷移の編集" })).getByRole("button", {
+        name: "画面ビューで開く",
+      }),
+    );
+
+  it("「画面ビューで開く」で、その部品を選んで画面ビューへ移る", () => {
+    const store = renderFlow(loadExample());
+    const key = extractTransitions(store.getState().project).find(
+      (t) => t.from === "devices" && t.to === "deviceDetail",
+    )!.key;
+    act(() => store.getState().select({ kind: "transition", key }));
+    open();
+    expect(store.getState()).toMatchObject({
+      view: "screen",
+      selection: { kind: "node", container: "devices", node: "table" },
+    });
+  });
+
+  it("画面を開いたときの遷移なら、画面の設定を開く", () => {
+    const store = renderFlow(loadExample());
+    act(() =>
+      store.getState().edit("準備", (d) => {
+        d.screens[1]!.events = { mount: [{ type: "navigate", to: "dashboard" }] };
+      }),
+    );
+    const key = extractTransitions(store.getState().project).find((t) => t.event === "mount")!.key;
+    act(() => store.getState().select({ kind: "transition", key }));
+    open();
+    expect(store.getState()).toMatchObject({
+      view: "screen",
+      selection: { kind: "container", id: "devices" },
+    });
   });
 });

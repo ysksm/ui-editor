@@ -110,6 +110,49 @@ describe("ER ビュー", () => {
   });
 });
 
+describe("ER 図の要約と一覧", () => {
+  const overview = () => screen.getByRole("complementary", { name: "ER 図の要約" });
+  const list = () => screen.getByRole("navigation", { name: "エンティティ" });
+
+  it("何も選んでいないときは、図の数と直すものを出す。件数を押すと「問題」を開く", () => {
+    const store = renderWith(loadExample());
+    expect(overview().textContent).toContain("エンティティ4");
+    expect(overview().textContent).toContain("関係3（入れ子 3・参照 0）");
+    expect(overview().textContent).toContain("直すものありません");
+
+    act(() => store.getState().edit("準備", (d) => void (d.entities[1]!.name = "")));
+    act(() =>
+      store.getState().edit("準備", (d) => void (d.entities[1]!.fields[1]!.type = "enum" as never)),
+    );
+    const count = within(overview()).getByRole("button", { name: /^エラー \d+・警告 \d+$/ });
+    fireEvent.click(count);
+    expect(store.getState().panelTab).toBe("issues");
+  });
+
+  it("左の一覧から選ぶと、右のパネルで編集できる。一覧の選んだものに印が付く", () => {
+    const store = renderWith(loadExample());
+    const row = within(list()).getByRole("button", { name: /機器設定/ });
+    expect(row.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(row);
+    expect(store.getState().selection).toEqual({ kind: "entity", id: "DeviceSettings" });
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(within(panel()).getByRole("heading", { name: "機器設定" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "ER 図の要約" })).toBeNull();
+  });
+
+  it("「整列」は、並びが変わったときだけ、元に戻せることを知らせる", () => {
+    const store = renderWith(loadExample());
+    const arrange = () => fireEvent.click(screen.getByRole("button", { name: "整列" }));
+    arrange();
+    expect(store.getState().notice?.text).toBe("図を並べ直しました（元に戻すで戻せます）");
+    act(() => store.getState().setNotice(null));
+    arrange();
+    expect(store.getState().notice).toBeNull();
+    act(() => store.getState().undo());
+    expect(store.getState().project.layout).toEqual(loadExample().layout);
+  });
+});
+
 describe("ER の変更の影響（FR-ER-08）", () => {
   it("属性を消すときは参照を示して確かめる。id を変えるときは書き換わらない式を示す", () => {
     const store = renderWith(loadExample());
