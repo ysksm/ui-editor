@@ -93,9 +93,7 @@ describe("プレビュー", () => {
     expect(within(pane()).queryByRole("dialog")).toBeNull();
     expect(within(list()).getByText("温度センサー")).toBeTruthy();
     fireEvent.click(within(pane()).getByRole("button", { name: /ログ/ }));
-    expect(within(pane()).getByRole("list", { name: "ログ" }).textContent).toContain(
-      "機器 dev-005 を保存",
-    );
+    expect(screen.getByRole("list", { name: "ログ" }).textContent).toContain("機器 dev-005 を保存");
   });
 
   it("プレビューで変えたデータを、サンプルデータとして保存できる（元に戻すで戻る）", () => {
@@ -964,9 +962,7 @@ describe("プレビュー区画の鮮度と手応え", () => {
     expect(log().className).toContain("has-unread");
     fireEvent.click(log());
     expect(log().className).toBe("preview-log-toggle");
-    expect(within(pane()).getByRole("list", { name: "ログ" }).textContent).toContain(
-      "削除できません",
-    );
+    expect(screen.getByRole("list", { name: "ログ" }).textContent).toContain("削除できません");
     fireEvent.click(log());
     expect(log().className).toBe("preview-log-toggle");
   });

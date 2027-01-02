@@ -183,7 +183,7 @@ describe("fieldLabel（部品のパネルの欄の見出し）", () => {
   });
 });
 
-describe("issuePlace（検証パネルの行に出す場所）", () => {
+describe("issuePlace（検証の結果の行に出す場所）", () => {
   const project = loadExample();
 
   it("部品をたどる問題は「画面の名前 › 部品の id › 欄の見出し」。添字のパスは title", () => {

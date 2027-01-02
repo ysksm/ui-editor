@@ -10,7 +10,14 @@
  *   pnpm --filter @ui-editor/poc-app qa:step2
  */
 import { writeFileSync } from "node:fs";
-import { buildDeviceFlow, checklist, ensurePreview, openEditor, OUT_DIR } from "./lib.mjs";
+import {
+  buildDeviceFlow,
+  checklist,
+  ensurePreview,
+  fileMenu,
+  openEditor,
+  OUT_DIR,
+} from "./lib.mjs";
 
 const stop = await ensurePreview();
 const { browser, page: p, errors } = await openEditor();
@@ -68,7 +75,7 @@ try {
   );
 
   // ---- B. 題材で T2・T3、トリガーを T5 に変える ----
-  await p.getByRole("button", { name: "題材を開く" }).click();
+  await fileMenu(p, "題材を開く");
   await p.getByRole("alertdialog").getByRole("button", { name: "破棄して題材を開く" }).click();
   await frame("画面: ダッシュボード").getByRole("button", { name: "機器一覧へ" }).click();
   await frame("画面: 機器一覧").getByText("コアスイッチ B").click();

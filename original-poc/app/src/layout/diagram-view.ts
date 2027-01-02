@@ -96,7 +96,7 @@ export interface ViewKeeper {
 
 /**
  * 「合わせ直すか」「現在地を視界へ入れるか」を決める。
- * 幅だけを見る（高さは見ない。お知らせや検証パネルの開閉で図が動かないように）。
+ * 幅だけを見る（高さは見ない。お知らせや下のパネルの開閉で図が動かないように）。
  */
 export function createViewKeeper(driver: ViewDriver): ViewKeeper {
   let touched = false;

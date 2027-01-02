@@ -1,21 +1,26 @@
 import { flushSync } from "react-dom";
 import { focusPreviewPane, PREVIEW_TOGGLE_ID } from "../preview/pane-focus";
 import { useFileActions } from "../state/file-actions";
+import { entryText } from "../state/history";
 import { useEditor } from "../state/store";
 import { unlessEditorModal } from "./form/draft";
 import { useCommitField } from "./form/useCommitField";
+import { MenuButton } from "./MenuButton";
+import { PANEL_ID, togglePanelFrom } from "./panel/panel-focus";
 
+/**
+ * ヘッダー（1 段）。操作だけを置く。今の状態（ファイル名・保存していない変更・検証の件数・選んでいるもの）は、
+ * 下端のステータスバーに出す（StatusBar.tsx）。
+ */
 export function Header() {
   const name = useEditor((s) => s.project.name);
   const edit = useEditor((s) => s.edit);
-  const file = useEditor((s) => s.file);
-  const dirty = useEditor((s) => s.dirty);
   const past = useEditor((s) => s.history.past);
   const future = useEditor((s) => s.history.future);
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
-  const issues = useEditor((s) => s.issues);
-  const toggleIssues = useEditor((s) => s.toggleIssues);
+  const historyOpen = useEditor((s) => s.panelTab === "history");
+  const togglePanel = useEditor((s) => s.togglePanel);
   const previewOpen = useEditor((s) => s.previewOpen);
   const togglePreview = useEditor((s) => s.togglePreview);
   const actions = useFileActions();
@@ -29,19 +34,29 @@ export function Header() {
     },
   });
 
-  const errors = issues.filter((i) => i.severity === "error").length;
-  const warnings = issues.length - errors;
-
   return (
     <header className="header">
       <span className="brand">Original PoC</span>
       <input className="project-name" aria-label="プロジェクト名" {...nameField.inputProps} />
       <div className="toolbar" role="toolbar" aria-label="ファイル">
-        <button onClick={actions.newProject}>新規</button>
-        <button onClick={actions.open}>開く</button>
-        <button onClick={actions.openExample}>題材を開く</button>
+        <MenuButton
+          label="ファイル"
+          items={[
+            { label: "新規", onSelect: actions.newProject, title: "空のプロジェクトを作る" },
+            { label: "開く", onSelect: actions.open, title: "*.poc.json を選んで開く" },
+            {
+              label: "題材を開く",
+              onSelect: actions.openExample,
+              title: "見本のプロジェクト（機器の設定＆モニタリング）を開く",
+            },
+            {
+              label: "名前を付けて保存",
+              onSelect: () => void actions.save(true),
+              title: "別のファイルに保存する",
+            },
+          ]}
+        />
         <button onClick={() => void actions.save(false)}>保存</button>
-        <button onClick={() => void actions.save(true)}>名前を付けて保存</button>
       </div>
       <div className="toolbar" role="toolbar" aria-label="コード">
         <button
@@ -56,59 +71,41 @@ export function Header() {
         <button
           onClick={unlessEditorModal(undo)}
           disabled={past.length === 0}
-          title={past.length ? `元に戻す: ${past.at(-1)!.label}` : "元に戻す"}
+          title={past.length ? `元に戻す: ${entryText(past.at(-1)!)}` : "元に戻す"}
         >
           ↶ 元に戻す
         </button>
         <button
           onClick={unlessEditorModal(redo)}
           disabled={future.length === 0}
-          title={future.length ? `やり直す: ${future[0]!.label}` : "やり直す"}
+          title={future.length ? `やり直す: ${entryText(future[0]!)}` : "やり直す"}
         >
           ↷ やり直す
         </button>
-      </div>
-      {/* 右の組。幅が足りなければ、まとまって次の段の右端へ回る（「▶ プレビュー」と検証の件数を切らない） */}
-      <div className="header-end">
-        {/* 省略されるのはファイル名だけ（全文は title）。未保存の ● は隣の決まった場所に出して、いつも見せる */}
-        <span
-          className="file-name"
-          title={
-            file ? (file.handle ? `${file.name}（上書き保存できます）` : file.name) : undefined
-          }
-        >
-          <span>{file?.name ?? "（未保存）"}</span>
-        </span>
-        <span className="dirty-slot">
-          {dirty && (
-            <span className="dirty" aria-label="未保存の変更あり" title="未保存の変更あり">
-              ●
-            </span>
-          )}
-        </span>
         <button
-          className="preview-toggle"
-          id={PREVIEW_TOGGLE_ID}
-          aria-pressed={previewOpen}
-          onClick={(e) => {
-            // キーボードで開いたとき（click の detail が 0）は、区画の見出しへフォーカスを移す
-            // （このボタンに残ると、区画の操作まで Tab を何十回も押すことになる）。マウスでは動かさない
-            if (!previewOpen && e.detail === 0) {
-              flushSync(() => togglePreview());
-              focusPreviewPane();
-            } else togglePreview();
-          }}
+          aria-pressed={historyOpen}
+          aria-controls={historyOpen ? PANEL_ID : undefined}
+          title="これまでの編集の一覧を、下のパネルに開く・閉じる（行を押すと、その時点へ戻る）"
+          onClick={(e) => togglePanelFrom(e, () => togglePanel("history"))}
         >
-          ▶ プレビュー
-        </button>
-        <button
-          className={`issues-badge ${errors ? "has-errors" : warnings ? "has-warnings" : ""}`}
-          onClick={() => toggleIssues()}
-          aria-label={`検証: エラー ${errors} 件・警告 ${warnings} 件`}
-        >
-          エラー {errors}・警告 {warnings}
+          履歴
         </button>
       </div>
+      <button
+        className="preview-toggle"
+        id={PREVIEW_TOGGLE_ID}
+        aria-pressed={previewOpen}
+        onClick={(e) => {
+          // キーボードで開いたとき（click の detail が 0）は、区画の見出しへフォーカスを移す
+          // （このボタンに残ると、区画の操作まで Tab を何十回も押すことになる）。マウスでは動かさない
+          if (!previewOpen && e.detail === 0) {
+            flushSync(() => togglePreview());
+            focusPreviewPane();
+          } else togglePreview();
+        }}
+      >
+        ▶ プレビュー
+      </button>
     </header>
   );
 }

@@ -8,6 +8,7 @@ import {
   type RuntimeState,
 } from "@ui-editor/poc-runtime";
 import type { MouseEvent } from "react";
+import { togglePanelFrom } from "../components/panel/panel-focus";
 import { firstScreen, previewStale, promotionErrors } from "../state/preview-sync";
 import { useEditor, useEditorStore, useScreenPlace } from "../state/store";
 import { failureText } from "./failure";
@@ -42,8 +43,8 @@ export function PreviewPane() {
   const failure = useEditor((s) => s.previewFailure);
   const dismissFailure = useEditor((s) => s.dismissPreviewFailure);
   const unread = useEditor((s) => s.previewUnread);
-  const showLog = useEditor((s) => s.previewLogOpen);
-  const setShowLog = useEditor((s) => s.setPreviewLogOpen);
+  const showLog = useEditor((s) => s.panelTab === "log");
+  const togglePanel = useEditor((s) => s.togglePanel);
   const toggle = useEditor((s) => s.togglePreview);
   const picking = useEditor((s) => s.picking);
   const setPicking = useEditor((s) => s.setPicking);
@@ -118,7 +119,7 @@ export function PreviewPane() {
   return (
     <aside className="preview-pane" id={PREVIEW_PANE_ID} aria-label="プレビュー">
       {/*
-        1 段目は見出し・移動（戻る・最初から）・「部品を選ぶ」・×（いつも右端）、2 段目はデータの操作とログ。
+        1 段目は見出し・移動（戻る・最初から）・「部品を選ぶ」・×（いつも右端）、2 段目はデータの操作とログ（下のパネルに出す）。
         Tab の順は × → 1 段目 → 2 段目（× だけ見た目より先。開いてすぐ閉じられるように）。
         ボタンの名前は QA・テストが使うので変えない（見える文字を縮めたものは aria-label に元の名前）
       */}
@@ -181,8 +182,8 @@ export function PreviewPane() {
           <button
             className={unread && !showLog ? "preview-log-toggle has-unread" : "preview-log-toggle"}
             aria-pressed={showLog}
-            title={`実行したアクションとデータの変化の記録を開く・閉じる${unread && !showLog ? "（まだ見ていない失敗があります）" : ""}`}
-            onClick={() => setShowLog(!showLog)}
+            title={`実行したアクションとデータの変化の記録を、下のパネルに開く・閉じる${unread && !showLog ? "（まだ見ていない失敗があります）" : ""}`}
+            onClick={(e) => togglePanelFrom(e, () => togglePanel("log"))}
           >
             ログ（{runtime.log.length}）
           </button>
@@ -250,7 +251,6 @@ export function PreviewPane() {
           </div>
         ))}
       </div>
-      {showLog && <LogView runtime={runtime} />}
     </aside>
   );
 }
@@ -361,18 +361,6 @@ export function FrameView({
         )}
       </div>
     </section>
-  );
-}
-
-function LogView({ runtime }: { runtime: RuntimeState }) {
-  return (
-    <ol className="preview-log" aria-label="ログ" reversed>
-      {[...runtime.log].reverse().map((l) => (
-        <li key={l.seq} className={`log-${l.level}`}>
-          {l.container && <code className="muted">{l.container}</code>} {l.message}
-        </li>
-      ))}
-    </ol>
   );
 }
 

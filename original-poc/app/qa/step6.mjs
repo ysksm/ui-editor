@@ -21,6 +21,7 @@ import {
   createEntity,
   dragConnect,
   ensurePreview,
+  fileMenu,
   openEditor,
   OUT_DIR,
   selectEntity,
@@ -105,7 +106,7 @@ async function scenario(d) {
 
 try {
   // ---- ER・サンプルデータ・生成（ステップ 5 と同じ） ----
-  await p.getByRole("button", { name: "新規", exact: true }).click();
+  await fileMenu(p, "新規");
   await commit(p, "プロジェクト名", "QA ステップ 6");
   await nav("ER").click();
   await createEntity(p, {
@@ -228,7 +229,7 @@ try {
   await issues.getByRole("button", { name: /recrd は定義されていません/ }).click();
   const focused = await p.locator(":focus").getAttribute("aria-label");
   await commit(p, `文言（${count}）`, "アラーム件数: {{ (record?.alarms ?? []).length }}");
-  await issues.getByRole("button", { name: "閉じる" }).click();
+  await p.getByRole("button", { name: "下のパネルを閉じる" }).click();
   qa.check(
     "式の書きまちがいが検証の件数に入り、一覧の行を押すと、その欄が開いてフォーカスが移る。直すと消える",
     broken === "エラー 1・警告 1" &&

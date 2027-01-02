@@ -118,6 +118,12 @@ export async function dragConnect(page, from, to) {
   await page.mouse.up();
 }
 
+/** ヘッダーの「ファイル」のメニューから選ぶ（新規・開く・題材を開く・名前を付けて保存）。 */
+export async function fileMenu(page, item) {
+  await page.getByRole("button", { name: "ファイル", exact: true }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
 /**
  * 空のプロジェクトから、フロービューで題材の画面・ダイアログと遷移（仮のボタン）を作る。
  * 人が行う操作の数を返す。
@@ -125,7 +131,7 @@ export async function dragConnect(page, from, to) {
 export async function buildDeviceFlow(page, { fresh = true } = {}) {
   let ops = 0;
   if (fresh) {
-    await page.getByRole("button", { name: "新規", exact: true }).click();
+    await fileMenu(page, "新規");
     ops++;
   }
   await page

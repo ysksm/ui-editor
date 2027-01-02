@@ -1,5 +1,6 @@
 import type { Project } from "@ui-editor/poc-model";
 import { applyPatches, enablePatches, produceWithPatches, type Patch } from "immer";
+import { editPlace } from "./edit-place";
 
 enablePatches();
 
@@ -7,8 +8,12 @@ enablePatches();
 export type Recipe = (draft: Project) => void;
 
 export interface HistoryEntry {
-  /** Undo / Redo のボタンに出す説明。例: 「エンティティを追加」 */
+  /** 何をしたか（履歴の一覧・「元に戻す」の説明に出す）。例: 「エンティティを追加」 */
   label: string;
+  /** どこを変えたか（「機器詳細 › model」など。1 か所に決められない編集には無い → edit-place.ts）。 */
+  place?: string | undefined;
+  /** いつ変えたか（ミリ秒）。 */
+  at: number;
   patches: Patch[];
   inverse: Patch[];
 }
@@ -16,12 +21,29 @@ export interface HistoryEntry {
 export interface History {
   past: HistoryEntry[];
   future: HistoryEntry[];
+  /** 上限を超えて、古い編集を捨てたか（いちばん古い時点が、開いたときではなくなる）。 */
+  trimmed: boolean;
 }
 
 /** 履歴に残す件数。 */
 export const HISTORY_LIMIT = 200;
 
-export const EMPTY_HISTORY: History = { past: [], future: [] };
+export const EMPTY_HISTORY: History = { past: [], future: [], trimmed: false };
+
+/** 1 つの編集の説明（何を・どこの）。 */
+export const entryText = ({ label, place }: Pick<HistoryEntry, "label" | "place">): string =>
+  place ? `${label}（${place}）` : label;
+
+/** 1 つの値だけを変えた編集なら、変えた後の値（同じ説明が並ぶときに見分けるため、履歴の一覧に出す）。 */
+export function entryValue({ patches }: Pick<HistoryEntry, "patches">): string | undefined {
+  const [patch, ...more] = patches;
+  if (!patch || more.length > 0 || patch.op === "remove") return undefined;
+  // 末尾を消した編集は、配列の長さの変更になる（長さは、変えた後の値ではない）
+  if (patch.path.at(-1) === "length" && typeof patch.path.at(-2) === "string") return undefined;
+  const value: unknown = patch.value;
+  if (value === "") return "（空）";
+  return ["string", "number", "boolean"].includes(typeof value) ? String(value) : undefined;
+}
 
 /** 編集を適用し、逆パッチを履歴に積む。何も変わらなければ undefined。 */
 export function applyEdit(
@@ -29,11 +51,14 @@ export function applyEdit(
   history: History,
   label: string,
   recipe: Recipe,
+  now: number = Date.now(),
 ): { project: Project; history: History } | undefined {
   const [next, patches, inverse] = produceWithPatches(project, recipe);
   if (patches.length === 0) return undefined;
-  const past = [...history.past, { label, patches, inverse }].slice(-HISTORY_LIMIT);
-  return { project: next, history: { past, future: [] } };
+  const entry = { label, place: editPlace(project, next, patches), at: now, patches, inverse };
+  const past = [...history.past, entry];
+  const trimmed = history.trimmed || past.length > HISTORY_LIMIT;
+  return { project: next, history: { past: past.slice(-HISTORY_LIMIT), future: [], trimmed } };
 }
 
 export function undo(
@@ -44,7 +69,7 @@ export function undo(
   if (!entry) return undefined;
   return {
     project: applyPatches(project, entry.inverse),
-    history: { past: history.past.slice(0, -1), future: [entry, ...history.future] },
+    history: { ...history, past: history.past.slice(0, -1), future: [entry, ...history.future] },
     entry,
   };
 }
@@ -57,7 +82,7 @@ export function redo(
   if (!entry) return undefined;
   return {
     project: applyPatches(project, entry.patches),
-    history: { past: [...history.past, entry], future: history.future.slice(1) },
+    history: { ...history, past: [...history.past, entry], future: history.future.slice(1) },
     entry,
   };
 }

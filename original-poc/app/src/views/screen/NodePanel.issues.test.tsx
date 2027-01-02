@@ -592,7 +592,7 @@ describe("検証の一覧の行を押すと、その欄へ移る", () => {
   const issues = () => screen.getByRole("region", { name: "検証の結果" });
   const press = (place: string | RegExp) =>
     fireEvent.click(within(issues()).getByRole("button", { name: place }));
-  const openIssues = (store: Store) => act(() => store.getState().toggleIssues(true));
+  const openIssues = (store: Store) => act(() => store.getState().openPanel("issues"));
   const focused = () => document.activeElement?.getAttribute("aria-label");
 
   it("部品の問題: 欄の種類（文字・選ぶ欄・行の中・式の欄・アクション）ごとに、その欄へ。同じ行をもう一度押しても移る", () => {

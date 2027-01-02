@@ -1,5 +1,6 @@
 import { Component, useLayoutEffect, useState, type ReactNode } from "react";
 import { browserStorage, reloadKeepingWork, writeAutosave } from "../state/autosave";
+import { entryText } from "../state/history";
 import { useEditor, useEditorStore } from "../state/store";
 import { unlessEditorModal } from "./form/draft";
 
@@ -46,7 +47,9 @@ function ViewError({ error }: { error: Error }) {
           className="primary"
           onClick={unlessEditorModal(undo)}
           disabled={past.length === 0}
-          title={past.length ? `元に戻す: ${past.at(-1)!.label}` : "元に戻せる編集がありません"}
+          title={
+            past.length ? `元に戻す: ${entryText(past.at(-1)!)}` : "元に戻せる編集がありません"
+          }
         >
           元に戻す
         </button>

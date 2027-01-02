@@ -14,6 +14,7 @@ import {
   createEntity,
   dragConnect,
   ensurePreview,
+  fileMenu,
   openEditor,
   selectEntity,
 } from "../qa/lib.mjs";
@@ -23,6 +24,8 @@ mkdirSync(DIR, { recursive: true });
 
 const stop = await ensurePreview();
 const { browser, page: p, errors } = await openEditor();
+// 時計を止める（ステータスバーの自動保存の時刻が、撮るたびに変わらないように）
+await p.clock.setFixedTime(new Date(2027, 0, 4, 10, 0));
 const nav = (name) => p.getByRole("navigation", { name: "ビュー" }).getByRole("button", { name });
 const outline = () => p.getByRole("region", { name: "中身" });
 const panel = () => p.getByRole("region", { name: "部品の編集" });
@@ -45,7 +48,7 @@ try {
   await p.getByRole("button", { name: "▶ プレビュー" }).click();
 
   // ER: エンティティと属性
-  await p.getByRole("button", { name: "新規", exact: true }).click();
+  await fileMenu(p, "新規");
   await commit(p, "プロジェクト名", "機器の管理");
   await nav("ER").click();
   await createEntity(p, {
@@ -99,13 +102,10 @@ try {
   await p.waitForTimeout(200);
   await shot("07-flow");
 
-  // 検証パネル
+  // 検証の結果（下のパネル）
   await p.getByRole("button", { name: /^検証:/ }).click();
   await shot("08-issues");
-  await p
-    .getByRole("region", { name: "検証の結果" })
-    .getByRole("button", { name: "閉じる" })
-    .click();
+  await p.getByRole("button", { name: "下のパネルを閉じる" }).click();
 
   // 画面: 部品を足し、文言を変え、遷移を移す
   await nav("画面").click();

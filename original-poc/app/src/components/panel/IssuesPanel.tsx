@@ -1,8 +1,8 @@
-import type { Severity } from "@ui-editor/poc-model";
+import type { Issue, Severity } from "@ui-editor/poc-model";
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { issuePlace } from "../state/issue-node";
-import { issueTarget } from "../state/issue-target";
-import { useEditor } from "../state/store";
+import { issuePlace } from "../../state/issue-node";
+import { issueTarget } from "../../state/issue-target";
+import { useEditor } from "../../state/store";
 
 /** 修飾キー。これだけの押下では、押下が済んだことにしない（Shift や Cmd を押しながらのクリックの手前）。 */
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
@@ -11,7 +11,7 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
  * マウスで押している間（押下から、その押下の click が届くまで）は、押した時点の値を返す。
  *
  * 欄に打ったまま（Enter なし）検証の行を押すと、押下でフォーカスが外れて確定が走り、検証の結果が変わる。
- * そこで行が増減すると、押して離すまでの間にポインタの下の行が入れ替わる（行は添字で使い回され、パネルの高さも変わる）:
+ * そこで行が増減すると、押して離すまでの間にポインタの下の行が入れ替わる（行は添字で使い回される）:
  * 押した行と違う問題へ移る・押した操作が効かない。だから、押している間は、一覧を押した時点のまま出す。
  * 確定そのもの（保存・検証）は遅らせない。見せ方だけを待たせる（欄の周りのホールド = form/press-hold.ts と同じ考え）。
  * 押下が済んだら、すぐ今の値に戻す（ポインタが離れるまでは待たない。一覧を古いまま残さない）。
@@ -70,40 +70,26 @@ function useHeldWhilePressed<T>(live: T): { shown: T; onPress: (e: ReactPointerE
 }
 
 /**
- * 検証の問題の一覧（FR-PRJ-02）。行を選ぶと該当のビューを開く（部品の問題は、画面ビューでその部品を選ぶ）。
+ * 検証の問題の一覧（FR-PRJ-02。下のパネルの「問題」のタブ）。行を選ぶと該当のビューを開く
+ * （部品の問題は、画面ビューでその部品を選ぶ）。
  * 部品・遷移のパネルに、その問題の欄があれば、フォーカスもそこへ移る（form/field-goal.ts）。
  * 部品の問題の場所は名前で出す（「機器詳細 › status › 文言」。添字のパスは title）。
- * パネルをマウスで押している間は、一覧を押した時点のまま出す（押した行の問題へ移る。useHeldWhilePressed）。
+ * 一覧をマウスで押している間は、押した時点のまま出す（押した行の問題へ移る。useHeldWhilePressed）。
  */
-export function IssuesPanel() {
-  const open = useEditor((s) => s.issuesOpen);
+export function IssuesPanel({ filter }: { filter: Severity | "all" }) {
   const issues = useEditor((s) => s.issues);
   const project = useEditor((s) => s.project);
   const setView = useEditor((s) => s.setView);
   const select = useEditor((s) => s.select);
   const openInScreenView = useEditor((s) => s.openInScreenView);
-  const toggle = useEditor((s) => s.toggleIssues);
   const setFieldGoal = useEditor((s) => s.setFieldGoal);
-  const [filter, setFilter] = useState<Severity | "all">("all");
   // 出す一覧と、場所の名前を引くプロジェクト（押している間は、押した時点のもの）
   const { shown: listed, onPress } = useHeldWhilePressed({ issues, project });
-  if (!open) return null;
   const shown = listed.issues.filter((i) => filter === "all" || i.severity === filter);
   return (
-    <section className="issues-panel" aria-label="検証の結果" onPointerDownCapture={onPress}>
-      <div className="issues-head">
-        <strong>検証の結果</strong>
-        {(["all", "error", "warning"] as const).map((f) => (
-          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-            {f === "all" ? "すべて" : f === "error" ? "エラー" : "警告"}
-          </button>
-        ))}
-        <button className="link close" onClick={() => toggle(false)} aria-label="閉じる">
-          ×
-        </button>
-      </div>
+    <section aria-label="検証の結果" onPointerDownCapture={onPress}>
       {shown.length === 0 ? (
-        <p className="muted">問題はありません</p>
+        <p className="muted">{emptyText(listed.issues, filter)}</p>
       ) : (
         <ul className="issues-list">
           {shown.map((issue, i) => {
@@ -141,4 +127,12 @@ export function IssuesPanel() {
       )}
     </section>
   );
+}
+
+/** 絞り込んだ結果が無いときは、絞り込みの外に問題が残っているかを言う。 */
+function emptyText(issues: readonly Issue[], filter: Severity | "all"): string {
+  if (issues.length === 0 || filter === "all") return "問題はありません";
+  return filter === "error"
+    ? `エラーはありません（警告が ${issues.length} 件あります）`
+    : `警告はありません（エラーが ${issues.length} 件あります）`;
 }

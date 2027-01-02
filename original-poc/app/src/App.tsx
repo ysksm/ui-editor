@@ -16,9 +16,10 @@ import {
   rewindsCommittedField,
 } from "./components/form/draft";
 import { Header } from "./components/Header";
-import { IssuesPanel } from "./components/IssuesPanel";
 import { NoticeBar } from "./components/NoticeBar";
+import { BottomPanel } from "./components/panel/BottomPanel";
 import { PreviewResizer } from "./components/PreviewResizer";
+import { StatusBar } from "./components/StatusBar";
 import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { ViewNav } from "./components/ViewNav";
 import { PreviewPane } from "./preview/PreviewPane";
@@ -56,7 +57,8 @@ export function App() {
           </ViewErrorBoundary>
         </main>
       </Body>
-      <IssuesPanel />
+      <BottomPanel />
+      <StatusBar />
       <ConfirmDialog />
     </div>
   );
