@@ -64,7 +64,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?
 
 /**
  * フィールドの値の型を調べ、合わなければ理由を返す。
- * null / undefined は「値が無い」とみなして通す（必須の判定は呼び出し側）。
+ * null / undefined と、日付の空の文字（空のレコードの既定）は「値が無い」とみなして通す（必須の判定は呼び出し側）。
  * `children` と、`ref` の参照先が実在するかは調べない。
  */
 export function checkFieldValue(field: Field, value: JsonValue | undefined): string | undefined {
@@ -83,6 +83,7 @@ export function checkFieldValue(field: Field, value: JsonValue | undefined): str
     case "boolean":
       return typeof value === "boolean" ? undefined : "true / false ではありません";
     case "date":
+      if (value === "") return undefined;
       return typeof value === "string" && ISO_DATE.test(value) && !Number.isNaN(Date.parse(value))
         ? undefined
         : "日付（ISO 8601。例: 2026-10-23 / 2026-10-23T09:00:00Z）ではありません";

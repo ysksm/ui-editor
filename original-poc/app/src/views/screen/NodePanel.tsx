@@ -138,8 +138,6 @@ export function NodePanel({
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const cid = container.id;
-  const folded = useEditor((s) => s.closedNodes[cid]?.includes(node.id) ?? false);
-  const setNodesOpen = useEditor((s) => s.setNodesOpen);
   const actions = useNodeActions(cid);
   /**
    * ↑ ↓ の並べ替えができるか。端（と、いちばん上の部品）では、押しても何も起きない。
@@ -242,8 +240,6 @@ export function NodePanel({
           validate={(v) => nodeIdProblem(container, v, node.id)}
           onCommit={(v) => {
             if (!edit("部品の id を変更", (d) => renameNodeId(d, cid, node.id, v))) return;
-            // 木で畳んである Box は、畳んだままにする
-            if (folded) setNodesOpen(cid, [v], false);
             select({ kind: "node", container: cid, node: v });
           }}
         />

@@ -1,21 +1,7 @@
-import {
-  addContainer,
-  deleteContainer,
-  extractTransitions,
-  renameContainerId,
-  type Project,
-} from "@ui-editor/poc-model";
-import { produce } from "immer";
+import { extractTransitions } from "@ui-editor/poc-model";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../example";
-import {
-  placeAfterRename,
-  placeOfSelection,
-  placeOnEnter,
-  renamedContainer,
-  resolveScreenPlace,
-  selectionAfterRename,
-} from "./screen-place";
+import { placeOfSelection, placeOnEnter, resolveScreenPlace } from "./screen-place";
 
 const project = loadExample();
 const transition = (from: string, node: string | undefined) =>
@@ -116,110 +102,5 @@ describe("画面ビューで開く場所", () => {
       container: project.dialogs[0]!.id,
     });
     expect(resolveScreenPlace({ screens: [], dialogs: [] }, null, null)).toBeUndefined();
-  });
-});
-
-describe("画面・ダイアログの id の変更", () => {
-  const edited = (recipe: (d: Project) => void) => produce(project, recipe);
-
-  it("id だけが変わった画面・ダイアログを、前後のプロジェクトから読み取る（元に戻した向きも）", () => {
-    const screen = edited((d) => renameContainerId(d, "deviceDetail", "deviceInfo"));
-    expect(renamedContainer(project, screen)).toEqual({ from: "deviceDetail", to: "deviceInfo" });
-    expect(renamedContainer(screen, project)).toEqual({ from: "deviceInfo", to: "deviceDetail" });
-    const dialog = edited((d) => renameContainerId(d, "deviceDelete", "confirmDelete"));
-    expect(renamedContainer(project, dialog)).toEqual({
-      from: "deviceDelete",
-      to: "confirmDelete",
-    });
-  });
-
-  it("id の変更でない編集（名前・追加・削除・入れ替え・重複）は拾わない", () => {
-    expect(renamedContainer(project, project)).toBeUndefined();
-    // 画面の中身・名前だけの編集
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => void (d.screens[0]!.name = "ホーム")),
-      ),
-    ).toBeUndefined();
-    // 追加・削除（数が変わる）
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => void addContainer(d, "screen")),
-      ),
-    ).toBeUndefined();
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => deleteContainer(d, "deviceDetail")),
-      ),
-    ).toBeUndefined();
-    // 数は同じでも、途中の 1 つを消して 1 つ足した（並びがずれて 2 か所が変わる）
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => {
-          deleteContainer(d, "devices");
-          addContainer(d, "screen");
-        }),
-      ),
-    ).toBeUndefined();
-    // 2 つの id を入れ替えた・2 か所を同時に変えた（どれがどれになったかを決めない）
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => {
-          d.screens[0]!.id = "devices";
-          d.screens[1]!.id = "dashboard";
-        }),
-      ),
-    ).toBeUndefined();
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => {
-          d.screens[0]!.id = "home";
-          d.dialogs[0]!.id = "form";
-        }),
-      ),
-    ).toBeUndefined();
-    // 既にある id と同じにした（重複。検証でエラーになる形）は、id の変更として扱わない
-    expect(
-      renamedContainer(
-        project,
-        edited((d) => void (d.screens[0]!.id = "devices")),
-      ),
-    ).toBeUndefined();
-  });
-
-  it("覚えた場所と選択を、新しい id へ付け替える（部品はそのまま。ほかの画面・ほかの種類の選択は変えない）", () => {
-    const renamed = { from: "deviceDetail", to: "deviceInfo" };
-    expect(placeAfterRename({ container: "deviceDetail", node: "status" }, renamed)).toEqual({
-      container: "deviceInfo",
-      node: "status",
-    });
-    expect(placeAfterRename({ container: "deviceDetail" }, renamed)).toEqual({
-      container: "deviceInfo",
-    });
-    const other = { container: "devices", node: "edit" };
-    expect(placeAfterRename(other, renamed)).toBe(other);
-    expect(placeAfterRename(null, renamed)).toBeNull();
-
-    expect(selectionAfterRename({ kind: "container", id: "deviceDetail" }, renamed)).toEqual({
-      kind: "container",
-      id: "deviceInfo",
-    });
-    expect(
-      selectionAfterRename({ kind: "node", container: "deviceDetail", node: "status" }, renamed),
-    ).toEqual({ kind: "node", container: "deviceInfo", node: "status" });
-    const others = [
-      { kind: "container", id: "devices" },
-      { kind: "node", container: "devices", node: "edit" },
-      { kind: "entity", id: "Device" },
-      { kind: "data", entity: "Device", id: "dev-001" },
-      null,
-    ] as const;
-    for (const sel of others) expect(selectionAfterRename(sel, renamed)).toBe(sel);
   });
 });

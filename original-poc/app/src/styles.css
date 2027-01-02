@@ -1326,11 +1326,25 @@ path.er-edge.selected {
   gap: 8px;
   align-items: baseline;
 }
+/* 狭いビューでは、案内の文を下の段へ送る（ボタンの名前を折り返させない） */
 .add-row {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
   align-items: center;
   margin-bottom: 8px;
+}
+.add-row > select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: max-content;
+}
+.add-row > button {
+  flex: none;
+}
+.add-row > .muted {
+  flex: 1 1 260px;
+  font-size: 12px;
 }
 .record-table {
   border-collapse: collapse;
@@ -1341,8 +1355,21 @@ path.er-edge.selected {
   border: 1px solid var(--line);
   padding: 2px 4px;
   text-align: left;
-  vertical-align: top;
+  /* id・欄・「削除」の文字の下端をそろえる（欄の下に誤りの文が出ても、ほかのセルは動かない） */
+  vertical-align: baseline;
   background: var(--paper);
+}
+.record-table .commit-input {
+  display: flex;
+}
+/* 欄の下の誤りの文は、列の幅で折り返す（文の長さで列を広げない） */
+.record-table .field-error {
+  width: 0;
+  min-width: 100%;
+}
+.record-table td code,
+.record-table td > button {
+  white-space: nowrap;
 }
 .record-table th {
   background: var(--soft);
@@ -1352,16 +1379,35 @@ path.er-edge.selected {
 .record-table tr.highlight td {
   background: var(--accent-soft);
 }
+/* 欄は列の幅いっぱい。狭いビューでは、型ごとの下限まで縮む（それより狭ければ、表が横に流れる） */
 .record-table input:not([type="checkbox"]),
 .record-table select {
-  width: 140px;
+  width: 100%;
+  min-width: 120px;
   border-color: transparent;
   background: transparent;
+}
+/* 選ぶ欄は、いちばん長い候補の幅になる。参照先の名前が長くても、列を広げすぎない */
+.record-table select {
+  max-width: 280px;
+}
+.record-table td[data-type="number"] input {
+  min-width: 80px;
+}
+.record-table td[data-type="date"] input {
+  min-width: 188px;
 }
 .record-table input:not([type="checkbox"]):focus,
 .record-table select:focus {
   border-color: var(--accent);
   background: var(--paper);
+}
+/* 空のセルの「必須」「（なし）」は、値より薄く */
+.record-table select[data-empty] {
+  color: var(--muted);
+}
+.record-table select[data-empty] option {
+  color: var(--ink);
 }
 .record-table .required {
   color: var(--danger);

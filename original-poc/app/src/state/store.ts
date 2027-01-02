@@ -14,15 +14,13 @@ import { baseAfterOperation, followProject, followState, type PreviewData } from
 import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
 import { projectIssues } from "./project-issues";
 import { targetAfterEdit } from "./reference-target";
+import { followRename } from "./renames";
 import { INSPECTOR_WIDTH_DEFAULT, OUTLINE_WIDTH_DEFAULT } from "./screen-columns";
 import type { UiPrefs } from "./ui-prefs";
 import {
-  placeAfterRename,
   placeOfSelection,
   placeOnEnter,
-  renamedContainer,
   resolveScreenPlace,
-  selectionAfterRename,
   type ScreenPlace,
 } from "./screen-place";
 
@@ -40,7 +38,7 @@ export type Selection =
   | { kind: "entity"; id: string; field?: string | undefined }
   | { kind: "data"; entity: string; id?: string | undefined }
   | { kind: "container"; id: string }
-  /** フロー図の遷移（key は extractTransitions が導くもの。編集のたびに選び直す）。 */
+  /** フロー図の遷移（key は extractTransitions が導くもの。編集のたびに選び直す。id の変更には付いていく = renames.ts）。 */
   | { kind: "transition"; key: string }
   /** 画面ビューで選んだ部品。 */
   | { kind: "node"; container: string; node: string }
@@ -336,9 +334,6 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
     r.project,
     s.project.data,
   );
-  // 画面・ダイアログの id が変わった（フローのパネルでの変更と、その元に戻す・やり直す）: 選択と、画面ビューが覚えた場所は
-  // 古い id を指したままになるので、新しい id へ付け替える（付け替えないと、画面ビューが先頭の画面を開く）
-  const renamed = renamedContainer(s.project, r.project);
   // 画面ビューの中央で動かしている画面が無くなった（元に戻すで、作る前に戻ったなど）: 編集中の画面の表示へ戻る
   const lost = s.canvasLive && link.runtime !== null && lostFrame(r.project, link.runtime);
   return {
@@ -351,11 +346,7 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
     previewUntouched: link.untouched,
     references: targetAfterEdit(s.references, s.project, r.project),
     ...(lost && { canvasLive: false, running: false }),
-    ...(renamed && {
-      selection: selectionAfterRename(s.selection, renamed),
-      screenPlace: placeAfterRename(s.screenPlace, renamed),
-      closedNodes: { ...s.closedNodes, [renamed.to]: s.closedNodes[renamed.from] ?? [] },
-    }),
+    ...followRename(s, s.project, r.project),
   } satisfies Partial<EditorState>;
 }
 

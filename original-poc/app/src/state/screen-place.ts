@@ -1,10 +1,4 @@
-import {
-  containers,
-  findContainer,
-  findNode,
-  findTransition,
-  type Project,
-} from "@ui-editor/poc-model";
+import { findContainer, findNode, findTransition, type Project } from "@ui-editor/poc-model";
 import type { Selection } from "./store";
 
 /** 画面ビューで開く場所（画面・ダイアログと、その中で選んでいる部品）。 */
@@ -82,55 +76,4 @@ export function resolveScreenPlace(
     existing(project, remembered) ??
     (first === undefined ? undefined : { container: first })
   );
-}
-
-/** id の変更（from → to）。 */
-export interface IdRename {
-  from: string;
-  to: string;
-}
-
-/**
- * id の変更を、変わる前と後の並びから読み取る（id の変更でなければ undefined）。
- * id の変更（その元に戻す・やり直すも）は、並びも数も変えず、1 か所の id だけを変える。
- * だから、同じ位置で id が違う所がちょうど 1 つあり、古い id がもう無く、新しい id が前には無かったときだけ拾う。
- * 追加・削除は数が変わるので拾わない（1 回の編集で「消して足す」操作は無い。追加・削除・id の変更は別々の編集）。
- */
-export function renamedId(
-  before: readonly { id: string }[],
-  after: readonly { id: string }[],
-): IdRename | undefined {
-  if (before === after || before.length !== after.length) return undefined;
-  const at = before.flatMap((b, i) => (b.id === after[i]!.id ? [] : [i]));
-  if (at.length !== 1) return undefined;
-  const from = before[at[0]!]!.id;
-  const to = after[at[0]!]!.id;
-  return after.some((a) => a.id === from) || before.some((b) => b.id === to)
-    ? undefined
-    : { from, to };
-}
-
-/** 画面・ダイアログの id の変更（フローのパネルでの変更と、その元に戻す・やり直す）を読み取る。 */
-export function renamedContainer(before: Containers, after: Containers): IdRename | undefined {
-  if (before.screens === after.screens && before.dialogs === after.dialogs) return undefined;
-  if (before.screens.length !== after.screens.length) return undefined;
-  const all = (p: Containers) => containers(p).map((r) => r.container);
-  return renamedId(all(before), all(after));
-}
-
-/** 画面・ダイアログの id の変更に合わせて、場所を付け替える（その画面を指していなければ、同じ物を返す）。 */
-export function placeAfterRename(place: ScreenPlace | null, renamed: IdRename): ScreenPlace | null {
-  return place?.container === renamed.from ? { ...place, container: renamed.to } : place;
-}
-
-/**
- * 画面・ダイアログの id の変更に合わせて、選択（その画面・ダイアログか、その中の部品）を付け替える。
- * ほかの選択は同じ物を返す（遷移の key は、編集のたびに選び直す決まりのまま）。
- */
-export function selectionAfterRename(selection: Selection, renamed: IdRename): Selection {
-  if (selection?.kind === "container" && selection.id === renamed.from)
-    return { ...selection, id: renamed.to };
-  if (selection?.kind === "node" && selection.container === renamed.from)
-    return { ...selection, container: renamed.to };
-  return selection;
 }

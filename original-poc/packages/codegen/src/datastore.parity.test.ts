@@ -194,6 +194,13 @@ describe("unique", () => {
         run: (ds, s, d) => ds.createRecord(s as never, d, "Day", { date: null }),
       },
       {
+        name: "既定の空の値（日付は空の文字）のまま作れて、空に戻せる",
+        run: (ds, s, d) => [
+          ds.createRecord(s as never, d, "Day", {}),
+          ds.updateRecords(s as never, d, "Day", { id: "d-1" }, { date: "" }),
+        ],
+      },
+      {
         name: "自分の値のままなら更新できる",
         run: (ds, s, d) => ds.updateRecords(s as never, d, "Day", { id: "d-1" }, { note: "x" }),
       },

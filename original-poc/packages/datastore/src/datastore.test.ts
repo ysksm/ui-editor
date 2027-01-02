@@ -489,6 +489,17 @@ describe("unique", () => {
     expect(createRecord(schema, data, "Day", { date: null }).ok).toBe(true);
   });
 
+  it("必須でない日付は、空の文字のままでもよい（空のレコードの既定・欄を空にしたとき）", () => {
+    const made = ok(createRecord(schema, data, "Day", {}));
+    expect(made.record).toMatchObject({ date: "" });
+    expect(createRecord(schema, made.data, "Day", {}).ok).toBe(true);
+    expect(updateRecords(schema, data, "Day", { id: "d-1" }, { date: "" }).ok).toBe(true);
+    expect(updateRecords(schema, data, "Day", { id: "d-1" }, { date: "きのう" })).toMatchObject({
+      ok: false,
+      fieldErrors: { date: expect.stringContaining("日付") as string },
+    });
+  });
+
   it("自分自身の値は重複にしない。ほかのレコードと同じ値には変えられない", () => {
     expect(updateRecords(schema, data, "Day", { id: "d-1" }, { note: "x" }).ok).toBe(true);
     expect(updateRecords(schema, data, "Day", { id: "d-1" }, { date: "2026-11-02" }).ok).toBe(

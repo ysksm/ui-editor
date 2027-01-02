@@ -73,6 +73,15 @@ function groups(): { label: string; rows: [keys: string[], text: string][] }[] {
       ],
     },
     {
+      label: "データの表",
+      rows: [
+        [["↑", "↓", "←", "→"], "ほかのセルへ移る（Home・End で、行の端へ）"],
+        [["Enter", "F2"], "セルを直す（そのまま打つと、置き換える）"],
+        [["Enter", "Tab"], "確定する（Tab なら、隣のセルへ移る）"],
+        [["Esc"], "打ちかけを、元の値へ戻す"],
+      ],
+    },
+    {
       label: "プレビュー・仕切り",
       rows: [
         [

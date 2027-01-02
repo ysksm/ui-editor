@@ -16,15 +16,27 @@ import {
   type JsonValue,
   type Project,
 } from "@ui-editor/poc-model";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { CommitInput } from "../../components/form/CommitInput";
 import { useEditor, useEditorStore } from "../../state/store";
+import { focusFirstCell, useCellKeys } from "./cell-keys";
 import { applyDataResult, dataIssueMap, describeChanges, recordRowKeys } from "./data-edit";
 
 const PAGE_SIZE = 100;
+/**
+ * 欄の幅の目安（半角で何文字か）。窓が広ければこの幅、狭ければ型ごとの下限（styles.css）まで縮む。
+ * 値の長さからは決めない: 確定したときに列の幅が変わると、ちょうど押したボタンが逃げる。
+ */
+const FIELD_SIZE: Partial<Record<Field["type"], number>> = { number: 10, date: 24 };
+const TEXT_SIZE = 36;
+/** 表の使い方の案内（表の説明として読み上げる）。 */
+const HINT = "record-table-hint";
 
-/** エンティティのレコードを表で編集する（FR-ER-05）。入れ子のエンティティは親の列を出す。 */
+/**
+ * エンティティのレコードを表で編集する（FR-ER-05）。入れ子のエンティティは親の列を出す。
+ * セルのキー操作は cell-keys.ts。
+ */
 export function RecordTable({
   entity,
   highlight,
@@ -35,23 +47,26 @@ export function RecordTable({
   const project = useEditor((s) => s.project);
   const issues = useEditor((s) => s.issues);
   const store = useEditorStore();
-  const [page, setPage] = useState(0);
   const nest = compileEr(project).nest.get(entity.id);
   const parentEntity = nest ? project.entities.find((e) => e.id === nest.parent) : undefined;
   const locations = indexData(project, project.data).byEntity.get(entity.id) ?? [];
   const issueMap = useMemo(() => dataIssueMap(issues), [issues]);
   const fields = entity.fields.filter((f) => f.type !== "children");
-  // 選んだレコード（入れ子の木・検証の結果から）があるページを開く
-  useEffect(() => {
-    const i = locations.findIndex((l) => String(l.record[entity.primaryKey]) === highlight);
+  const idOf = (loc: Location) => String(loc.record[entity.primaryKey] ?? "");
+  // 選んだレコード（入れ子の木・検証の結果から・足したとき）があるページを開く
+  const [page, setPage] = useState(0);
+  const [seen, setSeen] = useState<string>();
+  if (seen !== highlight) {
+    setSeen(highlight);
+    const i = locations.findIndex((l) => idOf(l) === highlight);
     if (i >= 0) setPage(Math.floor(i / PAGE_SIZE));
-  }, [highlight]);
+  }
   const pages = Math.max(1, Math.ceil(locations.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const shown = locations.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
-  const idOf = (loc: Location) => String(loc.record[entity.primaryKey] ?? "");
   const rowKeys = recordRowKeys(shown.map(idOf));
   const body = useRef<HTMLTableSectionElement>(null);
+  const cellKeys = useCellKeys(body);
 
   /** 行を消す。`at` は表示中の何行目か。 */
   const remove = (loc: Location, at: number) => {
@@ -72,11 +87,25 @@ export function RecordTable({
 
   return (
     <div className="record-table-wrap">
-      <AddRow project={project} entity={entity} parentEntity={parentEntity} />
+      <AddRow
+        project={project}
+        entity={entity}
+        parentEntity={parentEntity}
+        hint={locations.length > 0}
+        // 足した行は選ばれている。続けて埋められるように、その最初のセルへ移る
+        onAdded={() => {
+          const row = body.current?.querySelector<HTMLTableRowElement>("tr.highlight");
+          if (row) focusFirstCell(row);
+        }}
+      />
       {locations.length === 0 ? (
         <p className="muted">レコードがありません</p>
       ) : (
-        <table className="record-table" aria-label={`${entity.name} のレコード`}>
+        <table
+          className="record-table"
+          aria-label={`${entity.name} のレコード`}
+          aria-describedby={HINT}
+        >
           <thead>
             <tr>
               {parentEntity && <th>親（{parentEntity.name}）</th>}
@@ -89,7 +118,7 @@ export function RecordTable({
               <th aria-label="操作" />
             </tr>
           </thead>
-          <tbody ref={body}>
+          <tbody ref={body} {...cellKeys}>
             {shown.map((loc, i) => {
               const id = idOf(loc);
               return (
@@ -100,7 +129,7 @@ export function RecordTable({
                     </td>
                   )}
                   {fields.map((f) => (
-                    <td key={f.id}>
+                    <td key={f.id} data-type={f.type}>
                       <Cell
                         project={project}
                         entity={entity}
@@ -147,10 +176,16 @@ function AddRow({
   project,
   entity,
   parentEntity,
+  hint,
+  onAdded,
 }: {
   project: Project;
   entity: Entity;
   parentEntity: Entity | undefined;
+  /** 表の使い方の案内を出すか（レコードが無い間は、移るセルが無い）。 */
+  hint: boolean;
+  /** 足した行が画面に出た後に呼ぶ。 */
+  onAdded: () => void;
 }) {
   const store = useEditorStore();
   const parents = parentEntity ? listRecords(project, project.data, parentEntity.id) : [];
@@ -167,13 +202,13 @@ function AddRow({
       {},
       { parent: parentEntity ? parentId : undefined, validate: false },
     );
-    if (applyDataResult(store, "レコードを追加", result) && result.ok) {
-      store.getState().select({
-        kind: "data",
-        entity: entity.id,
-        id: String(result.record[entity.primaryKey]),
-      });
-    }
+    const added = flushSync(() => {
+      if (!applyDataResult(store, "レコードを追加", result) || !result.ok) return false;
+      const id = String(result.record[entity.primaryKey]);
+      store.getState().select({ kind: "data", entity: entity.id, id });
+      return true;
+    });
+    if (added) onAdded();
   };
   return (
     <div className="add-row">
@@ -196,8 +231,14 @@ function AddRow({
       <button onClick={add} disabled={Boolean(parentEntity) && parents.length === 0}>
         ＋ {entity.name}を追加
       </button>
-      {parentEntity && parents.length === 0 && (
+      {parentEntity && parents.length === 0 ? (
         <span className="muted">先に{parentEntity.name}を作ってください</span>
+      ) : (
+        hint && (
+          <span className="muted" id={HINT}>
+            セルを押すか、矢印キーで移って Enter で直す。Enter・Tab で確定、Esc で取り消し。
+          </span>
+        )
       )}
     </div>
   );
@@ -242,6 +283,9 @@ function Cell({
     return r.ok ? undefined : (r.fieldErrors?.[f.id] ?? r.error);
   };
 
+  /** 必須なのに空か（空の欄に「必須」を薄く出す）。 */
+  const missing = f.required && (value === null || value === undefined || value === "");
+
   if (f.id === entity.primaryKey) {
     return (
       <code className={className} title={problem}>
@@ -272,10 +316,11 @@ function Cell({
         aria-label={label}
         className={className}
         title={problem}
+        data-empty={current === "" || undefined}
         value={current}
         onChange={(e) => commit(e.target.value === "" ? null : e.target.value)}
       >
-        <option value="">（なし）</option>
+        <option value="">{missing ? "必須" : "（なし）"}</option>
         {!options.some((o) => o.value === current) && current !== "" && (
           <option value={current}>{current}（見つからない）</option>
         )}
@@ -295,6 +340,8 @@ function Cell({
       className={className}
       title={problem}
       value={value === null || value === undefined ? "" : String(value)}
+      placeholder={missing ? "必須" : undefined}
+      size={FIELD_SIZE[f.type] ?? TEXT_SIZE}
       inputMode={f.type === "number" ? "decimal" : undefined}
       validate={(text) =>
         f.type === "number" && text.trim() !== "" && !Number.isFinite(Number(text))
@@ -302,6 +349,8 @@ function Cell({
           : validate(toValue(text))
       }
       onCommit={(text) => commit(toValue(text))}
+      // 「50.20」と打っても、保存した値（50.2）を出す
+      settle={f.type === "number"}
     />
   );
 }

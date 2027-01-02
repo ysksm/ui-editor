@@ -7,7 +7,9 @@ import {
   extractTransitions,
   formatPath,
   renameContainerId,
+  renameEntityId,
   renameField,
+  renameNodeId,
   serializeProject,
   setStateValue,
 } from "@ui-editor/poc-model";
@@ -280,6 +282,34 @@ describe("エディタのストア", () => {
     );
     expect(s().selection).toEqual({ kind: "node", container: "confirmDelete", node: "ok" });
     expect(s().screenPlace).toEqual({ container: "confirmDelete", node: "ok" });
+  });
+
+  it("部品・エンティティ・属性の id を変えて元に戻しても、選択が外れない（パネルが閉じない）。何手もまとめて戻しても同じ", () => {
+    const store = createEditorStore({ project: loadExample(), view: "screen" });
+    const s = () => store.getState();
+    const opened = () => resolveScreenPlace(s().project, s().selection, s().screenPlace);
+    s().select({ kind: "node", container: "devices", node: "toolbar" });
+    s().setNodesOpen("devices", ["toolbar"], false);
+    s().edit("部品の id を変更", (d) => renameNodeId(d, "devices", "toolbar", "tools"));
+    expect(s().selection).toEqual({ kind: "node", container: "devices", node: "tools" });
+    expect(s().closedNodes.devices).toEqual(["tools"]);
+    s().edit("部品の id を変更", (d) => renameNodeId(d, "devices", "tools", "buttons"));
+    s().stepHistory(-2);
+    expect(s().selection).toEqual({ kind: "node", container: "devices", node: "toolbar" });
+    expect(opened()).toEqual({ container: "devices", node: "toolbar" });
+    expect(s().closedNodes.devices).toEqual(["toolbar"]);
+    s().stepHistory(2);
+    expect(opened()).toEqual({ container: "devices", node: "buttons" });
+
+    s().setView("er");
+    s().select({ kind: "entity", id: "Device", field: "model" });
+    s().edit("属性の id を変更", (d) => renameField(d, "Device", "model", "modelName"));
+    s().edit("エンティティの id を変更", (d) => renameEntityId(d, "Device", "Machine"));
+    expect(s().selection).toEqual({ kind: "entity", id: "Machine", field: "modelName" });
+    s().undo();
+    expect(s().selection).toEqual({ kind: "entity", id: "Device", field: "modelName" });
+    s().undo();
+    expect(s().selection).toEqual({ kind: "entity", id: "Device", field: "model" });
   });
 
   it("id の変更でない編集（ほかの画面の id の変更・追加・削除）では、覚えた場所と選択を付け替えない", () => {

@@ -6,6 +6,7 @@
  * - 画面ビューの中央: 「選ぶ」では押した部品を選び、「動かす」ではアプリが動く。左右の列の幅は仕切りで変わる
  * - 画面ビューの木: Box を畳む・開く、行と中央の部品が互いに光る、右クリックのメニューとキーで組み替える（ブラウザの戻る・ブックマークは起きない）
  * - 部品を足す・動かす: 「＋ 部品を追加…」の一覧を打って絞る、木の行を引いて動かす（Esc で取りやめる）
+ * - データの表: 矢印で移り、Enter で直し、Esc で取り消す（フォーカスと選ばれている文字）・足した行をそのまま埋める
  * - 画面ビューの右の列: 打ったままでも区分の見出しを 1 回で押せる・検証の行から畳んだ区分の中の欄が見える・アプリの state
  *
  *   pnpm --filter "./original-poc/**" build
@@ -452,6 +453,54 @@ try {
     (await p.locator(".notice").isVisible()) &&
       (await outline.getByText(/^(model|status)$/).count()) === 0 &&
       (await outline.getByText("ipAddress", { exact: true }).count()) === 1,
+  );
+
+  // データの表（キーだけで移る・直す・取り消す、行を足して埋める）
+  await view("データ").click();
+  const cell = (label) => p.getByLabel(label, { exact: true });
+  /** フォーカスのあるセルと、その中で選ばれている文字。 */
+  const editing = () =>
+    p.evaluate(() => {
+      const at = document.activeElement;
+      const text = at.value?.slice(at.selectionStart ?? 0, at.selectionEnd ?? 0);
+      return `${at.getAttribute("aria-label")}: ${text}`;
+    });
+  await p.getByRole("button", { name: "＋ 機器を追加" }).focus();
+  for (const key of ["Tab", "ArrowDown", "ArrowRight"]) await p.keyboard.press(key);
+  const moved = await editing();
+  await p.keyboard.type("AB-1");
+  await p.keyboard.press("Enter");
+  const entered = await editing();
+  for (const key of ["F2", "ArrowLeft", "x", "Escape"]) await p.keyboard.press(key);
+  const canceled = await editing();
+  await p.keyboard.press("F2");
+  await p.keyboard.type("0");
+  await p.keyboard.press("ArrowDown");
+  qa.check(
+    "データの表を、矢印で移り、打って置き換え、Enter で確定し、F2 で続きを打ち、Esc で取り消せる",
+    moved === "dev-002 の 型番: CS-9000" &&
+      entered === "dev-002 の 型番: AB-1" &&
+      canceled === entered &&
+      (await cell("dev-002 の 型番").inputValue()) === "AB-10" &&
+      (await editing()) === "dev-003 の 型番: ER-450",
+    [moved, entered, canceled, await editing()].join(" / "),
+  );
+  await p.locator(".entity-tree").getByRole("button", { name: "アラーム" }).click();
+  await p.getByRole("button", { name: "＋ アラームを追加" }).click();
+  const made = await focused();
+  await p.screenshot({ path: `${OUT_DIR}editor-data.png` });
+  const empty = await p.locator("tr.highlight .cell-error").count();
+  await cell("alm-011 の レベル").selectOption("warn");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.type("QA で足した行");
+  await p.keyboard.press("Tab");
+  qa.check(
+    "行を足すと、その最初のセルへ移る。必須の空のセルだけに印が付き、キーだけで埋められる",
+    made.startsWith("alm-011 の レベル") &&
+      empty === 2 &&
+      (await p.locator("tr.highlight .cell-error").count()) === 0 &&
+      (await cell("alm-011 の 内容").inputValue()) === "QA で足した行",
+    `${made} / ${empty}`,
   );
 
   // ヘッダーは、幅 960px（1920px の画面の半分）でも 1 段

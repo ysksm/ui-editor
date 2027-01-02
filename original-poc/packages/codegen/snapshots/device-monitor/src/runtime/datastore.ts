@@ -196,7 +196,7 @@ export function emptyRecord(entity: EntityDef): DataRecord {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
-/** 項目の値の型を調べ、合わなければ理由を返す（null は通す。必須の判定は呼び出し側）。 */
+/** 項目の値の型を調べ、合わなければ理由を返す（null と、日付の空の文字は通す。必須の判定は呼び出し側）。 */
 export function checkFieldValue(field: FieldDef, value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   switch (field.type) {
@@ -213,6 +213,7 @@ export function checkFieldValue(field: FieldDef, value: unknown): string | undef
     case "boolean":
       return typeof value === "boolean" ? undefined : "true / false ではありません";
     case "date":
+      if (value === "") return undefined;
       return typeof value === "string" && ISO_DATE.test(value) && !Number.isNaN(Date.parse(value))
         ? undefined
         : "日付（ISO 8601。例: 2026-10-23 / 2026-10-23T09:00:00Z）ではありません";
