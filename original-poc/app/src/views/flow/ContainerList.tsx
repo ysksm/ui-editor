@@ -1,7 +1,11 @@
 import type { Project } from "@ui-editor/poc-model";
+import { currentFrame } from "@ui-editor/poc-runtime";
 import { useEditor } from "../../state/store";
 
-/** 画面・ダイアログの一覧（FR-FLOW-01）。選ぶと右のパネルで編集する。 */
+/**
+ * 画面・ダイアログの一覧（FR-FLOW-01）。選ぶと右のパネルで編集する。
+ * プレビュー区画を開いている間は、区画が今いる画面・ダイアログに印を付ける（フロー図のノードの ● と同じ意味）。
+ */
 export function ContainerList({
   project,
   selected,
@@ -10,6 +14,9 @@ export function ContainerList({
   selected: string | undefined;
 }) {
   const select = useEditor((s) => s.select);
+  const here = useEditor((s) =>
+    s.previewOpen && s.runtime ? currentFrame(s.runtime)?.container : undefined,
+  );
   const entry = project.entry ?? project.screens[0]?.id;
   const item = (id: string, name: string, kind: "screen" | "dialog") => (
     <li key={id}>
@@ -25,8 +32,15 @@ export function ContainerList({
             </span>
           )}
           {name}
+          {/* 印は CSS で描く点（文字にしない）。ボタンの名前に混ざらないよう読み上げからも外す */}
+          {id === here && (
+            <span className="here-mark" aria-hidden="true" title="プレビューで今いる場所" />
+          )}
         </span>
-        <code className="muted">{id}</code>
+        {/* 長い id は 1 行に省略する（全文は title） */}
+        <code className="muted" title={id}>
+          {id}
+        </code>
       </button>
     </li>
   );

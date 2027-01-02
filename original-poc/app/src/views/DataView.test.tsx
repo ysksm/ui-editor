@@ -69,6 +69,61 @@ describe("データビュー", () => {
     ).toBe(true);
   });
 
+  it("弾かれて欄に残った値と理由は、上の行を消してもそのレコードの欄に残る（別のレコードへ移らない）", () => {
+    const store = renderData();
+    fireEvent.click(within(tree()).getByRole("button", { name: /メトリクス/ }));
+    fireEvent.change(screen.getByLabelText("追加先の機器"), { target: { value: "dev-005" } });
+    const add = screen.getByRole("button", { name: "＋ メトリクスを追加" });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    const cell = (id: string) => screen.getByLabelText(`${id} の 温度（℃）`) as HTMLInputElement;
+    const saved = () =>
+      (store.getState().project.data.Device![4]!.metrics as Record<string, unknown>[]).map((m) => [
+        m.id,
+        m.temperature ?? null,
+      ]);
+    // どちらも温度は空（保存されている値が同じ 2 つのレコード）
+    expect(saved().slice(-2)).toEqual([
+      ["met-016", null],
+      ["met-017", null],
+    ]);
+    fireEvent.change(cell("met-016"), { target: { value: "abc" } });
+    fireEvent.blur(cell("met-016"));
+    expect(screen.getByText("数値を入れてください")).toBeTruthy();
+
+    const expectDraftStays = () => {
+      expect(cell("met-016").value).toBe("abc");
+      expect(cell("met-016").getAttribute("aria-invalid")).toBe("true");
+      expect(cell("met-017").value).toBe("");
+      expect(cell("met-017").getAttribute("data-draft")).toBe("clean");
+      expect(cell("met-017").getAttribute("aria-invalid")).toBeNull();
+      expect(screen.getAllByText("数値を入れてください")).toHaveLength(1);
+    };
+    // 上の行を消す（下の行が 1 つずつ上にずれる）
+    fireEvent.click(screen.getByRole("button", { name: "met-015 を削除" }));
+    expect(screen.queryByLabelText("met-015 の 温度（℃）")).toBeNull();
+    expectDraftStays();
+    // 消したのを元に戻す（下へずれる）・やり直す（また上へずれる）
+    fireEvent.click(screen.getByRole("button", { name: "↶ 元に戻す" }));
+    expect(screen.getByLabelText("met-015 の 温度（℃）")).toBeTruthy();
+    expectDraftStays();
+    fireEvent.click(screen.getByRole("button", { name: "↷ やり直す" }));
+    expectDraftStays();
+    // 手前の機器に行が増えても同じ
+    fireEvent.change(screen.getByLabelText("追加先の機器"), { target: { value: "dev-001" } });
+    fireEvent.click(add);
+    expectDraftStays();
+
+    // 直して確定すると、打っていたレコードに入る
+    fireEvent.change(cell("met-016"), { target: { value: "25" } });
+    fireEvent.blur(cell("met-016"));
+    expect(saved().slice(-2)).toEqual([
+      ["met-016", 25],
+      ["met-017", null],
+    ]);
+    expect(screen.queryByText("数値を入れてください")).toBeNull();
+  });
+
   it("行を消すと入れ子の子も消え、何が消えたかを示す", () => {
     const store = renderData();
     fireEvent.click(screen.getByRole("button", { name: "dev-003 を削除" }));
@@ -78,6 +133,57 @@ describe("データビュー", () => {
     expect(screen.getByRole("status").textContent).toContain(
       "機器「エッジルーター 1F」（機器設定 1 件、メトリクス 3 件、アラーム 2 件も）を削除しました",
     );
+  });
+
+  it("行を消したあと、フォーカスは同じ位置に来た行の「削除」へ移る（最後の行を消したときは移さない）", () => {
+    renderData();
+    const remove = (id: string) => screen.getByRole("button", { name: `${id} を削除` });
+    // キーボードで押す（ボタンにフォーカスがある）
+    remove("dev-002").focus();
+    fireEvent.click(remove("dev-002"));
+    expect(document.activeElement).toBe(remove("dev-003"));
+    // 続けて押せる
+    fireEvent.click(document.activeElement!);
+    expect(screen.queryByRole("button", { name: "dev-003 を削除" })).toBeNull();
+    expect(document.activeElement).toBe(remove("dev-004"));
+    // 最後の行: 次の行が無いので、どこへも移さない（続けて押しても、ほかの行は消えない）
+    remove("dev-005").focus();
+    fireEvent.click(remove("dev-005"));
+    expect(document.activeElement).toBe(document.body);
+    // ボタンにフォーカスが無いとき（押してもフォーカスが移らないブラウザのマウス操作）は、何もしない
+    fireEvent.click(remove("dev-001"));
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole("button", { name: "dev-004 を削除" })).toBeTruthy();
+  });
+
+  it("ページをまたぐ削除: 次のページから繰り上がった行へ移り、ページが前へ戻るときは移さない", () => {
+    renderData();
+    fireEvent.click(screen.getByRole("button", { name: "サンプルデータを生成…" }));
+    const dialog = screen.getByRole("dialog", { name: "サンプルデータの生成" });
+    fireEvent.change(within(dialog).getByLabelText("アラームの件数"), { target: { value: "102" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "生成して置き換える" }));
+    fireEvent.click(within(tree()).getByRole("button", { name: /アラーム/ }));
+    const removes = () =>
+      within(screen.getByRole("table", { name: "アラーム のレコード" })).getAllByRole("button", {
+        name: /を削除$/,
+      });
+    // 1 ページ目（100 行）の最後の行: 2 ページ目の先頭が同じ位置に繰り上がる
+    expect(removes()).toHaveLength(100);
+    fireEvent.click(screen.getByRole("button", { name: "次 →" }));
+    const [first] = removes().map((b) => b.getAttribute("aria-label"));
+    fireEvent.click(screen.getByRole("button", { name: "← 前" }));
+    removes()[99]!.focus();
+    fireEvent.click(removes()[99]!);
+    expect(removes()).toHaveLength(100);
+    expect(document.activeElement).toBe(removes()[99]);
+    expect(removes()[99]!.getAttribute("aria-label")).toBe(first);
+    // 2 ページ目に残った 1 行: 消すと 1 ページ目へ戻る。その先頭の行へは移さない
+    fireEvent.click(screen.getByRole("button", { name: "次 →" }));
+    expect(removes()).toHaveLength(1);
+    removes()[0]!.focus();
+    fireEvent.click(removes()[0]!);
+    expect(removes()).toHaveLength(100);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("件数とシードを指定してサンプルデータを作る", () => {

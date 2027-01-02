@@ -1,11 +1,29 @@
-import { useEffect } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import {
+  commitFocusedDraft,
+  editorModalOpen,
+  escapeIsFree,
+  isCommittedField,
+  leavesUndoToBrowser,
+  rewindsCommittedField,
+} from "./components/form/draft";
 import { Header } from "./components/Header";
 import { IssuesPanel } from "./components/IssuesPanel";
 import { NoticeBar } from "./components/NoticeBar";
+import { PreviewResizer } from "./components/PreviewResizer";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { ViewNav } from "./components/ViewNav";
 import { PreviewPane } from "./preview/PreviewPane";
 import { fileActions } from "./state/file-actions";
+import { clampPreviewWidth, previewWidthRange } from "./state/preview-width";
 import { useEditor, useEditorStore, type ViewId } from "./state/store";
 import { DataView } from "./views/DataView";
 import { ErView } from "./views/ErView";
@@ -23,25 +41,85 @@ export function App() {
   const view = useEditor((s) => s.view);
   const previewOpen = useEditor((s) => s.previewOpen);
   useShortcuts();
+  usePickEscape();
   const View = VIEW_COMPONENTS[view];
   return (
     <div className="app">
       <Header />
       <NoticeBar />
-      <div className={previewOpen ? "body with-preview" : "body"}>
+      <Body pane={previewOpen ? <PreviewPane /> : null}>
         <ViewNav />
         <main className="main" key={view}>
-          <View />
+          <ViewErrorBoundary>
+            <View />
+          </ViewErrorBoundary>
         </main>
-        {previewOpen && <PreviewPane />}
-      </div>
+      </Body>
       <IssuesPanel />
       <ConfirmDialog />
     </div>
   );
 }
 
-/** Cmd/Ctrl + Z（元に戻す）・Shift + Cmd/Ctrl + Z / Ctrl + Y（やり直す）・Cmd/Ctrl + S（保存）。 */
+/**
+ * ビュー切替・メイン・プレビュー区画の並び。区画の幅（仕切りで変える）を見るのはここだけにして、
+ * 中身は外から受け取る（ドラッグで幅が変わるたびに、ビューや区画の中身を描き直さないように）。
+ */
+function Body({ pane, children }: { pane: ReactNode; children: ReactNode }) {
+  const chosen = useEditor((s) => s.previewWidth);
+  const setPreviewWidth = useEditor((s) => s.setPreviewWidth);
+  const [ref, bodyWidth] = useWidth<HTMLDivElement>();
+  // 決めた幅（ストア）は書き換えず、表示のときに今の窓へ収める（窓を広げれば元の幅に戻る）
+  const range = previewWidthRange(bodyWidth);
+  const width = clampPreviewWidth(chosen, bodyWidth);
+  // 区画の有無で子の並び（children・仕切り・区画の 3 つの位置）を変えない。
+  // 変えると、開閉のたびにビュー（children）が作り直されて、スクロール位置・図の表示位置・見本のレコードの選択が消える
+  return (
+    <div
+      className={pane ? "body with-preview" : "body"}
+      ref={ref}
+      style={pane ? ({ "--preview-width": `${width}px` } as CSSProperties) : undefined}
+    >
+      {children}
+      {pane ? (
+        <PreviewResizer
+          width={width}
+          min={range.min}
+          max={range.max}
+          onResize={(next) => {
+            const to = clampPreviewWidth(next, bodyWidth);
+            // 幅が動かない操作（上限での ← など）では、決めた幅を書き換えない
+            if (to !== width) setPreviewWidth(to);
+          }}
+        />
+      ) : null}
+      {pane}
+    </div>
+  );
+}
+
+/** 要素の幅（px）を測って追う。レイアウトの無い環境（単体テスト）では 0 のまま。 */
+function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+/**
+ * Cmd/Ctrl + Z（元に戻す）・Shift + Cmd/Ctrl + Z / Ctrl + Y（やり直す）・Cmd/Ctrl + S（保存）。
+ * 打ちかけの欄・複数行の欄・プレビューの中の欄では、Z / Y はブラウザの文字の取り消しに任せる（draft.ts）。
+ * エディタのモーダルが開いている間は、Z / Y でエディタの履歴を動かさない。
+ */
 function useShortcuts() {
   const store = useEditorStore();
   useEffect(() => {
@@ -50,22 +128,62 @@ function useShortcuts() {
       const key = e.key.toLowerCase();
       if (key === "s") {
         e.preventDefault();
+        // 打ちかけの欄は確定してから保存する（保存したファイルに打った文字が入るように）
+        const asked = store.getState().confirm;
+        commitFocusedDraft();
+        if (store.getState().confirm !== asked) {
+          // 確定が確認（id の変更など）を開いた。まだ入っていない変更を「保存しました」と言わない
+          store.getState().setNotice({
+            kind: "info",
+            text: "保存していません。確認に答えてから、もう一度保存してください",
+          });
+          return;
+        }
         void fileActions(store).save(e.shiftKey);
         return;
       }
-      const t = e.target as HTMLElement | null;
-      // 入力欄の中では、ブラウザの文字の取り消しに任せる
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      if (key === "z") {
+      if (key !== "z" && key !== "y") return;
+      if (leavesUndoToBrowser(e.target)) return;
+      // モーダル（確認・「ER から画面を生成…」など）の間は何もしない。ブラウザにも渡さない
+      // （モーダルの下でプロジェクトが変わる・ブラウザの取り消しが後ろの欄へ向かう、のどちらも起こさない）
+      if (editorModalOpen()) {
         e.preventDefault();
-        if (e.shiftKey) store.getState().redo();
-        else store.getState().undo();
-      } else if (key === "y") {
-        e.preventDefault();
-        store.getState().redo();
+        return;
       }
+      const redo = key === "y" || e.shiftKey;
+      // 確定済みの欄で、エディタにやり直すものが無ければブラウザに任せる
+      // （打ちかけを取り消して確定済みに戻った欄で、取り消した文字をやり直しで戻せるように）
+      if (redo && isCommittedField(e.target) && store.getState().history.future.length === 0)
+        return;
+      e.preventDefault();
+      if (redo) store.getState().redo();
+      else store.getState().undo();
+    };
+    // ブラウザの取り消しが、ほかの確定済みの欄に届いたら止める（その欄の表示だけが保存値とずれるため）
+    const onBeforeInput = (e: InputEvent) => {
+      if (rewindsCommittedField(e)) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("beforeinput", onBeforeInput);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeinput", onBeforeInput);
+    };
+  }, [store]);
+}
+
+/**
+ * Esc で、プレビューの「部品を選ぶ」を切に戻す。
+ * モーダルが開いている間・打ちかけの欄にいる間（その Escape は値を戻す）は何もしない（draft.ts の escapeIsFree）。
+ * capture で受ける: 欄の Escape の処理が先に走ると、欄が打ちかけだったことが分からなくなる。
+ */
+function usePickEscape() {
+  const store = useEditorStore();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (store.getState().picking && escapeIsFree(e)) store.getState().setPicking(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [store]);
 }

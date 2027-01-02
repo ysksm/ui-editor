@@ -97,7 +97,8 @@ export function fileActions(store: EditorStore) {
           e instanceof CodeExportError
             ? `コードを書き出せません:\n${summarize(e.problems)}`
             : `コードを書き出せません: ${(e as Error).message}`;
-        s().setNotice({ kind: "error", text });
+        // 今のプロジェクトについての知らせ。直したら（プロジェクトが変わったら）消える
+        s().setNotice({ kind: "error", text, about: "project" });
       }
     },
   };

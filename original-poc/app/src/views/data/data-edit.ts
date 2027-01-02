@@ -42,6 +42,20 @@ export function describeChanges(project: Project, changes: readonly DataChange[]
   return tail ? `${head}（${tail}も）` : head;
 }
 
+/**
+ * 表の行の key（React が行を見分ける名前）。レコードの主キーで見分ける。
+ * 並びの添字で見分けると、上の行を消す・戻すで行がずれたときに、欄に残した打ちかけと理由が別のレコードへ移る。
+ * 主キーが空・重複のレコード（データの不備）は、同じ主キーの中での順番で見分ける。
+ */
+export function recordRowKeys(ids: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return ids.map((id) => {
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    return `${n}:${id}`;
+  });
+}
+
 /** 検証の問題を「data の中の場所（formatPath）」→ メッセージにまとめる（セルの強調用）。 */
 export function dataIssueMap(issues: readonly Issue[]): Map<string, Issue[]> {
   const out = new Map<string, Issue[]>();

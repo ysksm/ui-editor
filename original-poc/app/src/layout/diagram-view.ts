@@ -1,0 +1,141 @@
+/**
+ * フロー図・ER 図の表示位置（React Flow の viewport）の世話。
+ * - 図の領域の幅が変わったとき（プレビュー区画の開閉・仕切り・窓の幅）、利用者が自分でズーム・移動していなければ、全体を合わせ直す
+ * - プレビューの現在地のノードが見えている範囲の外なら、縮尺を変えずに視界へ入れる
+ *
+ * ここには判断と計算だけを置く（React Flow に触るのは useDiagramView.ts。こちらは単体テストする）。
+ */
+
+/** 図の表示位置。React Flow の viewport と同じ形（x・y は図の領域の左上からの px、zoom は倍率）。 */
+export interface DiagramView {
+  x: number;
+  y: number;
+  zoom: number;
+}
+export interface DiagramSize {
+  width: number;
+  height: number;
+}
+/** 図の座標での四角（ノード）。 */
+export interface DiagramBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 全体を合わせるときの余白と倍率の上限。最初の表示・整列・全体表示ボタン・合わせ直しで同じにする。 */
+export const FIT_VIEW = { padding: 0.2, maxZoom: 1 } as const;
+/** 視界へ入れるときに、図の領域の端との間に空ける幅（px）。 */
+export const REVEAL_MARGIN = 24;
+/** これ以下の動き（空の所をクリックしたときの手ぶれ）は、利用者が図を動かしたことにしない（px）。 */
+export const MOVE_SLOP = 4;
+
+/** 端数の誤差で「はみ出している」としないための幅（px）。 */
+const EPSILON = 0.5;
+
+/** 1 つの軸で、見えている範囲（0〜extent）へ入れるための移動量。全部見えていれば 0。 */
+function shiftIntoView(start: number, length: number, extent: number, margin: number): number {
+  const end = start + length;
+  if (start >= -EPSILON && end <= extent + EPSILON) return 0;
+  // 範囲より大きいものは、先頭（左・上）を合わせる
+  if (length >= extent) return -start;
+  // 端との間は空ける。空けきれない狭さなら、空けられる分だけ
+  const gap = Math.min(margin, (extent - length) / 2);
+  return start < 0 ? gap - start : extent - gap - end;
+}
+
+/**
+ * 四角（ノード）が図の領域に全部は入っていないとき、縮尺を変えずに、いちばん小さい移動で入れた表示位置を返す。
+ * 全部見えていれば undefined（動かさない。端に寄っていても動かさない）。
+ */
+export function panIntoView(
+  view: DiagramView,
+  size: DiagramSize,
+  box: DiagramBox,
+  margin = REVEAL_MARGIN,
+): DiagramView | undefined {
+  const dx = shiftIntoView(box.x * view.zoom + view.x, box.width * view.zoom, size.width, margin);
+  const dy = shiftIntoView(box.y * view.zoom + view.y, box.height * view.zoom, size.height, margin);
+  if (dx === 0 && dy === 0) return undefined;
+  return { x: view.x + dx, y: view.y + dy, zoom: view.zoom };
+}
+
+/** 図を実際に動かすもの（React Flow）。 */
+export interface ViewDriver {
+  /** 全体を合わせ直す（その場で。アニメーションはしない）。 */
+  fit(): void;
+  /** そのノードが見えている範囲の外なら、縮尺を変えずに視界へ入れる。 */
+  reveal(id: string): void;
+}
+
+/** 図の今の状態。 */
+export interface DiagramState {
+  /** 図の領域の幅（px）。まだ測れていなければ 0。 */
+  width: number;
+  /** ノードの寸法が測れているか。 */
+  ready: boolean;
+  /** プレビューの現在地のノード。 */
+  current?: string;
+}
+
+export interface ViewKeeper {
+  /** 図の状態を伝える。変わっていなければ何もしないので、描画のたびに呼んでよい。 */
+  sync(state: DiagramState): void;
+  /** 表示位置が動き始めた（byUser: 利用者のドラッグ・ホイールなど。プログラムからなら false）。 */
+  moveStart(byUser: boolean, view: DiagramView): void;
+  /** 表示位置が動いた。 */
+  move(byUser: boolean, view: DiagramView): void;
+  /** 利用者がボタンで拡大・縮小した。 */
+  touch(): void;
+  /** 全体表示に戻した（全体表示ボタン・整列）。 */
+  reset(): void;
+  /** 利用者が自分でズーム・移動したか（したら、幅が変わっても合わせ直さない）。 */
+  readonly touched: boolean;
+}
+
+/**
+ * 「合わせ直すか」「現在地を視界へ入れるか」を決める。
+ * 幅だけを見る（高さは見ない。お知らせや検証パネルの開閉で図が動かないように）。
+ */
+export function createViewKeeper(driver: ViewDriver): ViewKeeper {
+  let touched = false;
+  /** 動き始めたときの表示位置。 */
+  let from: DiagramView | undefined;
+  let seenWidth: number | undefined;
+  let seenCurrent: string | undefined;
+
+  return {
+    get touched() {
+      return touched;
+    },
+    sync({ width, ready, current }) {
+      // 寸法が測れるまで待つ（測れたときに、待っていた分をまとめて見る）
+      if (!ready || width <= 0) return;
+      // 最初の 1 回は合わせない（React Flow が最初の表示で合わせている）
+      const first = seenWidth === undefined;
+      const resized = !first && width !== seenWidth;
+      const moved = current !== seenCurrent;
+      seenWidth = width;
+      seenCurrent = current;
+      if (resized && !touched) driver.fit();
+      // 合わせ直しても入らないことがある（倍率の下限）ので、その後で見る
+      if (current !== undefined && (first || resized || moved)) driver.reveal(current);
+    },
+    moveStart(_byUser, view) {
+      from = view;
+    },
+    move(byUser, view) {
+      if (!byUser || touched) return;
+      const start = from ?? view;
+      touched =
+        view.zoom !== start.zoom || Math.hypot(view.x - start.x, view.y - start.y) > MOVE_SLOP;
+    },
+    touch() {
+      touched = true;
+    },
+    reset() {
+      touched = false;
+    },
+  };
+}

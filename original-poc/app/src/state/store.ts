@@ -1,9 +1,22 @@
 import { checkProject, type Issue, type Project } from "@ui-editor/poc-model";
-import { start, type RuntimeState } from "@ui-editor/poc-runtime";
-import { createContext, useContext } from "react";
+import { resetData, start, startAt, type RuntimeState } from "@ui-editor/poc-runtime";
+import { freeze } from "immer";
+import { createContext, useContext, useMemo } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { FileHandle } from "./files";
+import { newFailures } from "../preview/failure";
 import { applyEdit, EMPTY_HISTORY, redo, undo, type History, type Recipe } from "./history";
+import { baseAfterOperation, followProject, type PreviewData } from "./preview-sync";
+import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
+import {
+  placeAfterRename,
+  placeOfSelection,
+  placeOnEnter,
+  renamedContainer,
+  resolveScreenPlace,
+  selectionAfterRename,
+  type ScreenPlace,
+} from "./screen-place";
 
 export type ViewId = "er" | "data" | "flow" | "screen";
 
@@ -34,6 +47,12 @@ export interface FileInfo {
 export interface Notice {
   kind: "info" | "error";
   text: string;
+  /**
+   * 何についての知らせか。付けたお知らせは、その相手が変わったら消す（言っている状態がもう無いので）:
+   * "project" はプロジェクトが変わったら、"preview-data" はプロジェクトか区画のデータが変わったら。
+   * 付けないお知らせは、× を押すか次のお知らせが出るまで残る。
+   */
+  about?: "project" | "preview-data";
 }
 
 export interface ConfirmRequest {
@@ -59,12 +78,55 @@ export interface EditorState {
   previewOpen: boolean;
   /** プレビューの実行状態（開いていない・まだ始めていないなら null）。 */
   runtime: RuntimeState | null;
+  /**
+   * runtime がデータを取った時点の project.data（参照で比べる）。プレビューはサンプルデータの写しで動くので、
+   * 写した後にサンプルデータが変わったことを、これとの違いで知る（state/preview-sync.ts）。
+   */
+  previewBase: PreviewData | null;
+  /**
+   * 区画のデータをサンプルデータにした（昇格した）ときに、置き換えられたほうのサンプルデータ
+   * （昇格を元に戻したことを見分ける。state/preview-sync.ts の PreviewLink.prior）。
+   */
+  previewPrior: PreviewData | null;
+  /**
+   * 最初の画面から始めたまま、区画でまだ何も操作していないか（していなければ、画面を作った・消したときに始め直せる）。
+   * 「データをリセット」は操作に数えない（画面を動かさない）。
+   */
+  previewUntouched: boolean;
+  /** 区画の直前の操作で失敗したアクションの文（帯で出す。空なら出さない。次の操作がうまくいけば空に戻る）。 */
+  previewFailure: readonly string[];
+  /** ログを閉じている間に失敗が記録されたか（ログのボタンの印。ログを開くと消える）。 */
+  previewUnread: boolean;
+  /** 区画のログを開いているか（区画を閉じると閉じる）。 */
+  previewLogOpen: boolean;
+  /**
+   * プレビュー区画の幅（px）。利用者が仕切りで決めた値をそのまま持つ。
+   * 今の窓に合わせて収めるのは表示のとき（preview-width.ts の clampPreviewWidth）。ファイルには書かない。
+   */
+  previewWidth: number;
+  /**
+   * 画面ビューの「この画面のプレビュー」を開いているか。null は自動（samplePreviewShown）。
+   * 利用者が切り替えたら、その選択を保つ（表示の好みなのでファイルには書かない）。
+   */
+  samplePreviewOpen: boolean | null;
+  /**
+   * 画面ビューで最後に開いていた画面・部品（selection とは別。ほかのビューで別のものを選んでも残る）。
+   * 画面ビューにいる間の選択と、画面ビューへ切り替えたときの選択で書き換える。開く場所は screen-place.ts が決める
+   * （画面ビューへ入るときは placeOnEnter: 同じ画面・ダイアログを選んで戻っただけなら、選んでいた部品を残す）。
+   * 画面・ダイアログの id が変わったら、新しい id へ付け替える（changed）。
+   */
+  screenPlace: ScreenPlace | null;
+  /**
+   * 「部品を選ぶ」が入か（区画と「この画面のプレビュー」で共通）。
+   * 入の間は、プレビューの中を押してもアクションを走らせず、その位置の部品を選ぶ。
+   */
+  picking: boolean;
 
   /** 編集操作を適用する（Undo できる）。操作が Error を投げたら何も変えずに通知に出し、false を返す。 */
   edit: (label: string, recipe: Recipe) => boolean;
   undo: () => void;
   redo: () => void;
-  /** プロジェクトを入れ替える（新規・開く）。履歴は消す。 */
+  /** プロジェクトを入れ替える（新規・開く）。履歴は消す。渡したプロジェクトは、その場で凍る（frozen）。 */
   replaceProject: (project: Project, file: FileInfo | null, options?: { dirty?: boolean }) => void;
   markSaved: (file: FileInfo) => void;
   setView: (view: ViewId) => void;
@@ -78,26 +140,134 @@ export interface EditorState {
   toggleIssues: (open?: boolean) => void;
   /** プレビューを開閉する。開くときにまだ始めていなければ最初の画面から始める。 */
   togglePreview: (open?: boolean) => void;
-  /** プレビューの状態を置き換える（イベントの実行結果）。 */
+  /** プレビューの状態を置き換える（イベントの実行結果）。その操作で失敗が記録されていれば、帯と印に出す。 */
   setRuntime: (runtime: RuntimeState) => void;
   /** 最初の画面からやり直す。 */
   restartPreview: () => void;
+  /** プレビューで変えたデータを、今のサンプルデータに戻す（選択も外れる。画面はそのまま）。 */
+  resetPreviewData: () => void;
+  /** プレビューのデータを、今のサンプルデータに置き換える（画面・選択・入力中の値は残す）。 */
+  reloadPreviewData: () => void;
+  /** 失敗の帯を消す。 */
+  dismissPreviewFailure: () => void;
+  /** 区画のログを開く・閉じる。 */
+  setPreviewLogOpen: (open: boolean) => void;
+  /** 「この画面のプレビュー」を開く・畳む（利用者の選択として覚える）。 */
+  setSamplePreviewOpen: (open: boolean) => void;
+  /** プレビュー区画の幅を決める（利用者の選択として覚える）。 */
+  setPreviewWidth: (width: number) => void;
+  /** 「部品を選ぶ」を入・切にする。 */
+  setPicking: (on: boolean) => void;
+  /**
+   * その画面・ダイアログからプレビューを始める（区画が閉じていれば開く）。
+   * ダイアログなら、下の画面なしでダイアログだけを開く。
+   */
+  startPreviewAt: (container: string, params?: Readonly<Record<string, unknown>>) => void;
+  /**
+   * 画面ビューを開いて、その画面・ダイアログ（と部品）を選ぶ。
+   * 部品を渡さず、最後に開いていた場所が同じ画面なら、そのとき選んでいた部品を選び直す（placeOnEnter）。
+   */
+  openInScreenView: (container: string, node?: string) => void;
+}
+
+/**
+ * 画面ビューの「この画面のプレビュー」を開いて見せるか。
+ * 利用者が切り替えていなければ、プレビュー区画を開いていない間だけ開く（同じ画面のプレビューを 2 つ並べない）。
+ */
+export function samplePreviewShown(
+  state: Pick<EditorState, "samplePreviewOpen" | "previewOpen">,
+): boolean {
+  return state.samplePreviewOpen ?? !state.previewOpen;
 }
 
 export type EditorStore = StoreApi<EditorState>;
 
 export interface InitialState {
+  /** 最初のプロジェクト。渡したものは、その場で凍る（frozen）。 */
   project: Project;
   file?: FileInfo | null;
   dirty?: boolean;
   view?: ViewId;
   notice?: Notice | null;
+  /** 前に決めたプレビュー区画の幅（ブラウザに覚えていたもの）。 */
+  previewWidth?: number | undefined;
+}
+
+/** 失敗なし（同じ配列を使い回して、失敗が無い間に区画を描き直させない）。 */
+const NO_FAILURE: readonly string[] = [];
+
+/** プレビューをまだ始めていないときの状態。 */
+const NOT_BEGUN = {
+  runtime: null,
+  previewBase: null,
+  previewPrior: null,
+  previewUntouched: false,
+  previewFailure: NO_FAILURE,
+  previewUnread: false,
+} satisfies Partial<EditorState>;
+
+/** プレビューを始めた・始め直したときの状態（どのデータから始めたかを覚え、前の失敗の帯と印は消す）。 */
+function begun(project: Project, runtime: RuntimeState, untouched: boolean) {
+  return {
+    ...NOT_BEGUN,
+    runtime,
+    previewBase: project.data,
+    previewUntouched: untouched,
+  } satisfies Partial<EditorState>;
+}
+
+/**
+ * プロジェクトが変わった（編集・元に戻す・やり直す）ときに入れ替える状態。
+ * 同じ set の中で、区画の実行状態にも追いかけさせる（preview-sync.ts。区画を閉じている間の編集もここで拾う）。
+ */
+function changed(s: EditorState, r: { project: Project; history: History }) {
+  const link = followProject(
+    {
+      runtime: s.runtime,
+      base: s.previewBase,
+      untouched: s.previewUntouched,
+      prior: s.previewPrior,
+    },
+    r.project,
+    s.project.data,
+  );
+  // 画面・ダイアログの id が変わった（フローのパネルでの変更と、その元に戻す・やり直す）: 選択と、画面ビューが覚えた場所は
+  // 古い id を指したままになるので、新しい id へ付け替える（付け替えないと、画面ビューが先頭の画面を開く）
+  const renamed = renamedContainer(s.project, r.project);
+  return {
+    project: r.project,
+    history: r.history,
+    issues: checkProject(r.project),
+    dirty: true,
+    runtime: link.runtime,
+    previewBase: link.base,
+    previewPrior: link.prior ?? null,
+    previewUntouched: link.untouched,
+    ...(renamed && {
+      selection: selectionAfterRename(s.selection, renamed),
+      screenPlace: placeAfterRename(s.screenPlace, renamed),
+    }),
+  } satisfies Partial<EditorState>;
+}
+
+/**
+ * ストアに入れるプロジェクトを、深く凍らせる（その場で凍らせて、同じものを返す）。
+ *
+ * プロジェクトを変えるのは edit だけ（履歴・未保存の印・検証はそこで付く）。編集した後のプロジェクトは immer が凍らせているが、
+ * 読み込んだばかりのもの（起動・開く・新規・題材）は凍っていない。そのまま式を評価すると、配列をその場で書き換える式
+ * （`{{ data.Device.sort(…) }}` など。式の検査 = node-check と、プレビュー）が、画面を開いただけでサンプルデータを
+ * 並べ替える（履歴にも未保存の印にも出ないまま、保存するファイルが変わる）。
+ * 入口で凍らせておけば、書き換えは例外になって、式の誤りとして見える（最初の編集の前でも後でも、同じ結果になる）。
+ */
+function frozen(project: Project): Project {
+  return freeze(project, true);
 }
 
 export function createEditorStore(initial: InitialState): EditorStore {
-  return createStore<EditorState>()((set, get) => ({
-    project: initial.project,
-    issues: checkProject(initial.project),
+  const first = frozen(initial.project);
+  const store = createStore<EditorState>()((set, get) => ({
+    project: first,
+    issues: checkProject(first),
     history: EMPTY_HISTORY,
     file: initial.file ?? null,
     dirty: initial.dirty ?? false,
@@ -107,7 +277,12 @@ export function createEditorStore(initial: InitialState): EditorStore {
     confirm: null,
     issuesOpen: false,
     previewOpen: false,
-    runtime: null,
+    ...NOT_BEGUN,
+    previewLogOpen: false,
+    previewWidth: initial.previewWidth ?? PREVIEW_WIDTH_DEFAULT,
+    samplePreviewOpen: null,
+    screenPlace: null,
+    picking: false,
 
     edit: (label, recipe) => {
       const { project, history } = get();
@@ -121,22 +296,23 @@ export function createEditorStore(initial: InitialState): EditorStore {
         return false;
       }
       if (!r) return true;
-      set({ project: r.project, history: r.history, issues: checkProject(r.project), dirty: true });
+      set(changed(get(), r));
       return true;
     },
     undo: () => {
       const { project, history } = get();
       const r = undo(project, history);
       if (!r) return;
-      set({ project: r.project, history: r.history, issues: checkProject(r.project), dirty: true });
+      set(changed(get(), r));
     },
     redo: () => {
       const { project, history } = get();
       const r = redo(project, history);
       if (!r) return;
-      set({ project: r.project, history: r.history, issues: checkProject(r.project), dirty: true });
+      set(changed(get(), r));
     },
-    replaceProject: (project, file, options = {}) =>
+    replaceProject: (loaded, file, options = {}) => {
+      const project = frozen(loaded);
       set({
         project,
         issues: checkProject(project),
@@ -145,11 +321,23 @@ export function createEditorStore(initial: InitialState): EditorStore {
         dirty: options.dirty ?? false,
         selection: null,
         confirm: null,
-        runtime: get().previewOpen ? start(project) : null,
-      }),
+        ...(get().previewOpen ? begun(project, start(project), true) : NOT_BEGUN),
+        screenPlace: null,
+        picking: false,
+      });
+    },
     markSaved: (file) => set({ file, dirty: false }),
-    setView: (view) => set({ view }),
-    select: (selection) => set({ selection }),
+    setView: (view) =>
+      set((s) => ({
+        view,
+        screenPlace:
+          view === "screen" ? placeOnEnter(s.project, s.selection, s.screenPlace) : s.screenPlace,
+      })),
+    select: (selection) =>
+      set((s) => ({
+        selection,
+        screenPlace: s.view === "screen" ? remembered(s, selection) : s.screenPlace,
+      })),
     setNotice: (notice) => set({ notice }),
     confirmDiscard: (text, okLabel, onOk) => {
       if (!get().dirty) onOk();
@@ -159,15 +347,101 @@ export function createEditorStore(initial: InitialState): EditorStore {
     closeConfirm: () => set({ confirm: null }),
     toggleIssues: (open) => set((s) => ({ issuesOpen: open ?? !s.issuesOpen })),
     togglePreview: (open) => {
-      const next = open ?? !get().previewOpen;
-      set({
-        previewOpen: next,
-        runtime: next ? (get().runtime ?? start(get().project)) : get().runtime,
-      });
+      const s = get();
+      const next = open ?? !s.previewOpen;
+      // 閉じても実行状態は残す（開き直すと続きから）。ログは閉じる
+      if (!next) set({ previewOpen: false, previewLogOpen: false });
+      else if (s.runtime) set({ previewOpen: true });
+      else set({ previewOpen: true, ...begun(s.project, start(s.project), true) });
     },
-    setRuntime: (runtime) => set({ runtime }),
-    restartPreview: () => set({ runtime: start(get().project) }),
+    setRuntime: (runtime) =>
+      set((s) => {
+        const failed = s.runtime ? newFailures(s.runtime, runtime) : [];
+        return {
+          runtime,
+          previewBase: baseAfterOperation(
+            { runtime: s.runtime, base: s.previewBase },
+            runtime,
+            s.project.data,
+          ),
+          previewUntouched: false,
+          previewFailure: failed.length > 0 ? failed : NO_FAILURE,
+          previewUnread: s.previewUnread || (failed.length > 0 && !s.previewLogOpen),
+        };
+      }),
+    restartPreview: () => set((s) => begun(s.project, start(s.project), true)),
+    resetPreviewData: () =>
+      set((s) =>
+        s.runtime
+          ? {
+              // 画面は動かさないので、「まだ何も操作していない」はそのまま（最初の画面の作成・id の変更に付いていける）
+              runtime: resetData(s.project, s.runtime),
+              previewBase: s.project.data,
+              previewPrior: null,
+              previewFailure: NO_FAILURE,
+            }
+          : {},
+      ),
+    reloadPreviewData: () =>
+      set((s) =>
+        s.runtime
+          ? {
+              runtime: { ...s.runtime, data: s.project.data },
+              previewBase: s.project.data,
+              previewPrior: null,
+            }
+          : {},
+      ),
+    dismissPreviewFailure: () => set({ previewFailure: NO_FAILURE }),
+    setPreviewLogOpen: (open) =>
+      set((s) => ({ previewLogOpen: open, previewUnread: open ? false : s.previewUnread })),
+    setSamplePreviewOpen: (open) => set({ samplePreviewOpen: open }),
+    setPreviewWidth: (width) => {
+      if (Number.isFinite(width)) set({ previewWidth: Math.round(width) });
+    },
+    setPicking: (on) => set({ picking: on }),
+    startPreviewAt: (container, params) =>
+      set((s) => ({
+        previewOpen: true,
+        ...begun(s.project, startAt(s.project, container, params), false),
+      })),
+    openInScreenView: (container, node) =>
+      set((s) => {
+        const asked: Selection =
+          node === undefined
+            ? { kind: "container", id: container }
+            : { kind: "node", container, node };
+        // 頼まれた場所は必ず場所を指すので、返るのはその画面・ダイアログ（と、残す部品）
+        const place = placeOnEnter(s.project, asked, s.screenPlace) ?? { container };
+        const selection: Selection =
+          place.node === undefined
+            ? { kind: "container", id: place.container }
+            : { kind: "node", container: place.container, node: place.node };
+        return { view: "screen", selection, screenPlace: place };
+      }),
   }));
+  // 相手のあるお知らせ（about）を、その相手が変わったら消す。消すのはここ 1 か所:
+  // 同じお知らせが出たままでプロジェクトが変わったら（編集・元に戻す・やり直し・入れ替え）、
+  // 言っている状態はもう無い（直した後も「書き出せません」が残ると、まだ直っていないように読める）。
+  // 区画のデータについてのお知らせは、区画のデータが変わっても（読み直す・データをリセット・区画での操作）消す。
+  // プロジェクトと同時に出たお知らせ（お知らせが入れ替わった）は、今の状態についての知らせなので消さない
+  store.subscribe((state, prev) => {
+    const notice = state.notice;
+    if (!notice?.about || notice !== prev.notice) return;
+    const changed =
+      state.project !== prev.project ||
+      (notice.about === "preview-data" && state.runtime?.data !== prev.runtime?.data);
+    if (changed) store.setState({ notice: null });
+  });
+  return store;
+}
+
+/** 選択が画面ビューの場所を指していればそこを、指していなければ今覚えている場所を返す。 */
+function remembered(
+  state: Pick<EditorState, "project" | "screenPlace">,
+  selection: Selection,
+): ScreenPlace | null {
+  return placeOfSelection(state.project, selection) ?? state.screenPlace;
 }
 
 export const EditorContext = createContext<EditorStore | null>(null);
@@ -180,4 +454,18 @@ export function useEditorStore(): EditorStore {
 
 export function useEditor<T>(selector: (state: EditorState) => T): T {
   return useStore(useEditorStore(), selector);
+}
+
+/**
+ * 画面ビューで開く場所（選択 → 最後に開いていた場所 → 先頭の画面の順。screen-place.ts）。
+ * 画面ビューと、区画の選択の枠が、同じ場所を読むために使う。
+ */
+export function useScreenPlace(): ScreenPlace | undefined {
+  const project = useEditor((s) => s.project);
+  const selection = useEditor((s) => s.selection);
+  const remembered = useEditor((s) => s.screenPlace);
+  return useMemo(
+    () => resolveScreenPlace(project, selection, remembered),
+    [project, selection, remembered],
+  );
 }
