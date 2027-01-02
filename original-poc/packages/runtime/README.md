@@ -9,13 +9,14 @@ let rt = start(project); // 最初の画面を開き、mount を実行
 rt = fireEvent(project, rt, { frameId: currentFrame(rt)!.id, node: "toDevices", event: "click" });
 ```
 
-| export                                                  | 内容                                                                                      |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `start` / `resetData`                                   | 最初の画面から始める・データを元のサンプルデータに戻す                                    |
-| `fireEvent` / `runActions` / `back`                     | ノードのイベント → アクションの実行・戻る                                                 |
-| `currentFrame` / `currentScreen` / `findFrame`          | 開いている画面・ダイアログ                                                                |
-| `scopeFor` / `evaluate` / `resolve`                     | 描画用のスコープと式の評価（`@ui-editor/runtime` の `evaluateTemplate` / `resolveValue`） |
-| `frameRecord` / `selectedRecords` / `requiresSatisfied` | 画面のレコード、選択中のレコード、`Button.requires`                                       |
+| export                                                  | 内容                                                                                                                                              |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start` / `resetData`                                   | 最初の画面から始める・データを元のサンプルデータに戻す                                                                                            |
+| `fireEvent` / `runActions` / `back`                     | ノードのイベント → アクションの実行・戻る                                                                                                         |
+| `currentFrame` / `currentScreen` / `findFrame`          | 開いている画面・ダイアログ                                                                                                                        |
+| `scopeFor` / `evaluate` / `resolve`                     | 描画用のスコープと式の評価（`@ui-editor/runtime` の `evaluateTemplate` / `resolveValue`）                                                         |
+| `frameRecord` / `selectedRecords` / `requiresSatisfied` | 画面のレコード、選択中のレコード、`Button.requires`                                                                                               |
+| `checkExpressions`                                      | 式そのものの誤り（構文・使えない書き方・その場所に無い名前）を、全部の画面・ダイアログから集める（評価はしない。結果は poc-model の検証と同じ形） |
 
 ## 状態
 

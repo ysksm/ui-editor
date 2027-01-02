@@ -1,5 +1,4 @@
 import {
-  checkProject,
   containers,
   findContainer,
   findNode,
@@ -12,6 +11,7 @@ import { startAt } from "@ui-editor/poc-runtime";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../../example";
 import { sampleKey, sampleRecords } from "../../preview/sample-record";
+import { projectIssues } from "../../state/project-issues";
 import { createEditorStore } from "../../state/store";
 import {
   eventMessage,
@@ -36,7 +36,7 @@ function check(project: Project, cid: string, sampleId?: string): NodeChecks {
   const sample = sampleRecords(project, c);
   const first = sample?.records[0];
   const id = sampleId ?? (sample && first ? sampleKey(sample, first) : "");
-  return nodeChecks(project, c, checkProject(project), sample, id);
+  return nodeChecks(project, c, projectIssues(project), sample, id);
 }
 
 /** 読みやすい形（部品 → 項目 → 種類 → 文）にする。空の種類は省く。 */
@@ -46,7 +46,7 @@ function plain(checks: NodeChecks) {
     out[id] = {};
     for (const [field, c] of fields) {
       out[id][field] = {};
-      for (const kind of ["problems", "errors", "notes"] as const)
+      for (const kind of ["problems", "notes"] as const)
         if (c[kind].length > 0) out[id][field][kind] = c[kind].map((l) => l.text);
     }
   }
@@ -56,7 +56,7 @@ function plain(checks: NodeChecks) {
 describe("nodeChecks: 誤検出が無い", () => {
   /** 全部の画面・ダイアログを、表示するデータを 1 件ずつ替えて（レコードなしも）調べる。 */
   function all(project: Project) {
-    const issues = checkProject(project);
+    const issues = projectIssues(project);
     const seen: string[] = [];
     for (const ref of containers(project)) {
       const sample = sampleRecords(project, ref.container);
@@ -84,7 +84,7 @@ describe("nodeChecks: 誤検出が無い", () => {
     delete project.entry;
     for (const e of project.entities) generateScreens(project, e.id);
     expect(containers(project).length).toBe(project.entities.length * 4);
-    expect(checkProject(project).filter((i) => i.severity === "error")).toEqual([]);
+    expect(projectIssues(project).filter((i) => i.severity === "error")).toEqual([]);
     all(project);
     // ストアに入れたもの（深く凍っている）でも
     all(createEditorStore({ project }).getState().project);
@@ -99,7 +99,7 @@ describe("nodeChecks: 誤検出が無い", () => {
     expect(all(store.getState().project)).toHaveLength(2 + 6 * 3);
   });
 
-  it("repeat を持つ部品と、その子孫は評価しない（as の名前がスコープに無いので、評価すると偽の誤りになる）", () => {
+  it("repeat を持つ部品と、その子孫は評価しない（1 件分の名前が、画面のスコープに無い）。式そのものの誤りは出す", () => {
     const project = loadExample();
     container(project, "dashboard").root!.children!.push({
       id: "list",
@@ -117,45 +117,57 @@ describe("nodeChecks: 誤検出が無い", () => {
       ],
     });
     expect(plain(check(project, "dashboard"))).toEqual({});
-    // repeat そのものの式（each・key）も評価しない
-    findNode(container(project, "dashboard").root, "list")!.repeat!.each = "{{ nope }}";
+    // 中の 1 件だけで取れない値は、注記にもしない
+    findNode(container(project, "dashboard").root, "deep")!.props!.text = "{{ item.a.b.c }}";
     expect(plain(check(project, "dashboard"))).toEqual({});
-    // repeat の外の兄弟は評価する
+    findNode(container(project, "dashboard").root, "list")!.repeat!.each = "{{ nope }}";
+    findNode(container(project, "dashboard").root, "deep")!.props!.text = "{{ itm.name }}";
+    expect(plain(check(project, "dashboard"))).toEqual({
+      list: { repeat: { problems: ["nope は定義されていません"] } },
+      deep: { "props.text": { problems: ["itm は定義されていません"] } },
+    });
+    findNode(container(project, "dashboard").root, "list")!.repeat!.each = "{{ data.Device }}";
+    findNode(container(project, "dashboard").root, "deep")!.props!.text = "{{ item.name }}";
+    // repeat の外の兄弟には、その名前が無い
     container(project, "dashboard").root!.children!.push({
       id: "outside",
       type: "Text",
       props: { text: "{{ item.name }}" },
     });
     expect(plain(check(project, "dashboard"))).toEqual({
-      outside: { "props.text": { errors: ["item は定義されていません"] } },
+      outside: { "props.text": { problems: ["item は定義されていません"] } },
     });
   });
 
-  it("style とアクションの引数は評価しない（検証のエラーだけを出す）", () => {
+  it("style とアクションの引数は評価しない（注記は出さない）。式そのものの誤りは出す", () => {
     const project = loadExample();
     const title = node(project, "dashboard", "title");
-    title.style = { color: "{{ nope }}" };
-    title.events = {
-      click: [{ type: "setState", path: "x", value: "{{ nope }}", when: "{{ nope }}" }],
+    const give = (expr: string) => {
+      title.style = { color: expr };
+      title.events = { click: [{ type: "setState", path: "x", value: expr, when: expr }] };
+      return plain(check(project, "dashboard"));
     };
-    const checks = plain(check(project, "dashboard"));
-    // setState の path の検証エラーだけ（式は評価していない）
-    expect(checks).toEqual({
-      title: { "events.click": { problems: ['state に "x" がありません'] } },
+    const state = 'state に "x" がありません';
+    expect(give("{{ params.a.b.c }}")).toEqual({
+      title: { "events.click": { problems: [state] } },
+    });
+    const nope = "nope は定義されていません";
+    expect(give("{{ nope }}")).toEqual({
+      title: { style: { problems: [nope] }, "events.click": { problems: [state, nope, nope] } },
     });
   });
 });
 
 describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
-  it("無い名前・構文の誤りは、その項目の式の誤り", () => {
+  it("無い名前・構文の誤りは、その項目の検証のエラー", () => {
     const project = loadExample();
     node(project, "deviceDetail", "status").props!.text = "{{ recrd.alarms.length }}";
     expect(plain(check(project, "deviceDetail"))).toEqual({
-      status: { "props.text": { errors: ["recrd は定義されていません"] } },
+      status: { "props.text": { problems: ["recrd は定義されていません"] } },
     });
     node(project, "devices", "edit").visible = "{{ state.selection.Device != }}";
     expect(plain(check(project, "devices"))).toEqual({
-      edit: { visible: { errors: ["構文エラー: Expression expected."] } },
+      edit: { visible: { problems: ["構文エラー: Expression expected."] } },
     });
   });
 
@@ -259,7 +271,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     status.props!.text = "{{ recrd.name }}";
     const checks = check(project, "deviceDetail", "");
     expect(plain(checks)).toEqual({
-      status: { "props.text": { errors: ["recrd は定義されていません"] } },
+      status: { "props.text": { problems: ["recrd は定義されていません"] } },
     });
     expect(treeReasons(status, checks.get("status"))).toEqual(["文言: recrd は定義されていません"]);
   });
@@ -271,7 +283,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     const columns = node(project, "devices", "table").props!.columns as { value: string }[];
     columns[0]!.value = "{{ row.nmae.x }}";
     node(project, "devices", "edit").props!.label = "{{ nope }}";
-    const error = { edit: { "props.label": { errors: ["nope は定義されていません"] } } };
+    const error = { edit: { "props.label": { problems: ["nope は定義されていません"] } } };
     // 親が描かれる間は、子の注記も出る
     expect(plain(check(project, "devices"))).toEqual({
       ...error,
@@ -299,7 +311,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     expect(plain(check(project, "deviceDetail", "dev-001"))).toEqual({
       status: {
         "props.text": {
-          errors: ["{{ a }}: a は定義されていません"],
+          problems: ["{{ a }}: a は定義されていません"],
           notes: [
             expect.stringMatching(
               /^表示するデータ「コアスイッチ A（dev-001）」で開いた直後は評価できません（\{\{ record\.settings\.nothing\.x \}\}: TypeError: .+）$/,
@@ -325,14 +337,14 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
             "開いた直後は評価できません（TypeError: Cannot read properties of undefined (reading 'x')）",
           ],
         },
-        "props.columns[1].value": { errors: ["rw は定義されていません"] },
+        "props.columns[1].value": { problems: ["rw は定義されていません"] },
         // 見出しには row が無い
-        "props.columns[3].header": { errors: ["row は定義されていません"] },
+        "props.columns[3].header": { problems: ["row は定義されていません"] },
       },
     });
   });
 
-  it("表の行が 0 件・配列でないときは、空の行で評価して、注記は出さない（式の誤りは出す）", () => {
+  it("表の行が 0 件・配列でないときは、列の値の注記は出さない（式の誤りは出す）", () => {
     for (const rows of ["{{ [] }}", "{{ data.Device[0] }}", "行", undefined]) {
       const project = loadExample();
       const table = node(project, "devices", "table");
@@ -342,7 +354,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
       columns[0]!.value = "{{ row.nmae.x }}";
       columns[1]!.value = "{{ rw.name }}";
       expect(plain(check(project, "devices")), String(rows)).toEqual({
-        table: { "props.columns[1].value": { errors: ["rw は定義されていません"] } },
+        table: { "props.columns[1].value": { problems: ["rw は定義されていません"] } },
       });
     }
   });
@@ -355,7 +367,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     options[2]!.value = "{{ record.settings.nothing.x }}";
     expect(plain(check(project, "deviceEdit", "dev-001"))).toEqual({
       status: {
-        "props.options[0].label": { errors: ["nope は定義されていません"] },
+        "props.options[0].label": { problems: ["nope は定義されていません"] },
         "props.options[2].value": {
           notes: [expect.stringMatching(/^表示するデータ「コアスイッチ A（dev-001）」で/)],
         },
@@ -363,7 +375,7 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     });
     status.props!.options = "{{ nope }}";
     expect(plain(check(project, "deviceEdit", "dev-001"))).toEqual({
-      status: { "props.options": { errors: ["nope は定義されていません"] } },
+      status: { "props.options": { problems: ["nope は定義されていません"] } },
     });
   });
 
@@ -371,18 +383,18 @@ describe("nodeChecks: 式の誤りと評価できなかった注記", () => {
     const project = loadExample();
     node(project, "dashboard", "title").props!.tooltip = { text: ["{{ nope }}"] };
     expect(plain(check(project, "dashboard"))).toEqual({
-      title: { "props.tooltip": { errors: ["nope は定義されていません"] } },
+      title: { "props.tooltip": { problems: ["nope は定義されていません"] } },
     });
   });
 
-  it("開いた直後のフレームが取れない・評価の途中で投げたら、式は評価しない（検証のエラーは出す）", () => {
+  it("開いた直後のフレームが取れない・評価の途中で投げたら、注記は出さない（検証のエラーは出す）", () => {
     const project = loadExample();
     const dashboard = container(project, "dashboard");
-    node(project, "dashboard", "title").props!.text = "{{ nope }}";
+    node(project, "dashboard", "title").props!.text = "{{ record.name }}";
     node(project, "dashboard", "alarmsTitle").props!.text = "{{ record.name";
     const problems = { alarmsTitle: { "props.text": { problems: ["`{{` が閉じられていません"] } } };
     expect(plain(check(project, "dashboard"))).toEqual({
-      title: { "props.text": { errors: ["nope は定義されていません"] } },
+      title: { "props.text": { notes: [expect.stringMatching(/^開いた直後は評価できません/)] } },
       ...problems,
     });
     // 開いたときのアクションが自分へ遷移し続ける画面: 始めるところで投げる（エディタごと落とさない）
@@ -412,7 +424,7 @@ describe("nodeChecks: 検証のエラー", () => {
     node(project, "deviceDetail", "title").props!.text = "{{ data.Nope }}";
     container(project, "deviceDetail").entity = "Gadget";
     node(project, "devices", "edit").props!.label = "{{";
-    const issues = checkProject(project);
+    const issues = projectIssues(project);
     expect(issues.filter((i) => i.severity === "warning").length).toBeGreaterThan(0);
     const checks = check(project, "deviceDetail", "");
     expect(plain(checks)).toEqual({
@@ -438,13 +450,14 @@ describe("nodeChecks: 検証のエラー", () => {
     ]);
   });
 
-  it("同じ項目に検証のエラーがあれば、欄の下に出すのはそれだけ（式の誤り・注記は重ねない）", () => {
+  it("同じ項目に検証のエラーがあれば、欄の下に出すのはそれだけ（注記は重ねない）", () => {
     const project = loadExample();
-    // `}}` が先にある（検証のエラー）うえに、後ろの式は無い名前（式の誤り）
-    node(project, "deviceDetail", "status").props!.text = "}} {{ nope }}";
+    // `}}` が先にある（検証のエラー）うえに、後ろの式は値が取れない（注記）。括弧が崩れている間は、式の中身の誤りは出さない
+    node(project, "deviceDetail", "status").props!.text =
+      "}} {{ record.settings.nothing.x }} {{ nope }}";
     const status = check(project, "deviceDetail").get("status")!.get("props.text")!;
     expect(status.problems.map((l) => l.text)).toEqual(["`}}` に対応する `{{` がありません"]);
-    expect(status.errors.map((l) => l.text)).toEqual(["nope は定義されていません"]);
+    expect(status.notes).toHaveLength(1);
     expect(fieldMessage(status, "ほかの注記")).toEqual({
       problem: "`}}` に対応する `{{` がありません",
       note: undefined,
@@ -456,24 +469,16 @@ describe("fieldMessage（欄の下に出す 1 種類を選ぶ）", () => {
   const line = (text: string) => ({ rest: ["props", "text"], text });
   const of = (c: Partial<FieldCheck>): FieldCheck => ({
     problems: [],
-    errors: [],
     notes: [],
     ...c,
   });
 
-  it("順は、検証のエラー（全部）→ 式の誤り → 評価できなかった注記 → その欄のほかの注記", () => {
+  it("順は、検証のエラー（全部）→ 評価できなかった注記 → その欄のほかの注記", () => {
     const all = of({
       problems: [line("検証 1"), line("検証 2")],
-      errors: [line("式")],
       notes: [line("注記")],
     });
     expect(fieldMessage(all, "ほか")).toEqual({ problem: "検証 1\n検証 2", note: undefined });
-    expect(
-      fieldMessage(of({ errors: [line("式 1"), line("式 2")], notes: [line("注記")] }), "ほか"),
-    ).toEqual({
-      problem: "式 1\n式 2",
-      note: undefined,
-    });
     expect(fieldMessage(of({ notes: [line("注記")] }), "ほか")).toEqual({
       problem: undefined,
       note: "注記",
@@ -534,18 +539,19 @@ describe("slotOf・placeChecks（パネルの欄への割り当て）", () => {
     };
     model.events = { click: [{ type: "openDialog", dialog: "nope" }] };
     const placed = placeChecks(model, check(project, "deviceDetail", "dev-001").get("model"));
-    // repeat を持つので式は評価されない: 検証のエラーだけ
+    // repeat を持つので評価はしない: 検証のエラーだけ
     expect(placed.others.problem!.split("\n")).toEqual([
       'type: type "Chart" は組み込みにありません（Box / Text / Button / TextInput / NumberInput / Checkbox / Select / Table）',
       "props.extra: `}}` に対応する `{{` がありません",
       "style.color: `{{` が閉じられていません",
       "repeat.each: `}}` に対応する `{{` がありません",
       'events.click[0].dialog: ダイアログ "nope" がありません',
+      "props.text: nope は定義されていません",
     ]);
     expect(placed.others.note).toBeUndefined();
     expect([...placed.slots.keys()]).toEqual([]);
 
-    // repeat を外すと、欄の無い props の式の誤り・注記も出る（検証のエラーがある項目は、それだけ）
+    // repeat を外すと、欄の無い props の注記も出る（検証のエラーがある項目は、それだけ）
     delete model.repeat;
     const evaluated = placeChecks(model, check(project, "deviceDetail", "dev-001").get("model"));
     expect(evaluated.others.problem!.split("\n")).toEqual([
@@ -567,7 +573,8 @@ describe("slotOf・placeChecks（パネルの欄への割り当て）", () => {
     const placed = placeChecks(status, check(project, "deviceEdit", "dev-001").get("status"));
     expect([...placed.slots.keys()]).toEqual(["props.options"]);
     expect(fieldMessage(placed.slots.get("props.options"))).toEqual({
-      problem: "`{{` が閉じられていません\n`}}` に対応する `{{` がありません",
+      problem:
+        "`{{` が閉じられていません\n`}}` に対応する `{{` がありません\nnope は定義されていません",
       note: undefined,
     });
     expect(placed.others).toEqual({ problem: undefined, note: undefined });
@@ -603,7 +610,7 @@ describe("eventMessage・treeReasons", () => {
     expect(eventMessage(undefined)).toBeUndefined();
   });
 
-  it("木の印の理由: 検証のエラーか式の誤りがある項目ごとに「見出し（無ければ項目名）: 文」。注記だけなら空", () => {
+  it("木の印の理由: 検証のエラーがある項目ごとに「見出し（無ければ項目名）: 文」。注記だけなら空", () => {
     const project = loadExample();
     const status = node(project, "deviceDetail", "status");
     status.props!.text = "{{ recrd.x }}";

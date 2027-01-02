@@ -16,11 +16,11 @@ import { fieldLabel, fieldOf, issueNode } from "../../state/issue-node";
 import { optionsShape } from "./prop-values";
 
 /**
- * 部品ごとの誤り（純関数。React は使わない）: 検証のエラー・式の誤り・評価できなかった注記を、
+ * 部品ごとの誤り（純関数。React は使わない）: 検証のエラー（式そのものの誤りを含む）と、評価できなかった注記を、
  * 「部品の id → 項目 → 文の一覧」にまとめる。画面ビューが 1 回作って、木（⚠）と部品のパネル（欄の下の文）に渡す。
  * 確定した値（プロジェクトに入っている値）だけを見る。打ちかけは見ない。
  *
- * 式は、その画面・ダイアログを開いた直後のスコープ（expr/scope.ts）で評価する。欄の下に出す式の結果と同じ値を使う。
+ * 注記は、その画面・ダイアログを開いた直後のスコープ（expr/scope.ts）で式を評価して作る。欄の下に出す式の結果と同じ値を使う。
  */
 
 /** 1 行の文と、その場所（部品から先の path。`formatPath` で項目名になる）。 */
@@ -31,10 +31,8 @@ export interface CheckLine {
 
 /** 1 つの項目についての文。 */
 export interface FieldCheck {
-  /** 検証のエラー（ストアの検証結果のうち、この項目を指すエラー）。 */
+  /** 検証のエラー（ストアの検証結果のうち、この項目を指すエラー。式そのものの誤りも入っている）。 */
   problems: CheckLine[];
-  /** 式の誤り（構文の誤り・使えない書き方・定義されていない名前）。 */
-  errors: CheckLine[];
   /** 評価できなかった注記（式は正しいが、表示するデータでは値を取れなかった）。 */
   notes: CheckLine[];
 }
@@ -51,7 +49,7 @@ function add(out: Building, node: string, kind: keyof FieldCheck, line: CheckLin
   if (!fields) out.set(node, (fields = new Map()));
   const field = fieldOf(line.rest);
   let check = fields.get(field);
-  if (!check) fields.set(field, (check = { problems: [], errors: [], notes: [] }));
+  if (!check) fields.set(field, (check = { problems: [], notes: [] }));
   check[kind].push(line);
 }
 
@@ -94,77 +92,69 @@ function strings(
 }
 
 /**
- * 画面・ダイアログの部品の式を評価して、式の誤りと評価できなかった注記を足す。プレビュー（NodeView）と同じ読み方をする:
+ * 画面・ダイアログの部品の式を評価して、評価できなかった注記を足す。プレビュー（NodeView）と同じ読み方をする:
  * `visible`（文字列）・`props` の中の文字列（表の `columns` を除く）・表の列の見出し（外のスコープ）と
- * 値（`rows` を評価した先頭の行を `row`・`index: 0` として。0 件・配列でないときは空の行で評価し、注記は出さない）。
+ * 値（`rows` を評価した先頭の行を `row`・`index: 0` として。0 件・配列でないときは評価しない）。
  * `style`・アクション（`events`）の引数は評価しない。`repeat` を持つ部品は、その部品も子孫も評価しない
- * （`repeat` の中は `as` の名前がスコープに要るので、外のスコープで評価すると偽の「… は定義されていません」が出る）。
- * 開いた直後に表示されない部品（自分か親の表示条件が偽。プレビューは描かない = 中の式を評価しない）では、
- * 式そのものの誤りだけを出し、評価できなかった注記は出さない（表示条件で守った式を注記にしない）。
+ * （1 件分の名前が、外のスコープに無い）。
+ * 開いた直後に表示されない部品（自分か親の表示条件が偽）は、プレビューが描かない = 中の式を評価しないので、飛ばす
+ * （表示条件で守った式を注記にしない）。式そのものの誤りは、ここでは足さない（検証のエラーに、描かれない部品の分も入っている）。
  * 評価の途中で投げたら、何も足さない。
  */
-function addExpressions(out: Building, container: Container, scope: Scope, opening: string): void {
+function addNotes(out: Building, container: Container, scope: Scope, opening: string): void {
   if (!container.root) return;
   const found: Building = new Map();
-  /** 式を評価して、誤りと（`notes` のときだけ）注記を足す。評価した値を返す。 */
-  const record = (node: Node, rest: IssuePath, text: string, scope: Scope, notes: boolean) => {
+  /** 式を評価して、値を取れなければ注記を足す。評価した値を返す。 */
+  const record = (node: Node, rest: IssuePath, text: string, scope: Scope) => {
     const r = evaluate(text, scope);
     if (r.errors.length === 0) return r.value;
     // 式が 1 つなら、どの式かは欄を見れば分かる。2 つ以上あるときだけ、式を頭に付ける
     const many = extractExpressions(text).length > 1;
     for (const e of r.errors) {
+      if (exprErrorKind(e.error) === "error") continue;
       const said = many ? `{{ ${e.expression} }}: ${e.error}` : e.error;
-      if (exprErrorKind(e.error) === "error") add(found, node.id, "errors", { rest, text: said });
-      else if (notes)
-        add(found, node.id, "notes", { rest, text: `${opening}は評価できません（${said}）` });
+      add(found, node.id, "notes", { rest, text: `${opening}は評価できません（${said}）` });
     }
     return r.value;
   };
   try {
-    // shown: 開いた直後に、プレビューがその部品を描くか（親までの表示条件が全部真か）
-    const visit = (node: Node, shown: boolean) => {
+    const visit = (node: Node) => {
       if (node.repeat) return;
-      // プレビューは、表示条件が偽の部品を描かない = その部品の props も子孫も評価しない（NodeView と同じ読み方）。
-      // そこでは「評価できなかった」注記を出さない。式そのものの誤りは、描かれなくても誤りなので出す
-      let here = shown;
-      if (node.visible !== undefined) {
-        const visible =
-          typeof node.visible === "string"
-            ? record(node, ["visible"], node.visible, scope, shown)
-            : node.visible;
-        if (!visible) here = false;
-      }
+      const visible =
+        typeof node.visible === "string"
+          ? record(node, ["visible"], node.visible, scope)
+          : (node.visible ?? true);
+      if (!visible) return;
       const props = node.props ?? {};
       const table = node.type === "Table";
       for (const [key, value] of Object.entries(props)) {
         if (table && key === "columns") continue;
-        strings(value, ["props", key], (text, rest) => record(node, rest, text, scope, here));
+        strings(value, ["props", key], (text, rest) => record(node, rest, text, scope));
       }
       if (table && Array.isArray(props.columns)) {
         const row = rowScope(props.rows, scope);
         props.columns.forEach((col, i) => {
           if (col === null || typeof col !== "object" || Array.isArray(col)) return;
           const at = ["props", "columns", i];
-          record(node, [...at, "header"], String(col.header ?? ""), scope, here);
-          record(node, [...at, "value"], String(col.value ?? ""), row.scope, here && !row.empty);
+          record(node, [...at, "header"], String(col.header ?? ""), scope);
+          if (!row.empty) record(node, [...at, "value"], String(col.value ?? ""), row.scope);
         });
       }
-      node.children?.forEach((child) => visit(child, here));
+      node.children?.forEach(visit);
     };
-    visit(container.root, true);
+    visit(container.root);
   } catch {
     return;
   }
   for (const [node, fields] of found)
     for (const check of fields.values())
-      for (const kind of ["errors", "notes"] as const)
-        for (const line of check[kind]) add(out, node, kind, line);
+      for (const line of check.notes) add(out, node, "notes", line);
 }
 
 /**
  * その画面・ダイアログの部品ごとの誤り。
  * `sample`・`sampleId` は「この画面のプレビュー」の「表示するデータ」。式は、それで開いた直後のスコープで評価する
- * （`scope`。画面ビューは、欄の結果と同じものを渡す。無ければ、式は調べない）。
+ * （`scope`。画面ビューは、欄の結果と同じものを渡す。無ければ、評価はしない）。
  */
 export function nodeChecks(
   project: Project,
@@ -176,21 +166,20 @@ export function nodeChecks(
 ): NodeChecks {
   const out: Building = new Map();
   addProblems(out, project, container, issues);
-  if (scope) addExpressions(out, container, scope, sampleOpening(sample, sampleId));
+  if (scope) addNotes(out, container, scope, sampleOpening(sample, sampleId));
   return out;
 }
 
 // ---- 欄の下に出す文 ----
 
 /**
- * 1 つの項目について出すのは、いつも 1 種類: 検証のエラー（あれば全部）→ 式の誤り → 評価できなかった注記。
- * 検証のエラーと式の誤りは強い文（"problem"）、注記は弱い文（"note"）。
+ * 1 つの項目について出すのは、いつも 1 種類: 検証のエラー（あれば全部）→ 評価できなかった注記。
+ * 検証のエラーは強い文（"problem"）、注記は弱い文（"note"）。
  */
 function pick(
   check: FieldCheck | undefined,
 ): { kind: "problem" | "note"; lines: readonly CheckLine[] } | undefined {
   if (check?.problems.length) return { kind: "problem", lines: check.problems };
-  if (check?.errors.length) return { kind: "problem", lines: check.errors };
   if (check?.notes.length) return { kind: "note", lines: check.notes };
   return undefined;
 }
@@ -203,7 +192,7 @@ export interface FieldMessageProps<N> {
 
 /**
  * 欄の下に出す文を 1 種類だけ選ぶ。`other` は、その欄のほかの注記（壊れた保存・式でない表示条件）:
- * 検証のエラー・式の誤り・評価できなかった注記のどれも無いときだけ出す。
+ * 検証のエラーも評価できなかった注記も無いときだけ出す。
  */
 export function fieldMessage<N = undefined>(
   check: FieldCheck | undefined,
@@ -269,7 +258,6 @@ export function placeChecks(node: Node, check: NodeCheck = NO_CHECK): PlacedChec
     else
       slots.set(slot, {
         problems: [...into.problems, ...lines.problems],
-        errors: [...into.errors, ...lines.errors],
         notes: [...into.notes, ...lines.notes],
       });
   }
@@ -295,7 +283,7 @@ export function eventMessage(check: FieldCheck | undefined): string | undefined 
 }
 
 /**
- * 木の行の印（⚠）の理由。検証のエラーか式の誤りがある項目ごとに「欄の見出し（無ければ項目名）: 文」。
+ * 木の行の印（⚠）の理由。検証のエラーがある項目ごとに「欄の見出し（無ければ項目名）: 文」。
  * 警告と、評価できなかった注記だけの部品は空（印を付けない）。
  */
 export function treeReasons(node: Node, check: NodeCheck | undefined): string[] {

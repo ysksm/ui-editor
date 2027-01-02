@@ -9,19 +9,34 @@ import { issueNode } from "./issue-node";
 import type { Selection, ViewId } from "./store";
 
 /**
- * path が指す遷移: 遷移のアクションそのものか、そのアクション自身の項目（`….to`・`….dialog`・`….params.<名前>`・`….when` など）。
+ * path がその遷移（遷移のアクションそのものか、そのアクション自身の項目）を指すなら、遷移から先の path
+ * （`to`・`dialog`・`params.<名前>`・`when` など。遷移そのものなら空）。指していなければ undefined。
  * path は要素ごとに前から比べる（文字列につなぐと、`…click.1` と `…click.10` が紛れる）。
  * 遷移の path に続く残りが `onClose` で始まるものは、その遷移のものにしない: openDialog の onClose の中は、
  * 別の遷移（自分の path で当たる）か、遷移でないアクション（部品のパネルで直す）。
  */
+export function transitionRest(
+  t: Pick<Transition, "path">,
+  path: IssuePath,
+): IssuePath | undefined {
+  if (t.path.length > path.length || !t.path.every((p, i) => p === path[i])) return undefined;
+  const rest = path.slice(t.path.length);
+  return rest[0] === "onClose" ? undefined : rest;
+}
+
+/** path が指す遷移（入れ子の遷移 = onClose の中の遷移は、いちばん内側のもの）。 */
 function transitionAt(project: Project, path: IssuePath): Transition | undefined {
   let found: Transition | undefined;
-  for (const t of extractTransitions(project)) {
-    if (t.path.length > path.length || !t.path.every((p, i) => p === path[i])) continue;
-    if (path[t.path.length] === "onClose") continue;
-    if (!found || t.path.length > found.path.length) found = t;
-  }
+  for (const t of extractTransitions(project))
+    if (transitionRest(t, path) && (!found || t.path.length > found.path.length)) found = t;
   return found;
+}
+
+export interface IssueTarget {
+  view: ViewId;
+  selection: Selection;
+  /** 部品・遷移から先の path（パネルが、この欄へフォーカスを移す）。 */
+  goal?: IssuePath;
 }
 
 /**
@@ -31,10 +46,7 @@ function transitionAt(project: Project, path: IssuePath): Transition | undefined
  * 画面・ダイアログそのもの（id・名前・path・役割・エンティティ・パラメータ・開いたときのアクション）→ フロービューでその画面
  * （役割とエンティティは「テンプレートを適用」でしか変えられないので、画面ビューへは送らない）。
  */
-export function issueTarget(
-  project: Project,
-  issue: Pick<Issue, "path">,
-): { view: ViewId; selection: Selection } | undefined {
+export function issueTarget(project: Project, issue: Pick<Issue, "path">): IssueTarget | undefined {
   const [head, a, b, c] = issue.path;
   if (head === "entities" && typeof a === "number") {
     const entity = project.entities[a];
@@ -47,12 +59,18 @@ export function issueTarget(
   }
   if ((head === "screens" || head === "dialogs") && typeof a === "number") {
     const t = transitionAt(project, issue.path);
-    if (t) return { view: "flow", selection: { kind: "transition", key: t.key } };
+    if (t)
+      return {
+        view: "flow",
+        selection: { kind: "transition", key: t.key },
+        goal: issue.path.slice(t.path.length),
+      };
     const at = issueNode(project, issue.path);
     if (at)
       return {
         view: "screen",
         selection: { kind: "node", container: at.container.id, node: at.node.id },
+        goal: at.rest,
       };
     const container = (head === "screens" ? project.screens : project.dialogs)[a];
     return { view: "flow", selection: container ? { kind: "container", id: container.id } : null };

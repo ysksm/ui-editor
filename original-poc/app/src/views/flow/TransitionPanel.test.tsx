@@ -89,6 +89,62 @@ describe("遷移パネル", () => {
       store.getState().project.screens[3]!.root!.children![0]!.events!.click!.map((a) => a.type),
     ).toEqual(["setState", "navigate"]);
   });
+
+  it("この遷移の検証のエラーを、その欄の下に出す。検証の一覧の行を押すと、遷移が開いてその欄へ移る", () => {
+    const { store, key } = renderWithHome();
+    const param = within(panel()).getByLabelText("渡す値 deviceId") as HTMLInputElement;
+    const errors = () =>
+      [...panel().querySelectorAll(".field-error")].map((e) => [
+        e.closest(".commit-input")?.querySelector("input")?.getAttribute("aria-label") ??
+          e.previousElementSibling?.textContent?.slice(0, 3),
+        e.textContent,
+      ]);
+    expect(errors()).toEqual([]);
+    fireEvent.change(param, { target: { value: "{{ rwo.id }}" } });
+    fireEvent.blur(param);
+    expect(errors()).toEqual([["渡す値 deviceId", "rwo は定義されていません"]]);
+    expect(param.getAttribute("aria-invalid")).toBe("true");
+    act(() => {
+      store.getState().edit("壊す", (d) => {
+        const click = d.screens[3]!.root!.children![0]!.events!.click!;
+        click[0]!.when = "{{ ready }}";
+        // 同じトリガーの、別のアクションの誤りは、この遷移の欄には出さない（部品のパネルに出る）
+        click.push({ type: "setState", path: "nope", value: 1 });
+      });
+      store.getState().select(null);
+      store.getState().toggleIssues(true);
+    });
+    const press = (message: RegExp) =>
+      fireEvent.click(
+        within(screen.getByRole("region", { name: "検証の結果" })).getByRole("button", {
+          name: message,
+        }),
+      );
+    press(/rwo は定義/);
+    expect(store.getState().selection).toEqual({ kind: "transition", key });
+    expect(document.activeElement).toBe(within(panel()).getByLabelText("渡す値 deviceId"));
+    expect(errors()).toEqual([
+      ["渡す値 deviceId", "rwo は定義されていません"],
+      ["同じト", "when: ready は定義されていません"],
+    ]);
+    // 欄の無い項目（when など）は、付随アクションのこの遷移の行へ
+    press(/ready は定義/);
+    expect(document.activeElement).toBe(
+      within(panel()).getByRole("button", { name: "1 番目を編集" }),
+    );
+    // 遷移先が無い: 遷移先の欄
+    act(() =>
+      store.getState().edit("壊す", (d) => {
+        const go = d.screens[3]!.root!.children![0]!.events!.click![0]!;
+        if (go.type === "navigate") go.to = "nowhere";
+      }),
+    );
+    press(/画面 "nowhere" がありません/);
+    const to = within(panel()).getByLabelText("遷移先");
+    expect(document.activeElement).toBe(to);
+    expect(to.getAttribute("aria-invalid")).toBe("true");
+    expect(errors()[0]![1]).toBe('画面 "nowhere" がありません');
+  });
 });
 
 describe("画面・ダイアログのパネルの入出力", () => {

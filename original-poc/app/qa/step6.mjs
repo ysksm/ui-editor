@@ -219,6 +219,24 @@ try {
       .innerText(),
   );
 
+  // ---- 式の書きまちがいを、検証の一覧から開いて直す（FR-PRJ-02）----
+  await commit(p, `文言（${count}）`, "アラーム件数: {{ (recrd?.alarms ?? []).length }}");
+  const broken = await badge();
+  await nav("フロー").click();
+  await p.getByRole("button", { name: /^検証:/ }).click();
+  const issues = p.getByRole("region", { name: "検証の結果" });
+  await issues.getByRole("button", { name: /recrd は定義されていません/ }).click();
+  const focused = await p.locator(":focus").getAttribute("aria-label");
+  await commit(p, `文言（${count}）`, "アラーム件数: {{ (record?.alarms ?? []).length }}");
+  await issues.getByRole("button", { name: "閉じる" }).click();
+  qa.check(
+    "式の書きまちがいが検証の件数に入り、一覧の行を押すと、その欄が開いてフォーカスが移る。直すと消える",
+    broken === "エラー 1・警告 1" &&
+      focused === `文言（${count}）` &&
+      (await badge()) === "エラー 0・警告 1",
+    `${broken} → ${focused} → ${await badge()}`,
+  );
+
   // ---- 足したボタンに仮の部品の遷移を移す（FR-UI-03）----
   await outline().getByText(button, { exact: true }).click();
   const placeholders = panel().getByRole("list", { name: "仮の部品の遷移" });

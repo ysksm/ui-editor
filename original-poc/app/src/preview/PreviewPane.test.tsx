@@ -1,6 +1,7 @@
 import {
   addField,
   createEmptyProject,
+  findNode,
   renameContainerId,
   renameField,
   type Project,
@@ -130,6 +131,26 @@ describe("プレビュー", () => {
     expect(document.querySelector('[data-container="devices"]')!.className).not.toContain(
       "current",
     );
+  });
+});
+
+describe("プレビューの表: 評価できない式の印", () => {
+  it("見出し・値の式が評価できなければ、その場所に ⚠（理由は title）。ほかのセルはそのまま", () => {
+    const project = loadExample();
+    const table = findNode(project.screens[1]!.root, "table")!;
+    const columns = table.props!.columns as { header: string; value: string }[];
+    columns[0]!.header = "{{ nope }}";
+    columns[2]!.value = "{{ rw.name }}";
+    renderApp({ project });
+    fireEvent.click(toggle());
+    fireEvent.click(within(pane()).getByRole("button", { name: "機器一覧へ" }));
+    const list = frame("画面: 機器一覧");
+    const marks = (scope: string) =>
+      [...list.querySelectorAll(`${scope} .pv-binding-error`)].map((e) => e.getAttribute("title"));
+    expect(marks("thead")).toEqual(["{{ nope }}: nope は定義されていません"]);
+    // 行ごとに 1 つずつ（機器は 5 件）
+    expect(marks("tbody")).toEqual(Array(5).fill("{{ rw.name }}: rw は定義されていません"));
+    expect(within(list).getByText("コアスイッチ B")).toBeTruthy();
   });
 });
 

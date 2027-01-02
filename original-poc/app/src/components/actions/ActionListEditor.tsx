@@ -26,6 +26,7 @@ export function ActionListEditor({
   onChange,
   highlight,
   label,
+  field,
 }: {
   project: Project;
   actions: readonly Action[];
@@ -33,6 +34,8 @@ export function ActionListEditor({
   /** 強調する行（この遷移のアクション）。 */
   highlight?: number | undefined;
   label: string;
+  /** 検証の行から来たときの行き先の印の頭（`events.click` など。行ごとに `[0]`・`[1]`… を足して、✎ に付ける）。 */
+  field?: string | undefined;
 }) {
   const [editing, setEditing] = useState<number | null>(null);
   const move = (from: number, to: number) => {
@@ -71,6 +74,7 @@ export function ActionListEditor({
                 </button>
                 <button
                   className="link"
+                  data-field={field && `${field}[${i}]`}
                   aria-label={`${i + 1} 番目を編集`}
                   aria-pressed={editing === i}
                   onClick={() => setEditing(editing === i ? null : i)}
