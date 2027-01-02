@@ -42,6 +42,7 @@ export function App() {
   const previewOpen = useEditor((s) => s.previewOpen);
   useShortcuts();
   usePickEscape();
+  useSinglePress();
   const View = VIEW_COMPONENTS[view];
   return (
     <div className="app">
@@ -73,7 +74,7 @@ function Body({ pane, children }: { pane: ReactNode; children: ReactNode }) {
   const range = previewWidthRange(bodyWidth);
   const width = clampPreviewWidth(chosen, bodyWidth);
   // 区画の有無で子の並び（children・仕切り・区画の 3 つの位置）を変えない。
-  // 変えると、開閉のたびにビュー（children）が作り直されて、スクロール位置・図の表示位置・見本のレコードの選択が消える
+  // 変えると、開閉のたびにビュー（children）が作り直されて、スクロール位置・図の表示位置・「表示するデータ」の選択が消える
   return (
     <div
       className={pane ? "body with-preview" : "body"}
@@ -186,4 +187,22 @@ function usePickEscape() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [store]);
+}
+
+/**
+ * 押したままの Enter では、ボタンを 1 回だけ押す（キーの繰り返しでは押さない）。
+ * 行の ×・「削除」を長めに押しただけで、同じ位置に来た次の行まで続けて消えるのを防ぐ。
+ * 押し続けて動かすためのボタン（`data-repeat`。部品を並べ替える ↑ ↓）は、繰り返しでも押す。
+ * プレビューの中のアプリのボタンには手を出さない（書き出したアプリと同じ、ブラウザの動きのまま）。
+ */
+function useSinglePress() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !e.repeat || !(e.target instanceof Element)) return;
+      if (e.target.closest("button:not([data-repeat])") && !e.target.closest(".pv-frame"))
+        e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 }

@@ -65,7 +65,7 @@ export function unlessEditorModal(run: () => void): () => void {
 /**
  * その Escape を、エディタのモード（プレビューの「部品を選ぶ」）の解除に使ってよいか。
  * 使わないのは、変換中（変換の取り消し）・エディタのモーダルが開いている間・打ちかけの欄にいる間
- * （その Escape は、欄の値を元に戻すために使われる）。
+ * （その Escape は、欄の値を元に戻すために使われる）・式の候補の一覧が出ている間（一覧を閉じるために使われる）。
  * 欄の Escape の処理より先（capture）に呼ぶこと。後だと、欄はもう確定済みの表示に戻っていて、打ちかけだったことが分からない。
  */
 export function escapeIsFree(
@@ -74,7 +74,8 @@ export function escapeIsFree(
 ): boolean {
   if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return false;
   if (editorModalOpen(doc)) return false;
-  return !(e.target instanceof Element && draftState(e.target) === "dirty");
+  if (!(e.target instanceof Element)) return true;
+  return draftState(e.target) !== "dirty" && e.target.getAttribute("aria-expanded") !== "true";
 }
 
 /** 確定済みの欄（今の表示 = 保存されている値）か。 */

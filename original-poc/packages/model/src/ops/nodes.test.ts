@@ -7,13 +7,15 @@ import { findNode } from "../walk.js";
 import { addContainer } from "./containers.js";
 import {
   addNode,
-  bindingCandidates,
+  bindingOptions,
+  conditionOptions,
   moveNode,
   moveNodeInto,
   nodeIdProblem,
   removeNode,
   renameNodeId,
   updateNode,
+  type BindingOption,
 } from "./nodes.js";
 
 const apply = (p: Project, recipe: (d: Project) => void) => produce(p, recipe);
@@ -94,24 +96,50 @@ describe("ノードの編集操作", () => {
   });
 });
 
-describe("bindingCandidates", () => {
-  it("その画面で使える名前の候補", () => {
+describe("式の候補", () => {
+  const of = (options: BindingOption[]) => new Map(options.map((o) => [o.expression, o.label]));
+
+  it("bindingOptions: その画面で使える名前と、何の値かの説明", () => {
     const p = smallProject();
-    const detail = bindingCandidates(p, "deviceDetail");
-    expect(detail).toEqual(
-      expect.arrayContaining([
-        "{{ record?.name }}",
-        "{{ record?.alarms ?? [] }}",
-        "{{ params.deviceId }}",
-        "{{ data.Device }}",
-        "{{ data.Alarm }}",
-        "{{ state.keyword }}",
-        "{{ state.selection.Device?.name }}",
-      ]),
-    );
-    expect(detail).not.toContain("{{ draft.name }}");
-    expect(bindingCandidates(p, "devices", { tableEntity: "Device" })).toEqual(
-      expect.arrayContaining(["{{ row.name }}", "{{ row.status }}"]),
-    );
+    const detail = of(bindingOptions(p, "deviceDetail"));
+    expect(Object.fromEntries(detail)).toMatchObject({
+      "record?.name": "名前",
+      "record?.alarms ?? []": "アラームの一覧",
+      "params.deviceId": "受け取ったパラメータ",
+      "data.Device": "機器の一覧",
+      "data.Device.length": "機器の件数",
+      "data.Alarm": "アラームの一覧",
+      "state.keyword": "アプリの状態",
+      "state.selection.Device?.name": "選んでいる機器の名前",
+    });
+    // 子のエンティティの一覧は、親の中にあるので件数は出さない。フォームでなければ draft は無い
+    expect(detail.has("data.Alarm.length")).toBe(false);
+    expect(detail.has("draft.name")).toBe(false);
+    // 表の中では row が先頭。同じ式は 1 つにする
+    const inRow = bindingOptions(p, "devices", { tableEntity: "Device" });
+    expect(inRow[0]!.expression).toBe("row.id");
+    expect(of(inRow).size).toBe(inRow.length);
+  });
+
+  it("bindingOptions: フォームでは、入力中の値と入力エラー", () => {
+    const p = apply(smallProject(), (d) => void (d.screens[1]!.kind = "form"));
+    expect(Object.fromEntries(of(bindingOptions(p, "deviceDetail")))).toMatchObject({
+      "draft.name": "入力中の名前",
+      "errors.name": "名前の入力エラー",
+    });
+  });
+
+  it("conditionOptions: レコードの列挙の値・行を選んでいるか。レコードの無い一覧では、列挙は出さない", () => {
+    const p = smallProject();
+    const detail = of(conditionOptions(p, "deviceDetail"));
+    expect(Object.fromEntries(detail)).toMatchObject({
+      'record?.status === "online"': "statusが online",
+      "state.selection.Device != null": "機器を選んでいる",
+      "state.selection.Device == null": "機器を選んでいない",
+    });
+    expect([...detail.keys()][0]).toBe('record?.status === "online"');
+    const list = [...of(conditionOptions(p, "devices")).keys()];
+    expect(list.some((e) => e.startsWith("record"))).toBe(false);
+    expect(list.some((e) => e.includes("Alarm"))).toBe(false);
   });
 });

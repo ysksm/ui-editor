@@ -3,7 +3,7 @@ import { StrictMode, useLayoutEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadExample } from "../../example";
 import { createEditorStore, EditorContext, useEditor } from "../../state/store";
-import { BindingCandidates, BindingInput } from "./BindingInput";
+import { BindingInput } from "./BindingInput";
 import { CommitInput } from "./CommitInput";
 import { FieldMessage } from "./FieldMessage";
 
@@ -311,19 +311,13 @@ describe("欄の下に出す文（problem・note）", () => {
   it("BindingInput は validate・problem・note を通す（title は保存値の全文のまま）", () => {
     const onCommit = vi.fn();
     render(
-      <>
-        <BindingCandidates id="c" candidates={["{{ true }}"]} />
-        <BindingInput
-          aria-label="無効の式"
-          listId="c"
-          value="{{ false }}"
-          validate={(v) =>
-            v === "" || v.includes("{{") ? undefined : "式は {{ }} で囲んでください"
-          }
-          note="注記"
-          onCommit={onCommit}
-        />
-      </>,
+      <BindingInput
+        aria-label="無効の式"
+        value="{{ false }}"
+        validate={(v) => (v === "" || v.includes("{{") ? undefined : "式は {{ }} で囲んでください")}
+        note="注記"
+        onCommit={onCommit}
+      />,
     );
     const el = screen.getByLabelText("無効の式") as HTMLInputElement;
     expect(el.title).toBe("{{ false }}");

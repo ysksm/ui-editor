@@ -102,7 +102,7 @@ describe("部品のパネル: 式の誤りを、その欄の下と木の行に�
     expect(shown("error")).toEqual([{ at: "文言（status）", text: "recrd は定義されていません" }]);
     expect(invalid()).toEqual(["文言（status）"]);
     expect(marked()).toEqual(["status"]);
-    // 検証（エラーの数）には入らない: 見本のレコードで評価して分かる誤りは、欄と木にだけ出る
+    // 検証（エラーの数）には入らない: 評価して分かる誤りは、欄と木にだけ出る
     expect(store.getState().issues.filter((i) => i.severity === "error")).toEqual([]);
     // 印は絵（role="img"）で、名前は「誤りあり」。理由は title。行の文字は変えない
     const issue = within(row("status")).getByRole("img", { name: "誤りあり" });
@@ -172,25 +172,25 @@ describe("部品のパネル: 式の誤りを、その欄の下と木の行に�
 
 describe("部品のパネル: 評価できなかっただけの式は、注記（誤りにしない）", () => {
   const pickSample = (value: string) =>
-    fireEvent.change(within(sample()).getByLabelText("見本のレコード"), { target: { value } });
+    fireEvent.change(within(sample()).getByLabelText("表示するデータ"), { target: { value } });
 
-  it("見本のレコードなしで開くと評価できない式: 欄の下に弱い文。aria-invalid・木の印は付かない。?. にすると消える", () => {
+  it("レコードなしで開くと評価できない式: 欄の下に弱い文。aria-invalid・木の印は付かない。?. にすると消える", () => {
     renderAt("deviceDetail");
     pick("status");
     commit("文言（status）", "{{ record.name }}");
-    // 見本のレコード（先頭の機器）があれば評価できる
+    // レコード（先頭の機器）があれば評価できる
     expect(shown("note")).toEqual([]);
     pickSample("");
     expect(shown("note")).toEqual([
       {
         at: "文言（status）",
-        text: "見本のレコードなしで開いた直後は評価できません（TypeError: Cannot read properties of null (reading 'name')）",
+        text: "レコードなしで開いた直後は評価できません（TypeError: Cannot read properties of null (reading 'name')）",
       },
     ]);
     expect(shown("error")).toEqual([]);
     expect(invalid()).toEqual([]);
     expect(marked()).toEqual([]);
-    // 見本のレコードを選び直すと、その見本で評価し直す
+    // 表示するデータを選び直すと、そのデータで評価し直す
     pickSample("dev-003");
     expect(shown("note")).toEqual([]);
     pickSample("");
@@ -198,7 +198,7 @@ describe("部品のパネル: 評価できなかっただけの式は、注記�
     expect(shown("note")).toEqual([]);
   });
 
-  it("レコードがあっても取れない値は、どの見本のレコードかを添える", () => {
+  it("レコードがあっても取れない値は、どのデータで評価したかを添える", () => {
     renderAt("deviceDetail");
     pick("status");
     commit("文言（status）", "{{ record.settings.nothing.x }}");
@@ -206,12 +206,12 @@ describe("部品のパネル: 評価できなかっただけの式は、注記�
       {
         at: "文言（status）",
         text: expect.stringMatching(
-          /^見本のレコード「コアスイッチ A（dev-001）」で開いた直後は評価できません（TypeError: .+）$/,
+          /^表示するデータ「コアスイッチ A（dev-001）」で開いた直後は評価できません（TypeError: .+）$/,
         ),
       },
     ]);
     pickSample("dev-002");
-    expect(shown("note")[0]!.text).toMatch(/^見本のレコード「コアスイッチ B（dev-002）」で/);
+    expect(shown("note")[0]!.text).toMatch(/^表示するデータ「コアスイッチ B（dev-002）」で/);
     expect(marked()).toEqual([]);
   });
 
@@ -294,7 +294,7 @@ describe("部品のパネル: 検証のエラーを、その欄の下に出す",
       {
         at: "見出しの下",
         text: expect.stringMatching(
-          /^props\.tooltip: 見本のレコード「コアスイッチ A（dev-001）」で開いた直後は評価できません（TypeError: .+）$/,
+          /^props\.tooltip: 表示するデータ「コアスイッチ A（dev-001）」で開いた直後は評価できません（TypeError: .+）$/,
         ),
       },
     ]);

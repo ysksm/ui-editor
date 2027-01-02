@@ -121,6 +121,8 @@ try {
   await outline().getByLabel("部品を追加").selectOption("Text");
   const count = await panel().getByLabel("部品の id").inputValue();
   await commit(p, `文言（${count}）`, "アラーム件数: {{ (record?.alarms ?? []).length }}");
+  // 欄に戻ると、欄の下に式の結果が出る
+  await panel().getByLabel(`文言（${count}）`, { exact: true }).click();
   await shot("09-screen-binding");
   await outline().getByText(button, { exact: true }).click();
   await panel()

@@ -184,14 +184,27 @@ try {
   await outline().getByText("page", { exact: true }).click();
   const count = await addNode("Text");
   const input = panel().getByLabel(`文言（${count}）`, { exact: true });
-  const listId = await input.getAttribute("list");
-  const candidates = await p
-    .locator(`datalist[id="${listId}"] option`)
-    .evaluateAll((os) => os.map((o) => o.getAttribute("value")));
+  const options = p.getByRole("listbox", { name: "式の候補" }).locator(".expr-option-name");
+  await input.click();
+  await input.press("ArrowDown");
+  const candidates = await options.allInnerTexts();
   qa.check(
     "文言の欄に、この画面で使える名前の候補が出る",
-    candidates.includes("{{ record?.alarms ?? [] }}") && candidates.includes("{{ record?.name }}"),
+    candidates.includes("record?.alarms ?? []") && candidates.includes("record?.name"),
     `${candidates.length} 件: ${candidates.slice(0, 6).join(" ")}`,
+  );
+  await input.press("Escape");
+  await input.fill("");
+  await input.pressSequentially("{{ record?.na");
+  const matched = await options.allInnerTexts();
+  await input.press("Enter");
+  const result = (await p.locator(".expr-pop").innerText()).replaceAll("\n", " ");
+  qa.check(
+    "式を打つと候補が絞られ、Enter で入る。確定する前に、今のデータでの結果と型が出る",
+    matched.join() === "record?.name" &&
+      (await input.inputValue()) === "{{ record?.name }}" &&
+      /^"[^"]+" *文字列 表示するデータ: /.test(result),
+    `${matched.join(" ")} → ${await input.inputValue()} → ${result}`,
   );
   await commit(p, `文言（${count}）`, "アラーム件数: {{ (record?.alarms ?? []).length }}");
   qa.check(

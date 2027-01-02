@@ -2049,7 +2049,7 @@ path.flow-edge.last {
   }
 }
 /*
- * 「この画面のプレビュー」の帯（別の画面を表示中・閉じた・失敗・見本のレコードが無い）のぶんの高さは、区画と同じく
+ * 「この画面のプレビュー」の帯（別の画面を表示中・閉じた・失敗・表示するレコードが無い）のぶんの高さは、区画と同じく
  * 枠（.sample-device）から取る（木とパネルの高さを変えない）。ただし、枠が低い所では、プレビューの行の上限を上げる:
  * 枠が低いと、キーボードで移った部品とそのラベルが、フレームの帯（貼り付く 36.5px）の下に入る
  * （箱の scroll-padding-top は枠の半分まで。枠 100px あたりから下で、帯とラベルのぶんに足りなくなる）。
@@ -2061,7 +2061,7 @@ path.flow-edge.last {
  *   そのぶんは木とパネルの行が低くなる（1100×700 で区画を開いていると、枠は帯が無いときと同じ 85px のまま、
  *   木とパネルが 1 本で 34px・2 本で 66px 低くなる）。枠に余裕のある所（1100×700 で区画なし: 枠 140 → 112px）では、
  *   木とパネルは 6px しか動かない。
- *   見本のレコードを選ぶ画面は、編集域が狭い間は見出しが 2 行になる（選ぶ欄が 2 行目に回る。題材のレコード名で
+ *   表示するデータを選ぶ画面は、編集域が狭い間は見出しが 2 行になる（選ぶ欄が 2 行目に回る。題材のレコード名で
  *   602px まで。名前が長いほど広い幅まで）ので、699px までは 2 行ぶん（+ 26px）で見積もる。見出しが 1 行で済んで
  *   いれば、そのぶん枠を高く保つだけ（帯が無いときより高くはならない）。
  * どれも、帯が消えれば（戻る・× ・次にうまくいった操作）元の高さに戻る。3 列の段は列の高さに上限が無いので要らない。
@@ -2262,6 +2262,21 @@ path.flow-edge.last {
 .sample-toggle-mark {
   color: var(--muted);
 }
+/* 表示するデータ: 名前は省略せず、狭い所では選ぶ欄を縮める。折り返しの基準は、選ぶ欄だけのときと同じ 200px */
+.sample-data {
+  display: inline-flex;
+  flex: 1 1 200px;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: max-content;
+  font-size: 12px;
+  font-weight: normal;
+}
+.sample-data > span {
+  flex: none;
+  color: var(--muted);
+}
 /* 「部品を選ぶ」の切替（見出しの行を高くしない大きさ） */
 .pick-toggle {
   padding: 1px 8px;
@@ -2410,9 +2425,150 @@ path.flow-edge.last {
 .node-move option {
   color: var(--ink);
 }
+.binding-input {
+  position: relative;
+}
 .binding-input input {
   font-family: var(--mono);
   font-size: 12px;
+}
+/*
+ * 式の候補を出すボタン。欄の右端の内側に重ねる（欄の幅は変えない）。
+ * 欄を使っている間と、ポインタを当てたときだけ出し、その間は文字が下に隠れないように余白を取る。
+ */
+.expr-open {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 21px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+}
+.binding-input:hover > .expr-open,
+.binding-input:focus-within > .expr-open {
+  opacity: 1;
+}
+.binding-input:has(> .expr-open):is(:hover, :focus-within) > input {
+  padding-right: 24px;
+}
+.expr-open:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+/*
+ * 式の欄の下に重ねる面（ExprPop.tsx）: 候補の一覧・打ちかけの式の結果・何の値か。位置と大きさは ExprPop が決める。
+ * 面は押せない（下に隠れた欄を、そのまま押せる）。押せるのは候補だけ。
+ * お知らせ（10）より上、エディタのモーダル（100）より下。
+ */
+.expr-pop {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(15 23 42 / 18%);
+  color: var(--ink);
+  font-size: 12px;
+  pointer-events: none;
+}
+.expr-options {
+  flex: 0 1 auto;
+  min-height: 50px;
+  max-height: 200px;
+  overflow: auto;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  pointer-events: auto;
+}
+/* 1 行目に式、2 行目に説明と今の値（長い値は省略。入れた後の結果で読める） */
+.expr-options > [role="option"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: baseline;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.expr-options > [role="option"]:hover {
+  background: var(--soft);
+}
+.expr-options > [aria-selected="true"],
+.expr-options > [aria-selected="true"]:hover {
+  background: var(--accent-soft);
+}
+.expr-option-name {
+  flex: 1 0 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.expr-option-about {
+  flex: none;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+.expr-option-now {
+  flex: 1 1 0;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.expr-result {
+  flex: 0 1 auto;
+  max-height: 130px;
+  overflow: hidden;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.expr-value {
+  margin-right: 8px;
+  font-family: var(--mono);
+}
+.expr-type {
+  color: var(--muted);
+}
+.expr-effect {
+  margin-left: 8px;
+  font-weight: 600;
+}
+.expr-fail {
+  color: var(--danger);
+  white-space: pre-line;
+}
+/* 何の値か・操作の案内。1 行に入らなければ、切らずに 2 行にする */
+.expr-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 14px;
+  padding: 4px 10px 5px;
+  border-top: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 11px;
+}
+.expr-foot > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .columns-editor {
   display: flex;

@@ -1,5 +1,4 @@
 import {
-  bindingCandidates,
   moveNode,
   NODE_EVENTS,
   nodeIdProblem,
@@ -13,6 +12,7 @@ import {
 } from "@ui-editor/poc-model";
 import {
   useCallback,
+  useContext,
   useId,
   useLayoutEffect,
   useMemo,
@@ -22,14 +22,16 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { ActionListEditor } from "../../components/actions/ActionListEditor";
-import { BindingCandidates, BindingInput } from "../../components/form/BindingInput";
+import { BindingInput } from "../../components/form/BindingInput";
 import { CommitInput } from "../../components/form/CommitInput";
+import { ExprHelpContext } from "../../components/form/expr-help";
 import { FieldMessage } from "../../components/form/FieldMessage";
 import { boxOf, useHeld } from "../../components/form/press-hold";
 import { isComposingKey } from "../../components/form/useCommitField";
 import { useEditor } from "../../state/store";
 import { applyMove, canStep, moveChoices, moveLabel, type MoveKind } from "./move-node";
 import { eventMessage, fieldMessage, placeChecks, type NodeCheck } from "./node-check";
+import { rowHelp } from "./node-help";
 import { NodeTransitions } from "./NodeTransitions";
 import {
   asText,
@@ -59,6 +61,13 @@ const VARIANTS: Partial<Record<BuiltinNodeType, string[]>> = {
   Text: ["title", "body", "caption"],
   Button: ["primary", "secondary", "danger"],
 };
+
+/** 真偽として読む式の、効き方の文（結果の隣に出す）。 */
+const EFFECT_TEXT = {
+  visible: (v: unknown) => (v ? "表示されます" : "表示されません"),
+  disabled: (v: unknown) => (BOOL_EFFECT.disabled(v as JsonValue) ? "押せません" : "押せます"),
+  checked: (v: unknown) => (BOOL_EFFECT.checked(v as JsonValue) ? "入" : "切"),
+} as const;
 
 type SetProp = (key: string, value: JsonValue | undefined) => void;
 
@@ -173,6 +182,8 @@ function useFocusHandoff(standIn: StandIn) {
  * 確定した値の誤り（`check` = 検証のエラー・式の誤り・評価できなかった注記。node-check.ts）は、その項目の欄の下に出す。
  * パネルに欄の無い項目（type・style・repeat など）は、見出しのすぐ下に、項目名を付けて出す。保存は止めない。
  *
+ * 式の欄には、使える候補と、打ちかけの式の結果が出る（BindingInput。何を使うかは、画面ビューが ExprHelpContext で渡す）。
+ *
  * 見出しの ↑ ↓（兄弟の中での並べ替え）・「移す…」（別の Box へ・包む。move-node.ts）は、部品の id を変えないので、
  * 操作の後も同じパネルのまま（フォーカスも残る）。できない操作は効かなくする。
  * ×（削除。useRemoveNode.ts）の後は、近くの部品のパネルに作り直される（フォーカスの行き先は useRemoveNode が決める）。
@@ -205,10 +216,6 @@ export function NodePanel({
   const props = node.props ?? {};
   const placed = useMemo(() => placeChecks(node, check), [node, check]);
   const at: MessageAt = (slot, other) => fieldMessage(placed.slots.get(slot), other);
-  const listId = `candidates-${cid}`;
-  const tableEntity =
-    node.type === "Table" && typeof props.entity === "string" ? props.entity : undefined;
-  const rowListId = `candidates-${cid}-row`;
   const setProp: SetProp = (key, value) =>
     void edit(`${node.type} の ${key} を変更`, (d) =>
       updateNode(d, cid, node.id, { props: { [key]: value } }),
@@ -248,7 +255,6 @@ export function NodePanel({
       {binding ? (
         <BindingInput
           aria-label={`${label}（${node.id}）`}
-          listId={listId}
           value={asText(props[key])}
           {...at(`props.${key}`)}
           onCommit={(v) => setProp(key, v === "" ? undefined : v)}
@@ -268,13 +274,6 @@ export function NodePanel({
 
   return (
     <section className="node-panel" aria-label="部品の編集">
-      <BindingCandidates id={listId} candidates={bindingCandidates(project, cid)} />
-      {tableEntity && (
-        <BindingCandidates
-          id={rowListId}
-          candidates={bindingCandidates(project, cid, { tableEntity })}
-        />
-      )}
       <h4>
         <code className="outline-type">{node.type}</code>
         <CommitInput
@@ -293,6 +292,7 @@ export function NodePanel({
         <span className="node-buttons">
           <button
             className="link"
+            data-repeat
             aria-label="部品を上へ"
             aria-disabled={step.up ? undefined : true}
             onClick={() => stepNode(-1)}
@@ -301,6 +301,7 @@ export function NodePanel({
           </button>
           <button
             className="link"
+            data-repeat
             aria-label="部品を下へ"
             aria-disabled={step.down ? undefined : true}
             onClick={() => stepNode(1)}
@@ -407,7 +408,6 @@ export function NodePanel({
             label="無効"
             nodeId={node.id}
             value={props.disabled}
-            listId={listId}
             setProp={setProp}
             at={at}
           />
@@ -421,7 +421,6 @@ export function NodePanel({
               <span>値</span>
               <BindingInput
                 aria-label={`値（${node.id}）`}
-                listId={listId}
                 value={asText(props.value)}
                 validate={problemOf(parseNumberText)}
                 settle
@@ -434,13 +433,7 @@ export function NodePanel({
           )}
           {text("error", "エラー")}
           {type === "Select" && (
-            <OptionsField
-              nodeId={node.id}
-              value={props.options}
-              listId={listId}
-              setProp={setProp}
-              at={at}
-            />
+            <OptionsField nodeId={node.id} value={props.options} setProp={setProp} at={at} />
           )}
         </>
       )}
@@ -452,7 +445,6 @@ export function NodePanel({
             label="チェック"
             nodeId={node.id}
             value={props.checked}
-            listId={listId}
             setProp={setProp}
             at={at}
           />
@@ -480,20 +472,13 @@ export function NodePanel({
         </>
       )}
       {type === "Table" && (
-        <TableProps
-          project={project}
-          node={node}
-          listId={listId}
-          rowListId={tableEntity ? rowListId : listId}
-          setProp={setProp}
-          at={at}
-        />
+        <TableProps project={project} container={container} node={node} setProp={setProp} at={at} />
       )}
       <label className="row">
         <span>表示条件</span>
         <BindingInput
           aria-label={`表示条件（${node.id}）`}
-          listId={listId}
+          effect={EFFECT_TEXT.visible}
           placeholder="常に表示"
           value={
             typeof node.visible === "string" ? node.visible : node.visible === false ? "false" : ""
@@ -544,7 +529,6 @@ function BoolField({
   label,
   nodeId,
   value,
-  listId,
   setProp,
   at,
 }: {
@@ -552,7 +536,6 @@ function BoolField({
   label: string;
   nodeId: string;
   value: JsonValue | undefined;
-  listId: string;
   setProp: SetProp;
   at: MessageAt;
 }) {
@@ -602,7 +585,7 @@ function BoolField({
           <BindingInput
             id={exprId}
             aria-label={`${label}の式（${nodeId}）`}
-            listId={listId}
+            effect={EFFECT_TEXT[name]}
             value={asText(value)}
             {...message}
             validate={exprOnly("式は {{ }} で囲んでください")}
@@ -625,13 +608,11 @@ function BoolField({
 function OptionsField({
   nodeId,
   value,
-  listId,
   setProp,
   at,
 }: {
   nodeId: string;
   value: JsonValue | undefined;
-  listId: string;
   setProp: SetProp;
   at: MessageAt;
 }) {
@@ -666,7 +647,6 @@ function OptionsField({
           <BindingInput
             id={exprId}
             aria-label={`選択肢（${nodeId}）`}
-            listId={listId}
             value={shape.text}
             validate={exprOnly("式（{{ }}）を入れてください。行で入れるときは、空にして確定します")}
             {...at(
@@ -697,7 +677,11 @@ function OptionsField({
           <div className="field-actions" ref={handoff}>
             <button
               disabled={!shape.rows}
-              title={shape.rows ? undefined : "式の中身が JSON の配列のときだけ、行に直せます"}
+              title={
+                shape.rows
+                  ? undefined
+                  : '式の中身が [{ "value": "a" }] の形の JSON のときだけ、行に直せます'
+              }
               onClick={() => toRows(shape.rows!)}
             >
               行に直す
@@ -739,7 +723,6 @@ function OptionsField({
           <BindingInput
             aria-label={`選択肢 ${i + 1} の表示名`}
             placeholder="表示名"
-            listId={listId}
             value={asText(row.label)}
             {...at(`props.options[${i}].label`)}
             onCommit={(v) => setRows(setOptionText(rows, i, "label", v))}
@@ -787,16 +770,14 @@ function OptionsField({
 /** 表: 行・エンティティ・選択・列（見出しと値）。 */
 function TableProps({
   project,
+  container,
   node,
-  listId,
-  rowListId,
   setProp,
   at,
 }: {
   project: Project;
+  container: Container;
   node: Node;
-  listId: string;
-  rowListId: string;
   setProp: SetProp;
   at: MessageAt;
 }) {
@@ -807,6 +788,11 @@ function TableProps({
   const setColumns = (next: { header?: string; value?: string }[]) =>
     setProp("columns", next as JsonValue);
   const entity = project.entities.find((e) => e.id === props.entity);
+  const help = useContext(ExprHelpContext);
+  const inRow = useMemo(
+    () => rowHelp(project, container, node, help),
+    [project, container, node, help],
+  );
   /** 列が無く、行の種類が決まっている間だけ、「＋ 列」の隣に「属性から列を作る」を出す。 */
   const offerEntityColumns = columns.length === 0 && entity !== undefined;
   const add = useRef<HTMLButtonElement | null>(null);
@@ -843,7 +829,6 @@ function TableProps({
         <span>行</span>
         <BindingInput
           aria-label={`行（${node.id}）`}
-          listId={listId}
           value={asText(props.rows)}
           {...at("props.rows")}
           onCommit={(v) => setProp("rows", v || undefined)}
@@ -899,15 +884,17 @@ function TableProps({
                 setColumns(columns.map((x, j) => (j === i ? { ...x, header: v } : x)))
               }
             />
-            <BindingInput
-              aria-label={`列 ${i + 1} の値`}
-              listId={rowListId}
-              value={c.value ?? ""}
-              {...at(`props.columns[${i}].value`)}
-              onCommit={(v) =>
-                setColumns(columns.map((x, j) => (j === i ? { ...x, value: v } : x)))
-              }
-            />
+            {/* 列の値だけは、行（row）の中の式 */}
+            <ExprHelpContext.Provider value={inRow}>
+              <BindingInput
+                aria-label={`列 ${i + 1} の値`}
+                value={c.value ?? ""}
+                {...at(`props.columns[${i}].value`)}
+                onCommit={(v) =>
+                  setColumns(columns.map((x, j) => (j === i ? { ...x, value: v } : x)))
+                }
+              />
+            </ExprHelpContext.Provider>
             <button
               className="link"
               aria-label={`列 ${i + 1} を削除`}

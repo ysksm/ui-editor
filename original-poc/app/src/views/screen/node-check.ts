@@ -8,8 +8,10 @@ import {
   type Node,
   type Project,
 } from "@ui-editor/poc-model";
-import { evaluate, resolve, scopeFor, startAt, type Scope } from "@ui-editor/poc-runtime";
-import { sampleKey, sampleParams, type SampleRecords } from "../../preview/sample-record";
+import { evaluate, type Scope } from "@ui-editor/poc-runtime";
+import { exprErrorKind } from "../../expr/result";
+import { openingScope, rowScope } from "../../expr/scope";
+import { chosenName, sampleParams, type SampleRecords } from "../../preview/sample-record";
 import { fieldLabel, fieldOf, issueNode } from "../../state/issue-node";
 import { optionsShape } from "./prop-values";
 
@@ -18,9 +20,7 @@ import { optionsShape } from "./prop-values";
  * 「部品の id → 項目 → 文の一覧」にまとめる。画面ビューが 1 回作って、木（⚠）と部品のパネル（欄の下の文）に渡す。
  * 確定した値（プロジェクトに入っている値）だけを見る。打ちかけは見ない。
  *
- * 式は、「今のプロジェクト（サンプルデータ）と見本のレコードで、その画面・ダイアログを開いた直後」のスコープで評価する
- * （「この画面のプレビュー」が始めるときと同じ作り方）。プレビューの今の実行状態（進んだ先・入力中の値）は使わない:
- * プレビューを操作するたびに欄の誤りが変わらないように、プレビューを畳んでいても出せるように。
+ * 式は、その画面・ダイアログを開いた直後のスコープ（expr/scope.ts）で評価する。欄の下に出す式の結果と同じ値を使う。
  */
 
 /** 1 行の文と、その場所（部品から先の path。`formatPath` で項目名になる）。 */
@@ -35,7 +35,7 @@ export interface FieldCheck {
   problems: CheckLine[];
   /** 式の誤り（構文の誤り・使えない書き方・定義されていない名前）。 */
   errors: CheckLine[];
-  /** 評価できなかった注記（式は正しいが、今の見本では値を取れなかった）。 */
+  /** 評価できなかった注記（式は正しいが、表示するデータでは値を取れなかった）。 */
   notes: CheckLine[];
 }
 
@@ -74,28 +74,11 @@ function addProblems(
 
 // ---- 式の評価 ----
 
-/**
- * 式の評価の誤りの文が、式の誤り（"error"）か、評価できなかっただけ（"note"）か。
- * 評価の結果（`{ expression, error }`）に種類は無いので、文の形で見分ける: 実行時の例外は `<名前>Error: <文>` の形で返る
- * （`TypeError: …`・`RangeError: …`。式の中で投げた `Error: …` も）。
- * それ以外（「構文エラー: …」「… は定義されていません」「… は参照できません」「式の中で…」「… は使えません」
- * 「式を 1 つだけ書いてください」）と、式を組み立てるときの `SyntaxError: …` は、式そのものの誤り。
- * 制限: 実行時に投げられる SyntaxError（`JSON.parse(record.name)` など）も、同じ形なので式の誤りになる。
- */
-export function exprErrorKind(message: string): "error" | "note" {
-  return /^[A-Za-z]*Error: /.test(message) && !message.startsWith("SyntaxError: ")
-    ? "note"
-    : "error";
-}
-
-/** 評価できなかった注記の頭（どの見本で開いた直後か）。 */
+/** 評価できなかった注記の頭（どのデータで開いた直後か）。 */
 export function sampleOpening(sample: SampleRecords | undefined, sampleId: string): string {
   if (!sample) return "開いた直後";
-  const record =
-    sampleId === "" ? undefined : sample.records.find((r) => sampleKey(sample, r) === sampleId);
-  if (!record) return "見本のレコードなしで開いた直後";
-  const name = String(record[sample.entity.displayField ?? sample.entity.primaryKey] ?? sampleId);
-  return `見本のレコード「${name}（${sampleId}）」で開いた直後`;
+  const name = chosenName(sample, sampleId);
+  return name === undefined ? "レコードなしで開いた直後" : `表示するデータ「${name}」で開いた直後`;
 }
 
 /** JSON の値の中の文字列を、場所（path）と一緒にたどる（検証・プレビューの評価と同じ歩き方）。 */
@@ -118,19 +101,9 @@ function strings(
  * （`repeat` の中は `as` の名前がスコープに要るので、外のスコープで評価すると偽の「… は定義されていません」が出る）。
  * 開いた直後に表示されない部品（自分か親の表示条件が偽。プレビューは描かない = 中の式を評価しない）では、
  * 式そのものの誤りだけを出し、評価できなかった注記は出さない（表示条件で守った式を注記にしない）。
- * 開いた直後のフレームが取れない（開いたときのアクションで戻る画面など）・評価の途中で投げたら、何も足さない。
- *
- * 評価に渡すデータは、プロジェクトのサンプルデータそのもの（写しではない。プレビューと同じ）。配列をその場で書き換える式
- * （`data.Device.sort(…)` など）でプロジェクトが変わらないのは、ストアがプロジェクトを凍らせているから（store.ts の frozen）:
- * 書き換えは TypeError になって、ここでは「評価できません」の注記になる（プレビューでは ⚠）。
+ * 評価の途中で投げたら、何も足さない。
  */
-function addExpressions(
-  out: Building,
-  project: Project,
-  container: Container,
-  params: Readonly<Record<string, unknown>>,
-  opening: string,
-): void {
+function addExpressions(out: Building, container: Container, scope: Scope, opening: string): void {
   if (!container.root) return;
   const found: Building = new Map();
   /** 式を評価して、誤りと（`notes` のときだけ）注記を足す。評価した値を返す。 */
@@ -148,10 +121,6 @@ function addExpressions(
     return r.value;
   };
   try {
-    const rt = startAt(project, container.id, params);
-    const frame = [...rt.history, ...rt.dialogs].find((f) => f.container === container.id);
-    if (!frame) return;
-    const scope = scopeFor(project, rt, frame);
     // shown: 開いた直後に、プレビューがその部品を描くか（親までの表示条件が全部真か）
     const visit = (node: Node, shown: boolean) => {
       if (node.repeat) return;
@@ -172,14 +141,12 @@ function addExpressions(
         strings(value, ["props", key], (text, rest) => record(node, rest, text, scope, here));
       }
       if (table && Array.isArray(props.columns)) {
-        const rows = resolve(props.rows, scope).value;
-        const has = Array.isArray(rows) && rows.length > 0;
-        const inRow = { ...scope, row: has ? (rows[0] as unknown) : {}, index: 0 };
+        const row = rowScope(props.rows, scope);
         props.columns.forEach((col, i) => {
           if (col === null || typeof col !== "object" || Array.isArray(col)) return;
           const at = ["props", "columns", i];
           record(node, [...at, "header"], String(col.header ?? ""), scope, here);
-          record(node, [...at, "value"], String(col.value ?? ""), inRow, here && has);
+          record(node, [...at, "value"], String(col.value ?? ""), row.scope, here && !row.empty);
         });
       }
       node.children?.forEach((child) => visit(child, here));
@@ -196,7 +163,8 @@ function addExpressions(
 
 /**
  * その画面・ダイアログの部品ごとの誤り。
- * `sample`・`sampleId` は「この画面のプレビュー」の見本のレコード（式は、そのレコードで開いた直後のスコープで評価する）。
+ * `sample`・`sampleId` は「この画面のプレビュー」の「表示するデータ」。式は、それで開いた直後のスコープで評価する
+ * （`scope`。画面ビューは、欄の結果と同じものを渡す。無ければ、式は調べない）。
  */
 export function nodeChecks(
   project: Project,
@@ -204,16 +172,11 @@ export function nodeChecks(
   issues: readonly Issue[],
   sample: SampleRecords | undefined,
   sampleId: string,
+  scope: Scope | undefined = openingScope(project, container, sampleParams(sample, sampleId)),
 ): NodeChecks {
   const out: Building = new Map();
   addProblems(out, project, container, issues);
-  addExpressions(
-    out,
-    project,
-    container,
-    sampleParams(sample, sampleId),
-    sampleOpening(sample, sampleId),
-  );
+  if (scope) addExpressions(out, container, scope, sampleOpening(sample, sampleId));
   return out;
 }
 

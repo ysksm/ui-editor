@@ -33,7 +33,7 @@ const sampleToggle = () => within(sample()).getByRole("button", { name: "この�
 const outlineIds = () => [...outline().querySelectorAll(".outline-id")].map((e) => e.textContent);
 
 describe("画面ビュー", () => {
-  it("中身の木と、見本のレコードでその画面だけのプレビューを出す", () => {
+  it("中身の木と、表示するデータでその画面だけのプレビューを出す", () => {
     const store = renderScreen();
     act(() => store.getState().select({ kind: "container", id: "deviceEdit" }));
     expect((within(settings()).getByLabelText("役割") as HTMLSelectElement).value).toBe("form");
@@ -42,7 +42,7 @@ describe("画面ビュー", () => {
     expect((within(sample()).getByLabelText("名前") as HTMLInputElement).value).toBe(
       "コアスイッチ A",
     );
-    fireEvent.change(within(sample()).getByLabelText("見本のレコード"), {
+    fireEvent.change(within(sample()).getByLabelText("表示するデータ"), {
       target: { value: "dev-004" },
     });
     expect((within(sample()).getByLabelText("名前") as HTMLInputElement).value).toBe("無線 AP 2F");
@@ -89,7 +89,7 @@ describe("画面ビュー: この画面のプレビューの開閉", () => {
     expect(sampleToggle().getAttribute("aria-expanded")).toBe("true");
     expect(within(sample()).getByLabelText("dev-001 を選ぶ")).toBeTruthy();
 
-    // 区画を開くと畳む。region と見出しは残し、中身・見本のレコード・「最初から」は出さない
+    // 区画を開くと畳む。region と見出しは残し、中身・「表示するデータ」・「最初から」は出さない
     fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
     expect(sampleToggle().getAttribute("aria-expanded")).toBe("false");
     expect(within(sample()).queryByLabelText("dev-001 を選ぶ")).toBeNull();
@@ -354,17 +354,17 @@ describe("画面ビュー: 開く場所とプレビューとの連動", () => {
     expect(heading()).toContain("ダッシュボード");
   });
 
-  it("「ここからプレビュー」: 編集中のダイアログから、見本のレコードで区画のプレビューを始める（閉じていれば開く）", () => {
+  it("「ここからプレビュー」: 編集中のダイアログから、表示するデータで区画のプレビューを始める（閉じていれば開く）", () => {
     const store = renderScreen();
     fireEvent.click(within(list()).getByRole("button", { name: /削除の確認/ }));
-    fireEvent.change(within(sample()).getByLabelText("見本のレコード"), {
+    fireEvent.change(within(sample()).getByLabelText("表示するデータ"), {
       target: { value: "dev-003" },
     });
     expect(store.getState().previewOpen).toBe(false);
     const start = within(settings()).getByRole("button", { name: "ここからプレビュー" });
     // 名前に「▶ プレビュー」の並びを入れない（QA は、ヘッダーのボタンをその部分一致で引く）
     expect(start.textContent).not.toContain("▶ プレビュー");
-    expect(start.title).toContain("見本のレコード");
+    expect(start.title).toContain("「表示するデータ」");
     // マウスで押す（detail 1）: 区画が開いて、そのダイアログから始まる。フォーカスは動かさない
     fireEvent.click(start, { detail: 1 });
     expect(store.getState().previewOpen).toBe(true);
@@ -519,10 +519,10 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
     );
   });
 
-  it("選んでいた見本のレコードがサンプルデータから消えたら、選び直す（先頭。1 件も無ければ「レコードなし」）。欄の表示と、見本に渡す値がずれない", () => {
+  it("選んでいたレコードがサンプルデータから消えたら、選び直す（先頭。1 件も無ければ「レコードなし」）。欄の表示と、プレビューに渡す値がずれない", () => {
     const store = renderScreen();
     open(store, "deviceDetail");
-    const record = () => within(sample()).getByLabelText("見本のレコード") as HTMLSelectElement;
+    const record = () => within(sample()).getByLabelText("表示するデータ") as HTMLSelectElement;
     const options = () => [...record().options].map((o) => o.value);
     const drop = (keep: (id: string) => boolean) =>
       act(() =>
@@ -533,7 +533,7 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
       );
     fireEvent.change(record(), { target: { value: "dev-002" } });
     expect(shown("画面: 機器詳細").textContent).toContain("コアスイッチ B");
-    // 選んでいたレコードが消えた: 先頭のレコードを選び直す（欄も、見本に渡すパラメータも）
+    // 選んでいたレコードが消えた: 先頭のレコードを選び直す（欄も、プレビューに渡すパラメータも）
     drop((id) => id !== "dev-002");
     expect(options()).toEqual(["", "dev-001", "dev-003", "dev-004", "dev-005"]);
     expect(record().value).toBe("dev-001");
@@ -564,7 +564,7 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
     expect(currentFrame(store.getState().runtime!)?.params).toEqual({});
   });
 
-  it("欄の下の誤り・注記と木の印は、見本を開いた直後の状態で決める（見本の中で進んでも・レコードを消しても変わらない）", () => {
+  it("欄の下の誤り・注記と木の印は、画面を開いた直後の状態で決める（プレビューの中で進んでも・レコードを消しても変わらない）", () => {
     const store = renderScreen();
     open(store, "deviceDetail");
     relabel("status", "{{ record.name }}");
@@ -578,19 +578,19 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
     fireEvent.click(within(outline()).getByText("status"));
     expect(marks()).toEqual(["model"]);
     expect(messages()).toEqual([]);
-    // 見本の中でレコードを削除して、一覧へ進む
+    // プレビューの中でレコードを削除して、一覧へ進む
     fireEvent.click(within(sample()).getByRole("button", { name: "削除" }));
     fireEvent.click(within(sample()).getByRole("button", { name: "削除する" }));
     expect(within(bands()[0]!).getByRole("status").textContent).toBe("画面「機器一覧」を表示中");
     expect(marks()).toEqual(["model"]);
     expect(messages()).toEqual([]);
-    // 戻る（見本の中では、見本のレコードはもう無い）
+    // 戻る（プレビューの中では、表示していたレコードはもう無い）
     fireEvent.click(within(sample()).getByRole("button", { name: "この画面に戻る" }));
     expect(marks()).toEqual(["model"]);
     expect(messages()).toEqual([]);
     // プロジェクト（サンプルデータ）は変えていない
     expect(store.getState().project.data.Device!.map((r) => r.id)).toContain("dev-001");
-    // 見本を畳んでも出る
+    // プレビューを畳んでも出る
     fireEvent.click(sampleToggle());
     expect(marks()).toEqual(["model"]);
     fireEvent.click(within(outline()).getByText("model"));
@@ -634,7 +634,7 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
     expect(store.getState().history.past.map((e) => e.label)).toHaveLength(1);
   });
 
-  it("テンプレートを当ててレコードを受け取るようになったら、見本のレコードの先頭を選ぶ。選べる間は、選んだものを変えない", () => {
+  it("テンプレートを当ててレコードを受け取るようになったら、先頭のレコードを選ぶ。選べる間は、選んだものを変えない", () => {
     const store = renderScreen();
     act(() => {
       store
@@ -642,13 +642,13 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
         .edit("準備", (d) => void addContainer(d, "screen", { id: "info", name: "機器の情報" }));
       store.getState().select({ kind: "container", id: "info" });
     });
-    expect(within(sample()).queryByLabelText("見本のレコード")).toBeNull();
+    expect(within(sample()).queryByLabelText("表示するデータ")).toBeNull();
     fireEvent.change(within(settings()).getByLabelText("役割"), { target: { value: "detail" } });
     fireEvent.change(within(settings()).getByLabelText("エンティティ"), {
       target: { value: "Device" },
     });
     fireEvent.click(within(settings()).getByRole("button", { name: "テンプレートを適用" }));
-    const record = () => within(sample()).getByLabelText("見本のレコード") as HTMLSelectElement;
+    const record = () => within(sample()).getByLabelText("表示するデータ") as HTMLSelectElement;
     expect(record().value).toBe("dev-001");
     expect(sample().textContent).toContain("コアスイッチ A");
     // 「レコードなし」を選んだ後に部品を編集しても、先頭へ戻さない
@@ -723,7 +723,7 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
     );
   });
 
-  it("見本のレコードをプレビューの中で削除してから戻ると、値が空の理由を帯で知らせる（「最初の状態に戻す」でデータごと戻る）", () => {
+  it("表示しているレコードをプレビューの中で削除してから戻ると、値が空の理由を帯で知らせる（「最初の状態に戻す」でデータごと戻る）", () => {
     const store = renderScreen();
     open(store, "deviceDetail");
     expect(within(shown("画面: 機器詳細")).getByText("コアスイッチ A")).toBeTruthy();
@@ -733,7 +733,7 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
     expect(bands()).toHaveLength(1);
     expect(within(bands()[0]!).getByRole("status").textContent).toBe("画面「機器一覧」を表示中");
     fireEvent.click(within(sample()).getByRole("button", { name: "この画面に戻る" }));
-    // データは残すので、見本のレコードはもう無い（値が空で出る）→ 帯で理由と戻し方を出す
+    // データは残すので、表示していたレコードはもう無い（値が空で出る）→ 帯で理由と戻し方を出す
     expect(shown("画面: 機器詳細").textContent).toContain("型番: 状態:");
     expect(bands()).toHaveLength(1);
     expect(within(bands()[0]!).getByRole("status").textContent).toBe(
@@ -757,7 +757,7 @@ describe("画面ビュー: この画面のプレビューの鮮度と手応え",
   it("アクションが失敗すると、見出しの下に帯で理由を出す（× か、次にうまくいった操作で消える）。畳んでいる間は出さない", () => {
     const store = renderScreen(restrictExample());
     open(store, "deviceDelete");
-    fireEvent.change(within(sample()).getByLabelText("見本のレコード"), {
+    fireEvent.change(within(sample()).getByLabelText("表示するデータ"), {
       target: { value: "dev-002" },
     });
     fireEvent.click(within(sample()).getByRole("button", { name: "削除する" }));

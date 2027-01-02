@@ -3,6 +3,7 @@ import {
   ID_PATTERN,
   type BuiltinNodeType,
   type Container,
+  type Field,
   type JsonValue,
   type Node,
   type Project,
@@ -202,40 +203,85 @@ export function updateNodeProps(
 
 // ---- バインディングの候補（FR-UI-02） ----
 
+/** 式の候補の 1 つ。 */
+export interface BindingOption {
+  /** 式（`{{ }}` の中身）。 */
+  expression: string;
+  /** 何の値か（「名前」「機器の一覧」「選んでいる機器の名前」など）。 */
+  label: string;
+}
+
+const fieldLabel = (f: Field) => f.name ?? f.id;
+
 /**
- * その画面・ダイアログで使える式の候補（`{{ … }}` の形）。
- * data・record・params・draft / errors（フォーム）・state・選択中のレコード、表の中なら row。
+ * その画面・ダイアログで使える式の候補と、その説明。
+ * 表の中なら row、その画面のレコード（record）、フォームの draft / errors、params、data、state、
+ * 選択中のレコード（state.selection）の順。
  */
-export function bindingCandidates(
+export function bindingOptions(
   project: Project,
   containerId: string,
   options: { tableEntity?: string | undefined } = {},
-): string[] {
+): BindingOption[] {
   const c = containers(project).find((r) => r.container.id === containerId)?.container;
-  const out: string[] = [];
+  const out = new Map<string, BindingOption>();
+  const add = (expression: string, label: string) => {
+    if (!out.has(expression)) out.set(expression, { expression, label });
+  };
   const entities = new Map(project.entities.map((e) => [e.id, e]));
-  const valueFields = (id: string | undefined) =>
-    (id ? entities.get(id)?.fields : undefined)?.filter((f) => f.type !== "children") ?? [];
-  const childFields = (id: string | undefined) =>
-    (id ? entities.get(id)?.fields : undefined)?.filter((f) => f.type === "children") ?? [];
-  if (options.tableEntity)
-    for (const f of valueFields(options.tableEntity)) out.push(`{{ row.${f.id} }}`);
+  const fieldsOf = (id: string | undefined) => (id ? entities.get(id)?.fields : undefined) ?? [];
+  const valueFields = (id: string | undefined) => fieldsOf(id).filter((f) => f.type !== "children");
+  const childFields = (id: string | undefined) => fieldsOf(id).filter((f) => f.type === "children");
+  for (const f of valueFields(options.tableEntity)) add(`row.${f.id}`, fieldLabel(f));
   if (c?.entity && c.kind !== "list") {
-    for (const f of valueFields(c.entity)) out.push(`{{ record?.${f.id} }}`);
-    for (const f of childFields(c.entity)) out.push(`{{ record?.${f.id} ?? [] }}`);
+    for (const f of valueFields(c.entity)) add(`record?.${f.id}`, fieldLabel(f));
+    for (const f of childFields(c.entity)) {
+      const child = f.name ?? (f.entity && entities.get(f.entity)?.name) ?? f.id;
+      add(`record?.${f.id} ?? []`, `${child}の一覧`);
+    }
   }
   if (c?.kind === "form" && c.entity) {
-    for (const f of valueFields(c.entity)) out.push(`{{ draft.${f.id} }}`, `{{ errors.${f.id} }}`);
+    for (const f of valueFields(c.entity)) {
+      add(`draft.${f.id}`, `入力中の${fieldLabel(f)}`);
+      add(`errors.${f.id}`, `${fieldLabel(f)}の入力エラー`);
+    }
   }
-  for (const name of Object.keys(c?.params ?? {})) out.push(`{{ params.${name} }}`);
+  for (const name of Object.keys(c?.params ?? {})) add(`params.${name}`, "受け取ったパラメータ");
   const nest = nestParents(project.entities);
   for (const e of project.entities) {
-    out.push(`{{ data.${e.id} }}`);
-    if (!nest.has(e.id)) out.push(`{{ data.${e.id}.length }}`);
+    add(`data.${e.id}`, `${e.name}の一覧`);
+    if (!nest.has(e.id)) add(`data.${e.id}.length`, `${e.name}の件数`);
   }
-  for (const k of Object.keys(project.state)) out.push(`{{ state.${k} }}`);
+  for (const k of Object.keys(project.state)) add(`state.${k}`, "アプリの状態");
   for (const e of project.entities) {
-    for (const f of valueFields(e.id)) out.push(`{{ state.selection.${e.id}?.${f.id} }}`);
+    for (const f of valueFields(e.id))
+      add(`state.selection.${e.id}?.${f.id}`, `選んでいる${e.name}の${fieldLabel(f)}`);
   }
-  return [...new Set(out)];
+  return [...out.values()];
+}
+
+/**
+ * 真偽で決める欄（表示条件・無効・チェック）の候補に足す、条件の形:
+ * その画面のレコードの列挙の属性がどの値か・一覧で行を選んでいるか（親を持たないエンティティ）の順。
+ */
+export function conditionOptions(project: Project, containerId: string): BindingOption[] {
+  const c = containers(project).find((r) => r.container.id === containerId)?.container;
+  const out: BindingOption[] = [];
+  // 一覧の画面に record は無い（bindingOptions と同じ）
+  const entity = c?.kind === "list" ? undefined : c?.entity;
+  for (const f of project.entities.find((e) => e.id === entity)?.fields ?? []) {
+    if (f.type !== "enum") continue;
+    for (const v of f.values ?? []) {
+      const expression = `record?.${f.id} === ${JSON.stringify(v)}`;
+      out.push({ expression, label: `${fieldLabel(f)}が ${v}` });
+    }
+  }
+  const nest = nestParents(project.entities);
+  for (const e of project.entities) {
+    if (nest.has(e.id)) continue;
+    const selected = `state.selection.${e.id}`;
+    out.push({ expression: `${selected} != null`, label: `${e.name}を選んでいる` });
+    out.push({ expression: `${selected} == null`, label: `${e.name}を選んでいない` });
+  }
+  return out;
 }
