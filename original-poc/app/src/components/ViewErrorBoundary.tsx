@@ -2,7 +2,6 @@ import { Component, useLayoutEffect, useState, type ReactNode } from "react";
 import { browserStorage, reloadKeepingWork, writeAutosave } from "../state/autosave";
 import { entryText } from "../state/history";
 import { useEditor, useEditorStore } from "../state/store";
-import { unlessEditorModal } from "./form/draft";
 
 /**
  * ビューが描画中に例外を投げても、エディタ全体を白くしない（ヘッダーとビュー切替は残り、メインに理由を出す）。
@@ -42,10 +41,9 @@ function ViewError({ error }: { error: Error }) {
         </p>
       )}
       <div className="view-error-actions">
-        {/* 確認（「再読み込み」が開く）の間は、後ろのこのボタンからも履歴を動かさない */}
         <button
           className="primary"
-          onClick={unlessEditorModal(undo)}
+          onClick={undo}
           disabled={past.length === 0}
           title={
             past.length ? `元に戻す: ${entryText(past.at(-1)!)}` : "元に戻せる編集がありません"

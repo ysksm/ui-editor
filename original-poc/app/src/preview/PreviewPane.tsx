@@ -60,15 +60,11 @@ export function PreviewPane() {
   // サンプルデータが、区画が読んだ後に変わっていて、区画も自分の変更を持っている（どちらを残すかは利用者が決める）
   const stale = previewStale(project, runtime, base);
   /**
-   * 区画のデータをサンプルデータにする。ボタンを押したときと、確認で「置き換える」を押したときの両方で、
-   * その時点のストアの状態を読んで決める（確認を開いている間も、キーボードでは後ろの区画やエンティティの定義を
-   * 変えられる。確認を開いた時点のデータを閉じ込めると、古いデータ・古い形で置き換えてしまう）。
+   * 区画のデータをサンプルデータにする（サンプルデータが後から変わっていれば、確かめてから = `confirmed`）。
    */
   const saveData = (confirmed = false) => {
     const now = store.getState();
-    // 置き換えるものが無い（確認の後ろで「読み直す」「データをリセット」を押した）: 何もしない。
-    // edit は何も変わらなくても true を返すので、ここで抜けないと「置き換えました」と言ってしまう
-    if (!now.runtime || now.runtime.data === now.project.data) return;
+    if (!now.runtime) return;
     const data = now.runtime.data;
     const staleNow = previewStale(now.project, now.runtime, now.previewBase);
     // 区画が読んだ後にエンティティの定義が変わっていると（属性・エンティティの id を変えた・属性を消した）、区画のデータは

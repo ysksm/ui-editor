@@ -27,6 +27,7 @@ import {
 import { useState } from "react";
 import { CommitInput } from "../../components/form/CommitInput";
 import { generateFor } from "../../components/generate";
+import { togglePanelFrom } from "../../components/panel/panel-focus";
 import { useEditor, useEditorStore } from "../../state/store";
 import { RELATION_KINDS } from "./RelationDialog";
 
@@ -71,6 +72,7 @@ export function EntityPanel({
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const requestConfirm = useEditor((s) => s.requestConfirm);
+  const showReferences = useEditor((s) => s.showReferences);
   const id = entity.id;
 
   const remove = () => {
@@ -86,7 +88,17 @@ export function EntityPanel({
 
   return (
     <aside className="inspector" aria-label="エンティティの編集">
-      <h3>{entity.name}</h3>
+      <h3 data-place tabIndex={-1}>
+        {entity.name}
+      </h3>
+      <p className="panel-actions">
+        <button
+          onClick={(e) => togglePanelFrom(e, () => showReferences({ entity: id }))}
+          title="このエンティティを使っている画面・部品・式・アクションを、下のパネルに出す"
+        >
+          使われている所
+        </button>
+      </p>
       <label className="row">
         <span>名前</span>
         <CommitInput

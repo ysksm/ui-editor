@@ -119,6 +119,9 @@ export function useCommitField({
       onKeyDown: (e: InputKeyEvent) => {
         if (!isComposingKey(e)) {
           if (e.key === "Enter") {
+            // この Enter の続き（keypress）が、確定で移った先のボタンを押さないように止める
+            // （確認が開くと「やめる」へ移る。止めないと、出たばかりの確認が閉じる）
+            e.preventDefault();
             // 弾かれる値なら、理由を出して欄に残る（そのまま直せるように）
             const problem = problemOf(e.currentTarget.value);
             if (problem) setError(problem);

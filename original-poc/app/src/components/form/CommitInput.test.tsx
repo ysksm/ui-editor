@@ -47,7 +47,8 @@ describe("CommitInput", () => {
     type("編集する");
     expect(input().getAttribute("data-draft")).toBe("dirty");
     expect(onCommit).not.toHaveBeenCalled();
-    fireEvent.keyDown(input(), { key: "Enter" });
+    // 続きの keypress は止める（確定が開いた確認の「やめる」を、同じ Enter が押さないように）
+    expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(false);
     expect(onCommit.mock.calls).toEqual([["編集する"]]);
     expect(document.activeElement).not.toBe(input());
     expect(input().getAttribute("data-draft")).toBe("clean");

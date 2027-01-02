@@ -1,7 +1,8 @@
 /**
  * フロー図・ER 図の表示位置（React Flow の viewport）の世話。
  * - 図の領域の幅が変わったとき（プレビュー区画の開閉・仕切り・窓の幅）、利用者が自分でズーム・移動していなければ、全体を合わせ直す
- * - プレビューの現在地のノードが見えている範囲の外なら、縮尺を変えずに視界へ入れる
+ * - プレビューの現在地のノード・図の外（一覧・「探して開く」・検証の行）で選んだノードが、見えている範囲の外なら、
+ *   縮尺を変えずに視界へ入れる
  *
  * ここには判断と計算だけを置く（React Flow に触るのは useDiagramView.ts。こちらは単体テストする）。
  */
@@ -76,7 +77,9 @@ export interface DiagramState {
   /** ノードの寸法が測れているか。 */
   ready: boolean;
   /** プレビューの現在地のノード。 */
-  current?: string;
+  current?: string | undefined;
+  /** 選んでいるノード。選び直したかどうかは、同じものか（参照）で見る。 */
+  selected?: { readonly id: string } | undefined;
 }
 
 export interface ViewKeeper {
@@ -86,6 +89,8 @@ export interface ViewKeeper {
   moveStart(byUser: boolean, view: DiagramView): void;
   /** 表示位置が動いた。 */
   move(byUser: boolean, view: DiagramView): void;
+  /** 図の中を押して選んだ（次に伝わる選び直しでは、図を動かさない。押した所から、ものが逃げないように）。 */
+  pressed(): void;
   /** 利用者がボタンで拡大・縮小した。 */
   touch(): void;
   /** 全体表示に戻した（全体表示ボタン・整列）。 */
@@ -95,7 +100,7 @@ export interface ViewKeeper {
 }
 
 /**
- * 「合わせ直すか」「現在地を視界へ入れるか」を決める。
+ * 「合わせ直すか」「現在地・選んだものを視界へ入れるか」を決める。
  * 幅だけを見る（高さは見ない。お知らせや下のパネルの開閉で図が動かないように）。
  */
 export function createViewKeeper(driver: ViewDriver): ViewKeeper {
@@ -104,23 +109,33 @@ export function createViewKeeper(driver: ViewDriver): ViewKeeper {
   let from: DiagramView | undefined;
   let seenWidth: number | undefined;
   let seenCurrent: string | undefined;
+  let seenSelected: DiagramState["selected"];
+  let pressed = false;
 
   return {
     get touched() {
       return touched;
     },
-    sync({ width, ready, current }) {
+    sync({ width, ready, current, selected }) {
       // 寸法が測れるまで待つ（測れたときに、待っていた分をまとめて見る）
       if (!ready || width <= 0) return;
       // 最初の 1 回は合わせない（React Flow が最初の表示で合わせている）
       const first = seenWidth === undefined;
       const resized = !first && width !== seenWidth;
       const moved = current !== seenCurrent;
+      const chosen = selected !== seenSelected;
+      const inside = pressed;
       seenWidth = width;
       seenCurrent = current;
+      seenSelected = selected;
+      if (chosen) pressed = false;
       if (resized && !touched) driver.fit();
       // 合わせ直しても入らないことがある（倍率の下限）ので、その後で見る
       if (current !== undefined && (first || resized || moved)) driver.reveal(current);
+      if (selected && chosen && !inside) driver.reveal(selected.id);
+    },
+    pressed() {
+      pressed = true;
     },
     moveStart(_byUser, view) {
       from = view;

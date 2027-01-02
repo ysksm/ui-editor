@@ -132,8 +132,26 @@ code {
   display: flex;
   gap: 4px;
 }
-.preview-toggle {
+.find {
   margin-left: auto;
+}
+.find kbd {
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+/* 幅 960px（1920px の画面の半分）でも、1 段に収める */
+@media (max-width: 1020px) {
+  .header {
+    column-gap: 8px;
+  }
+  .project-name {
+    flex-basis: 100px;
+  }
+  .find kbd {
+    display: none;
+  }
 }
 
 /* 押すと開くメニュー（MenuButton.tsx） */
@@ -422,6 +440,10 @@ code {
   color: var(--danger);
 }
 
+.references-head {
+  font-weight: 600;
+}
+
 .history-list {
   list-style: none;
   margin: 0;
@@ -566,13 +588,23 @@ code {
 
 /* ---- 確認ダイアログ ---- */
 
+/* モーダルの土台（components/Modal.tsx）。窓いっぱいの <dialog> が背景を兼ね、面（.modal）を中央に置く */
 .modal-backdrop {
-  position: fixed;
-  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 12px;
+  border: none;
   background: rgb(15 23 42 / 35%);
-  display: grid;
+  color: inherit;
   place-items: center;
-  z-index: 100;
+}
+.modal-backdrop[open] {
+  display: grid;
+}
+.modal-backdrop::backdrop {
+  background: none;
 }
 .modal p {
   white-space: pre-wrap;
@@ -590,7 +622,136 @@ code {
   gap: 8px;
 }
 
+/* 「探して開く」（palette/Palette.tsx）。窓の上のほうに出す（候補が増減しても、打つ欄の位置が動かない） */
+.palette {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  width: min(640px, 100%);
+  max-width: none;
+  max-height: min(560px, 76vh);
+  margin-top: 9vh;
+  padding: 0;
+  overflow: hidden;
+}
+.palette-input {
+  flex: none;
+  padding: 12px 16px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 15px;
+}
+.palette-input:focus-visible {
+  outline: none;
+}
+.palette-list {
+  flex: 0 1 auto;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+.palette-group {
+  padding: 8px 16px 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.palette-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  /* ↑ ↓ で送ったときに、端の行が組の見出しごと見えるように */
+  scroll-margin: 32px 0 4px;
+}
+.palette-row[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.palette-kind {
+  flex: 0 0 66px;
+  padding-inline: 0;
+  text-align: center;
+}
+.palette-row[aria-selected="true"] .palette-kind {
+  background: var(--paper);
+}
+/* 縮む順は、薄い文字 → 置き場所 → 名前 */
+.palette-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-sub {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.palette-where {
+  flex: 0 10 auto;
+  min-width: 2em;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.modal .palette-note {
+  flex: none;
+  margin: 0;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* ショートカットの一覧（palette/ShortcutsDialog.tsx） */
+.shortcuts {
+  width: min(760px, 100%);
+  max-width: none;
+}
+.shortcuts h3 {
+  margin: 0 0 4px;
+}
+.shortcut-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 4px 24px;
+  margin-bottom: 12px;
+}
+.shortcut-groups h4 {
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.shortcut-groups dl {
+  margin: 0;
+}
+.shortcut-groups dl > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+.shortcut-groups dt {
+  flex: 0 0 92px;
+}
+.shortcut-groups dd {
+  margin: 0;
+}
+
 /* ---- 共通の部品 ---- */
+
+kbd {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
 
 .view-toolbar {
   display: flex;
@@ -1289,6 +1450,21 @@ path.flow-edge.selected {
 .kind-dialog {
   background: #fdf1e1;
   color: var(--warn);
+}
+.kind-entity,
+.kind-field {
+  background: #f1eafd;
+  color: var(--er);
+}
+.kind-data {
+  background: #e2f4ef;
+  color: #0b6b53;
+}
+.kind-node,
+.kind-command,
+.kind-usage {
+  background: var(--soft);
+  color: var(--muted);
 }
 .row-note {
   margin: 4px 0 8px;
@@ -2116,10 +2292,64 @@ path.flow-edge.last {
   margin: 0 0 8px;
 }
 .screen-settings h3 {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   font-size: 15px;
+}
+button.heading-name {
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+  text-align: left;
+}
+button.heading-name:hover,
+.crumbs button.link:hover {
+  text-decoration: underline;
+}
+/*
+ * 選んでいる部品までの道のり。見出しの残りの幅だけを使う（見出しの折り返しを増やさない）。
+ * 入りきらなければ、親のほうを縮め、それでも入らなければ先頭から切る（選んでいる部品の id を残す）。
+ */
+.crumbs {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.crumbs ol {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.crumbs li {
+  display: flex;
+  flex: 0 100 auto;
+  min-width: 2.6em;
+}
+.crumbs li:last-child {
+  flex-shrink: 0;
+  max-width: 100%;
+  margin-right: auto;
+}
+.crumbs li::before {
+  content: "›";
+  flex: none;
+  margin: 0 4px;
+  color: var(--muted);
+}
+.crumbs li > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumbs button.link {
+  padding: 0;
+  font-family: inherit;
 }
 .start-here {
   flex: none;

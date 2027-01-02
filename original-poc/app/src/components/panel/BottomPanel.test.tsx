@@ -71,18 +71,19 @@ describe("下のパネル", () => {
     for (const [key, name] of [
       ["ArrowRight", "ログ"],
       ["ArrowRight", "履歴"],
+      ["ArrowRight", "使われている所"],
       ["ArrowRight", "問題"],
-      ["ArrowLeft", "履歴"],
+      ["ArrowLeft", "使われている所"],
       ["Home", "問題"],
-      ["End", "履歴"],
+      ["End", "使われている所"],
     ] as const) {
       fireEvent.keyDown(document.activeElement!, { key });
       expect(opened()).toBe(name);
       expect(document.activeElement).toBe(tab(name));
     }
     // Tab で届くのは、開いているタブだけ
-    expect(screen.getAllByRole("tab").map((t) => t.tabIndex)).toEqual([-1, -1, 0]);
-    expect(screen.getByRole("tabpanel", { name: "履歴" })).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((t) => t.tabIndex)).toEqual([-1, -1, -1, 0]);
+    expect(screen.getByRole("tabpanel", { name: "使われている所" })).toBeTruthy();
     mouse(screen.getByRole("button", { name: "下のパネルを閉じる" }));
     expect(panel()).toBeNull();
   });

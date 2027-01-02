@@ -79,10 +79,7 @@ function useHeldWhilePressed<T>(live: T): { shown: T; onPress: (e: ReactPointerE
 export function IssuesPanel({ filter }: { filter: Severity | "all" }) {
   const issues = useEditor((s) => s.issues);
   const project = useEditor((s) => s.project);
-  const setView = useEditor((s) => s.setView);
-  const select = useEditor((s) => s.select);
-  const openInScreenView = useEditor((s) => s.openInScreenView);
-  const setFieldGoal = useEditor((s) => s.setFieldGoal);
+  const goTo = useEditor((s) => s.goTo);
   // 出す一覧と、場所の名前を引くプロジェクト（押している間は、押した時点のもの）
   const { shown: listed, onPress } = useHeldWhilePressed({ issues, project });
   const shown = listed.issues.filter((i) => filter === "all" || i.severity === filter);
@@ -101,15 +98,7 @@ export function IssuesPanel({ filter }: { filter: Severity | "all" }) {
                   onClick={() => {
                     // 行き先は、今のプロジェクトで引く（押下で確定した値が id を変えていても、今の id で開く）
                     const target = issueTarget(project, issue);
-                    if (!target) return;
-                    // 部品は、ビュー・選択・画面ビューが覚える場所を 1 回で替える（どのビューから押しても、その部品が開く）
-                    if (target.view === "screen" && target.selection?.kind === "node")
-                      openInScreenView(target.selection.container, target.selection.node);
-                    else {
-                      setView(target.view);
-                      select(target.selection);
-                    }
-                    setFieldGoal(target.goal ?? null);
+                    if (target) goTo(target);
                   }}
                 >
                   <span className="issue-mark">

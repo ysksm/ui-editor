@@ -14,13 +14,7 @@ import { produce } from "immer";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../../example";
 import { applyMove } from "./move-node";
-import {
-  templateConfirmText,
-  templateLoss,
-  templateNeedsConfirm,
-  templateRecheck,
-  type TemplateAsk,
-} from "./template-loss";
+import { templateConfirmText, templateLoss, templateNeedsConfirm } from "./template-loss";
 
 const example = loadExample();
 const edited = (recipe: (draft: Project) => void) => produce(example, recipe);
@@ -248,111 +242,5 @@ describe("templateConfirmText: 確認の文", () => {
     expect(templateConfirmText("画面1", loss)).toBe(
       "「画面1」にテンプレートを当てます。仮の部品の遷移のうち 2 本も、引き継げずに消えます。ほかの仮の部品（遷移）は残ります。続けますか？（元に戻すで戻せます）",
     );
-  });
-});
-
-describe("templateRecheck: 確認の「置き換える」を押した時点で決め直す", () => {
-  const spec = { kind: "list", entity: "Device" } as const;
-  const asked: TemplateAsk = {
-    name: "機器一覧",
-    spec,
-    text: templateConfirmText("機器一覧", templateLoss(example, "devices", spec)),
-  };
-  const text = (r: ReturnType<typeof templateRecheck>) => (r.ok ? "ok" : r.text);
-  /** 当てなかったとき、同じ画面でそのまま押し直せると言っているか。 */
-  const again = (r: ReturnType<typeof templateRecheck>) => (r.ok ? undefined : r.again);
-
-  it("確認を出したときのままなら、当てる", () => {
-    expect(templateRecheck(asked, example, "devices", "devices", spec)).toEqual({ ok: true });
-  });
-
-  it("後ろで遷移を足していたら（消える数が、確認で言った数と違う）、当てない", () => {
-    // 本物のボタン edit に遷移を 1 本足す（置き換わる部品から出ている遷移が 3 → 4 本）
-    const more = edited((d) => {
-      const button = findNode(findContainer(d, "devices")!.container.root, "edit")!;
-      button.events!.click!.push({ type: "navigate", to: "dashboard" });
-    });
-    expect(templateLoss(more, "devices", spec).fromReplaced).toBe(4);
-    const now = templateRecheck(asked, more, "devices", "devices", spec);
-    expect(text(now)).toBe(
-      "「機器一覧」の中身が変わったので、テンプレートを当てていません。もう一度、テンプレートを適用してください",
-    );
-    expect(again(now)).toBe(true);
-  });
-
-  it("後ろで部品を足していたら（置き換わる部品が違う）、当てない", () => {
-    const more = edited((d) => void addNode(d, "devices", "Text", { parent: "page" }));
-    expect(text(templateRecheck(asked, more, "devices", "devices", spec))).toContain(
-      "「機器一覧」の中身が変わったので、テンプレートを当てていません",
-    );
-  });
-
-  it("別の画面・別のビューを表示していたら、当てない（見えていない画面を置き換えない）", () => {
-    const said = "「機器一覧」を表示していないので、テンプレートを当てていません";
-    expect(text(templateRecheck(asked, example, "devices", "deviceDetail", spec))).toBe(said);
-    expect(text(templateRecheck(asked, example, "devices", undefined, spec))).toBe(said);
-    // 描かれている画面の選択が読めないとき（画面ビューの中身が描かれていない）も、表示していない扱い
-    const none = templateRecheck(asked, example, "devices", "devices", undefined);
-    expect(text(none)).toBe(said);
-    // 押し直す相手が見えていないので、「もう一度」とは言わない
-    expect(again(none)).toBe(false);
-  });
-
-  it("選んでいる役割・エンティティが、確認を出したときと違えば、当てない（欄に見えているものと違うテンプレートを当てない）", () => {
-    const said =
-      "役割かエンティティが、確認を出したときと違うので、テンプレートを当てていません。もう一度、テンプレートを適用してください";
-    const check = (chosen: Parameters<typeof templateRecheck>[4]) =>
-      templateRecheck(asked, example, "devices", "devices", chosen);
-    expect(text(check({ kind: "detail", entity: "Device" }))).toBe(said);
-    expect(text(check({ kind: "list", entity: "Alarm" }))).toBe(said);
-    expect(again(check({ kind: "detail", entity: "Device" }))).toBe(true);
-  });
-
-  it("役割・エンティティを選んでいない間は「テンプレートを適用」が押せないので、先に選ぶように言う", () => {
-    const said =
-      "役割かエンティティが、確認を出したときと違うので、テンプレートを当てていません。役割とエンティティを選んで、もう一度、テンプレートを適用してください";
-    const check = (chosen: Parameters<typeof templateRecheck>[4]) =>
-      templateRecheck(asked, example, "devices", "devices", chosen);
-    expect(text(check({ kind: "", entity: "Device" }))).toBe(said);
-    expect(text(check({ kind: "list", entity: "" }))).toBe(said);
-    // やり直す所（役割の欄）へフォーカスを移す
-    expect(again(check({ kind: "", entity: "Device" }))).toBe(true);
-  });
-
-  it("確認の文が変わらない変更（名前の変更・部品の文言の変更）なら、当てる", () => {
-    const renamed = edited((d) => {
-      findContainer(d, "devices")!.container.name = "機器";
-    });
-    expect(templateRecheck(asked, renamed, "devices", "devices", spec)).toEqual({ ok: true });
-    const relabeled = edited((d) => updateNode(d, "devices", "edit", { props: { label: "直す" } }));
-    expect(templateRecheck(asked, relabeled, "devices", "devices", spec)).toEqual({ ok: true });
-  });
-
-  it("引き継がれる仮の部品を足していたら、確認の文に「仮の部品（遷移）は残ります。」が増えるので、当てない", () => {
-    const more = edited((d) => void addTransition(d, "devices", "dashboard"));
-    const loss = templateLoss(more, "devices", spec);
-    // 消えるものは同じで、残るものが増える
-    expect(loss).toMatchObject({ fromReplaced: 3, fromPlaceholders: 0, keptFromPlaceholders: 1 });
-    expect(asked.text).not.toContain("残ります");
-    expect(templateConfirmText("機器一覧", loss)).toContain("仮の部品（遷移）は残ります。");
-    expect(text(templateRecheck(asked, more, "devices", "devices", spec))).toContain(
-      "「機器一覧」の中身が変わったので、テンプレートを当てていません",
-    );
-  });
-
-  it("画面が見つからなければ（消した・id を変えた）、当てない", () => {
-    const said =
-      "「機器一覧」が見つからない（id を変えたか、削除しました）ので、テンプレートを当てていません";
-    const gone = edited((d) => {
-      d.screens = d.screens.filter((c) => c.id !== "devices");
-    });
-    const now = templateRecheck(asked, gone, "devices", undefined, spec);
-    expect(text(now)).toBe(said);
-    expect(again(now)).toBe(false);
-    // id を変えた画面を表示していても、確認を出したときの id では見つからない
-    const renamed = edited((d) => {
-      findContainer(d, "devices")!.container.id = "devices2";
-    });
-    expect(text(templateRecheck(asked, renamed, "devices", "devices2", spec))).toBe(said);
   });
 });

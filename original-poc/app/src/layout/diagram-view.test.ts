@@ -220,4 +220,34 @@ describe("createViewKeeper（合わせ直すか・現在地を入れるかの判
     keeper.sync({ width: 612, ready: true, current: "dashboard" });
     expect(taken()).toEqual(["reveal:dashboard", "reveal:dashboard"]);
   });
+
+  it("図の外で選び直したら、そのノードを視界へ入れる（同じものの選び直しでも）。図の中を押して選んだときは動かさない", () => {
+    const { keeper, taken } = setup();
+    const at = (selected?: { id: string }) => keeper.sync({ width: 732, ready: true, selected });
+    at({ id: "Device" });
+    expect(taken()).toEqual(["reveal:Device"]);
+    const same = { id: "Device" };
+    at(same);
+    expect(taken()).toEqual(["reveal:Device"]);
+    at(same);
+    expect(taken()).toEqual([]);
+    keeper.pressed();
+    const pressed = { id: "Alarm" };
+    at(pressed);
+    at(pressed);
+    at(undefined);
+    expect(taken()).toEqual([]);
+    // 押した印は、1 回の選び直しで消える
+    at({ id: "Metric" });
+    expect(taken()).toEqual(["reveal:Metric"]);
+  });
+
+  it("寸法が測れる前に選んだものは、測れてから視界へ入れる", () => {
+    const { keeper, taken } = setup();
+    const selected = { id: "Device" };
+    keeper.sync({ width: 0, ready: false, selected });
+    expect(taken()).toEqual([]);
+    keeper.sync({ width: 732, ready: true, selected });
+    expect(taken()).toEqual(["reveal:Device"]);
+  });
 });

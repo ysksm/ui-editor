@@ -1,5 +1,16 @@
 import { walkNodes, type Node } from "@ui-editor/poc-model";
 
+/** 部品の中身の要約（文言・式・並び）。木の行と「探して開く」で、id の後ろに薄く出す。無ければ ""。 */
+export function nodeSummary(node: Node): string {
+  const p = node.props ?? {};
+  const s =
+    p.label ??
+    p.text ??
+    (node.type === "Table" ? p.rows : undefined) ??
+    (node.type === "Box" ? p.direction : undefined);
+  return typeof s === "string" ? s : "";
+}
+
 /**
  * 木の中での部品の場所（root からの子の添字の並び。root は ""、その 2 番目の子の先頭の子は "1/0"）。
  * 無ければ undefined。並べ替え・移動で場所が変わったことを知るのに使う（選んだ行を見える位置へ送り直す）。

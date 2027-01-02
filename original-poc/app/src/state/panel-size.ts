@@ -1,9 +1,9 @@
 /**
- * 下のパネル（検証の結果・プレビューのログ・編集の履歴）のタブと高さ。表示の好みなので、プロジェクトのファイルには書かない
+ * 下のパネル（検証の結果・プレビューのログ・編集の履歴・使われている所）のタブと高さ。表示の好みなので、プロジェクトのファイルには書かない
  * （ブラウザに覚える → ui-prefs.ts）。ストアが持つのは利用者が決めた値で、今の窓に収めるのは表示のとき。
  */
 
-export const PANEL_TABS = ["issues", "log", "history"] as const;
+export const PANEL_TABS = ["issues", "log", "history", "references"] as const;
 export type PanelTab = (typeof PANEL_TABS)[number];
 
 /** 既定の高さ（px）の上限。見出しと、行が 6 つほど。 */

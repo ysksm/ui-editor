@@ -1,12 +1,14 @@
 import { extractExpressions } from "./binding.js";
 import { walkData } from "./data.js";
+import { extractTransitions } from "./flow.js";
 import type { IssuePath } from "./issues.js";
 import type { JsonValue, Project } from "./schema.js";
 import { containers, walkActions, walkNodes } from "./walk.js";
 
 /**
- * ER の変更の影響（FR-ER-08）: エンティティ・属性を参照している場所を集める。
- * 削除や id の変更の前に示して確かめるために使う。式の中の参照は書き換えられないので、`expression: true` を付ける。
+ * エンティティ・属性・画面・ダイアログを参照している場所（使われている所）。
+ * ER の変更の影響（FR-ER-08）として削除や id の変更の前に示すのと、使われている所の一覧に使う。
+ * 式の中の参照は書き換えられないので、`expression: true` を付ける。
  */
 export interface Reference {
   path: IssuePath;
@@ -16,19 +18,52 @@ export interface Reference {
   expression?: boolean;
 }
 
-export interface ReferenceTarget {
-  entity: string;
-  /** 属性まで指すとき。 */
-  field?: string | undefined;
-}
+export type ReferenceTarget =
+  | {
+      entity: string;
+      /** 属性まで指すとき。 */
+      field?: string | undefined;
+    }
+  | {
+      /** 画面かダイアログの id。 */
+      container: string;
+    };
 
 export function findReferences(project: Project, target: ReferenceTarget): Reference[] {
+  return "container" in target
+    ? containerReferences(project, target.container)
+    : entityReferences(project, target);
+}
+
+const containerName = (kind: string, name: string) =>
+  `${kind === "screen" ? "画面" : "ダイアログ"}「${name}」`;
+
+/** 画面・ダイアログを指している所: 最初の画面の指定と、来ている遷移（ダイアログを閉じた後の続きの中も）。 */
+function containerReferences(project: Project, id: string): Reference[] {
   const out: Reference[] = [];
-  const { entity: E, field: F } = target;
+  if (project.entry === id) out.push({ path: ["entry"], message: "最初の画面" });
+  const all = containers(project);
+  const name = (x: string) => {
+    const ref = all.find((r) => r.container.id === x);
+    return ref ? containerName(ref.kind, ref.container.name) : x;
+  };
+  for (const t of extractTransitions(project)) {
+    if (t.to !== id) continue;
+    const trigger = t.node === undefined ? "を開いたとき" : `の部品 ${t.node} の ${t.event}`;
+    const after = t.onClose ? `${name(t.onClose.dialog)}を閉じた後の` : "";
+    const what = t.kind === "navigate" ? "画面遷移" : "ダイアログを開く";
+    out.push({ path: t.path, message: `${name(t.from)}${trigger}（${after}${what}）` });
+  }
+  return out;
+}
+
+function entityReferences(
+  project: Project,
+  { entity: E, field: F }: { entity: string; field?: string | undefined },
+): Reference[] {
+  const out: Reference[] = [];
   const entity = project.entities.find((e) => e.id === E);
   if (!entity) return out;
-  const containerName = (kind: string, name: string) =>
-    `${kind === "screen" ? "画面" : "ダイアログ"}「${name}」`;
   const exprRe = F
     ? new RegExp(`(?:\\b(?:record|row|draft|errors)\\??\\.${F}\\b|selection\\.${E}\\??\\.${F}\\b)`)
     : new RegExp(`\\b(?:data|selection)\\.${E}\\b`);

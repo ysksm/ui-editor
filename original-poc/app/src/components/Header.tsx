@@ -1,9 +1,10 @@
 import { flushSync } from "react-dom";
+import { openOverlay } from "../commands/open-overlay";
+import { shortcutText, withShortcut } from "../commands/shortcuts";
 import { focusPreviewPane, PREVIEW_TOGGLE_ID } from "../preview/pane-focus";
 import { useFileActions } from "../state/file-actions";
 import { entryText } from "../state/history";
-import { useEditor } from "../state/store";
-import { unlessEditorModal } from "./form/draft";
+import { useEditor, useEditorStore } from "../state/store";
 import { useCommitField } from "./form/useCommitField";
 import { MenuButton } from "./MenuButton";
 import { PANEL_ID, togglePanelFrom } from "./panel/panel-focus";
@@ -13,6 +14,7 @@ import { PANEL_ID, togglePanelFrom } from "./panel/panel-focus";
  * 下端のステータスバーに出す（StatusBar.tsx）。
  */
 export function Header() {
+  const store = useEditorStore();
   const name = useEditor((s) => s.project.name);
   const edit = useEditor((s) => s.edit);
   const past = useEditor((s) => s.history.past);
@@ -52,11 +54,16 @@ export function Header() {
             {
               label: "名前を付けて保存",
               onSelect: () => void actions.save(true),
-              title: "別のファイルに保存する",
+              ...withShortcut("saveAs", "別のファイルに保存する"),
             },
           ]}
         />
-        <button onClick={() => void actions.save(false)}>保存</button>
+        <button
+          onClick={() => void actions.save(false)}
+          {...withShortcut("save", "ファイルに保存する（まだ無ければ、保存先を選ぶ）")}
+        >
+          保存
+        </button>
       </div>
       <div className="toolbar" role="toolbar" aria-label="コード">
         <button
@@ -66,19 +73,24 @@ export function Header() {
           コードを書き出す
         </button>
       </div>
-      {/* モーダルが開いている間は、ボタンからも履歴を動かさない（ショートカットと同じ → draft.ts） */}
       <div className="toolbar" role="toolbar" aria-label="履歴">
         <button
-          onClick={unlessEditorModal(undo)}
+          onClick={undo}
           disabled={past.length === 0}
-          title={past.length ? `元に戻す: ${entryText(past.at(-1)!)}` : "元に戻す"}
+          {...withShortcut(
+            "undo",
+            past.length ? `元に戻す: ${entryText(past.at(-1)!)}` : "元に戻す",
+          )}
         >
           ↶ 元に戻す
         </button>
         <button
-          onClick={unlessEditorModal(redo)}
+          onClick={redo}
           disabled={future.length === 0}
-          title={future.length ? `やり直す: ${entryText(future[0]!)}` : "やり直す"}
+          {...withShortcut(
+            "redo",
+            future.length ? `やり直す: ${entryText(future[0]!)}` : "やり直す",
+          )}
         >
           ↷ やり直す
         </button>
@@ -91,6 +103,13 @@ export function Header() {
           履歴
         </button>
       </div>
+      <button
+        className="find"
+        onClick={() => openOverlay(store, "palette")}
+        {...withShortcut("palette", "画面・エンティティ・部品・操作を、名前で探して開く")}
+      >
+        探す <kbd>{shortcutText("palette")}</kbd>
+      </button>
       <button
         className="preview-toggle"
         id={PREVIEW_TOGGLE_ID}

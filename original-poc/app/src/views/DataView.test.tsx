@@ -212,6 +212,11 @@ describe("データビュー", () => {
     fireEvent.click(screen.getByRole("button", { name: "JSON" }));
     fireEvent.click(screen.getByRole("button", { name: /平ら/ }));
     expect(screen.getByLabelText("データの JSON").textContent).toContain('"$parent": "dev-001"');
+    // ほかの場所（検証の一覧・「探して開く」・使われている所）からデータを開くと、表に戻る（選んだものが見えるように）
+    act(() =>
+      store.getState().goTo({ view: "data", selection: { kind: "data", entity: "Metric" } }),
+    );
+    expect(screen.getByRole("table", { name: "メトリクス のレコード" })).toBeTruthy();
     act(() => store.getState().setView("er"));
   });
 });

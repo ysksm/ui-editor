@@ -17,8 +17,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { currentFrame } from "@ui-editor/poc-runtime";
-import { useEffect, useMemo, useState } from "react";
-import { GenerateDialog } from "../components/GenerateDialog";
+import { useEffect, useMemo } from "react";
 import { FIT_VIEW } from "../layout/diagram-view";
 import { useDiagramView } from "../layout/useDiagramView";
 import { useEditor } from "../state/store";
@@ -48,7 +47,7 @@ function FlowEditor() {
   const selection = useEditor((s) => s.selection);
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
-  const [generating, setGenerating] = useState(false);
+  const setOverlay = useEditor((s) => s.setOverlay);
   const selectedContainer = selection?.kind === "container" ? selection.id : undefined;
   const selectedTransition = selection?.kind === "transition" ? selection.key : undefined;
   const ref = selectedContainer ? findContainer(project, selectedContainer) : undefined;
@@ -69,8 +68,19 @@ function FlowEditor() {
       last: runtime.trail.at(-1)?.key,
     };
   }, [runtime]);
-  // 図の幅が変わったら全体を合わせ直し、現在地が視界の外なら入れる
-  const view = useDiagramView(highlight?.current);
+  // 選んだ画面・ダイアログ（遷移なら、出ていく側）のノード
+  const from = transition?.from;
+  const shown = useMemo(
+    () =>
+      selection?.kind === "container"
+        ? selection
+        : selection?.kind === "transition" && from !== undefined
+          ? { id: from }
+          : undefined,
+    [selection, from],
+  );
+  // 図の幅が変わったら全体を合わせ直し、現在地・図の外で選んだものが視界の外なら入れる
+  const view = useDiagramView(shown, highlight?.current);
   const derivedNodes = useMemo<ContainerFlowNode[]>(
     () =>
       graph.nodes.map((n) => ({
@@ -123,7 +133,7 @@ function FlowEditor() {
         >
           整列
         </button>
-        <button onClick={() => setGenerating(true)} disabled={project.entities.length === 0}>
+        <button onClick={() => setOverlay("generate")} disabled={project.entities.length === 0}>
           ER から画面を生成…
         </button>
         <span className="legend">
@@ -146,8 +156,14 @@ function FlowEditor() {
             onNodeDragStop={(_, node) =>
               edit("画面・ダイアログを移動", (d) => setFlowPosition(d, node.id, node.position))
             }
-            onNodeClick={(_, node) => select({ kind: "container", id: node.id })}
-            onEdgeClick={(_, edge) => select({ kind: "transition", key: edge.id })}
+            onNodeClick={(_, node) => {
+              view.keeper.pressed();
+              select({ kind: "container", id: node.id });
+            }}
+            onEdgeClick={(_, edge) => {
+              view.keeper.pressed();
+              select({ kind: "transition", key: edge.id });
+            }}
             onPaneClick={() => select(null)}
             onConnect={(c) => {
               if (!c.source || !c.target) return;
@@ -179,7 +195,6 @@ function FlowEditor() {
           </aside>
         )}
       </div>
-      {generating && <GenerateDialog onClose={() => setGenerating(false)} />}
     </div>
   );
 }

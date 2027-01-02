@@ -1,5 +1,4 @@
 import {
-  addEntity,
   addRelation,
   relationDataLoss,
   setEntityPosition,
@@ -20,11 +19,12 @@ import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useState } from "react";
 import { FIT_VIEW } from "../layout/diagram-view";
 import { useDiagramView } from "../layout/useDiagramView";
-import { useEditor } from "../state/store";
+import { useEditor, useEditorStore } from "../state/store";
 import { EntityNode, type EntityFlowNode } from "./er/EntityNode";
 import { EntityPanel } from "./er/EntityPanel";
 import { ErEdge, type ErFlowEdge } from "./er/ErEdge";
-import { erAutoPositions, erGraph, nextEntityPosition } from "./er/graph";
+import { addEntityTo } from "./er/add-entity";
+import { erAutoPositions, erGraph } from "./er/graph";
 import { IeMarkers } from "./er/markers";
 import { RelationDialog } from "./er/RelationDialog";
 
@@ -41,14 +41,15 @@ export function ErView() {
 }
 
 function ErCanvas() {
+  const store = useEditorStore();
   const project = useEditor((s) => s.project);
   const issues = useEditor((s) => s.issues);
   const selection = useEditor((s) => s.selection);
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const requestConfirm = useEditor((s) => s.requestConfirm);
-  // 図の幅が変わったら全体を合わせ直す
-  const view = useDiagramView();
+  // 図の幅が変わったら全体を合わせ直し、図の外で選んだものが視界の外なら入れる
+  const view = useDiagramView(selection?.kind === "entity" ? selection : undefined);
   const [pending, setPending] = useState<{ from: string; to: string } | null>(null);
 
   const graph = useMemo(() => erGraph(project, issues), [project, issues]);
@@ -105,19 +106,7 @@ function ErCanvas() {
   return (
     <div className="er-view">
       <div className="view-toolbar">
-        <button
-          className="primary"
-          onClick={() => {
-            let id = "";
-            if (
-              edit(
-                "エンティティを追加",
-                (d) => void (id = addEntity(d, { position: nextEntityPosition(project) })),
-              )
-            )
-              select({ kind: "entity", id });
-          }}
-        >
+        <button className="primary" onClick={() => addEntityTo(store)}>
           ＋ エンティティ
         </button>
         <button
@@ -147,10 +136,15 @@ function ErCanvas() {
             onNodeDragStop={(_, node) =>
               edit("エンティティを移動", (d) => setEntityPosition(d, node.id, node.position))
             }
-            onNodeClick={(_, node) => select({ kind: "entity", id: node.id })}
-            onEdgeClick={(_, edge) =>
-              edge.data && select({ kind: "entity", id: edge.data.entity, field: edge.data.field })
-            }
+            onNodeClick={(_, node) => {
+              view.keeper.pressed();
+              select({ kind: "entity", id: node.id });
+            }}
+            onEdgeClick={(_, edge) => {
+              if (!edge.data) return;
+              view.keeper.pressed();
+              select({ kind: "entity", id: edge.data.entity, field: edge.data.field });
+            }}
             onPaneClick={() => select(null)}
             onConnect={(c: Connection) =>
               c.source &&

@@ -948,11 +948,10 @@ describe("部品のパネル: 欄・行が消える操作の後のフォーカ�
   const undo = (store: Store) => act(() => store.getState().undo());
   const active = () => document.activeElement;
 
-  it("「無効の式」を空にして Enter: 式の欄が消え、フォーカスは「無効」の選ぶ欄へ移る。その Enter は、移った先に届かない", () => {
+  it("「無効の式」を空にして Enter: 式の欄が消え、フォーカスは「無効」の選ぶ欄へ移る。欄が残る確定では、フォーカスが外れるだけ", () => {
     const store = open("devices", "toDashboard");
     choose("無効（toDashboard）", "expr");
-    // 欄が残る確定は今までどおり（Enter でフォーカスが外れるだけ。キーは止めない）
-    expect(typeEnter("無効の式（toDashboard）", "{{ true }}")).toBe(true);
+    typeEnter("無効の式（toDashboard）", "{{ true }}");
     expect(active()).toBe(document.body);
     expect(typeEnter("無効の式（toDashboard）", "")).toBe(false);
     expect(propsOf(store, "devices", "toDashboard")).not.toHaveProperty("disabled");

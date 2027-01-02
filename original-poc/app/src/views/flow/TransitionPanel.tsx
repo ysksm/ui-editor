@@ -96,7 +96,7 @@ export function TransitionPanel({
 
   return (
     <aside ref={panel} className="inspector" aria-label="遷移の編集">
-      <h3>
+      <h3 data-place tabIndex={-1}>
         <span className={`kind-badge ${t.kind === "openDialog" ? "kind-dialog" : "kind-screen"}`}>
           {t.kind === "openDialog" ? "呼び出し" : "遷移"}
         </span>{" "}
