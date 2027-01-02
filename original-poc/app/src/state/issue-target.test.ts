@@ -3,30 +3,36 @@ import { describe, expect, it } from "vitest";
 import { loadExample } from "../example";
 import { issueTarget } from "./issue-target";
 
+/** 開くビューと選ぶもの（パネルが移る欄 = goal は、別に調べる）。 */
+function opens(...args: Parameters<typeof issueTarget>) {
+  const target = issueTarget(...args);
+  return target && { view: target.view, selection: target.selection };
+}
+
 describe("issueTarget", () => {
   const project = loadExample();
   it("問題の場所から開くビューと選ぶものを決める", () => {
-    expect(issueTarget(project, { path: ["entities", 0, "fields", 1, "type"] })).toEqual({
+    expect(opens(project, { path: ["entities", 0, "fields", 1, "type"] })).toEqual({
       view: "er",
       selection: { kind: "entity", id: "Device", field: "name" },
     });
-    expect(issueTarget(project, { path: ["data", "Device", 0, "alarms", 1, "level"] })).toEqual({
+    expect(opens(project, { path: ["data", "Device", 0, "alarms", 1, "level"] })).toEqual({
       view: "data",
       selection: { kind: "data", entity: "Device" },
     });
     // 部品の問題は、画面ビューでその部品を選ぶ
-    expect(issueTarget(project, { path: ["dialogs", 1, "root", "id"] })).toEqual({
+    expect(opens(project, { path: ["dialogs", 1, "root", "id"] })).toEqual({
       view: "screen",
       selection: { kind: "node", container: "deviceDelete", node: "body" },
     });
-    expect(issueTarget(project, { path: ["layout", "er", "X"] })).toEqual({
+    expect(opens(project, { path: ["layout", "er", "X"] })).toEqual({
       view: "er",
       selection: null,
     });
-    expect(issueTarget(project, { path: ["state", "selection"] })).toBeUndefined();
+    expect(opens(project, { path: ["state", "selection"] })).toBeUndefined();
     // 遷移のアクションを指す問題は、その遷移を開く
     expect(
-      issueTarget(project, { path: ["screens", 0, "root", "children", 3, "events", "click", 0] }),
+      opens(project, { path: ["screens", 0, "root", "children", 3, "events", "click", 0] }),
     ).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "dashboard:toDevices:click:0" },
@@ -35,13 +41,13 @@ describe("issueTarget", () => {
 
   it("部品の項目（文言・選択肢の行・表示条件）は、画面ビューでその部品", () => {
     expect(
-      issueTarget(project, { path: ["screens", 2, "root", "children", 2, "props", "text"] }),
+      opens(project, { path: ["screens", 2, "root", "children", 2, "props", "text"] }),
     ).toEqual({
       view: "screen",
       selection: { kind: "node", container: "deviceDetail", node: "status" },
     });
     expect(
-      issueTarget(project, {
+      opens(project, {
         path: ["dialogs", 0, "root", "children", 3, "props", "options", 0, "label"],
       }),
     ).toEqual({
@@ -49,7 +55,7 @@ describe("issueTarget", () => {
       selection: { kind: "node", container: "deviceEdit", node: "status" },
     });
     expect(
-      issueTarget(project, {
+      opens(project, {
         path: ["screens", 1, "root", "children", 1, "children", 0, "visible"],
       }),
     ).toEqual({ view: "screen", selection: { kind: "node", container: "devices", node: "edit" } });
@@ -58,12 +64,12 @@ describe("issueTarget", () => {
   it("遷移のアクション自身の項目（to・dialog・params・when）は、その遷移", () => {
     const edit = ["screens", 1, "root", "children", 1, "children", 0, "events", "click", 0];
     for (const rest of [["dialog"], ["params"], ["params", "deviceId"], ["when"]])
-      expect(issueTarget(project, { path: [...edit, ...rest] })).toEqual({
+      expect(opens(project, { path: [...edit, ...rest] })).toEqual({
         view: "flow",
         selection: { kind: "transition", key: "devices:edit:click:0" },
       });
     expect(
-      issueTarget(project, {
+      opens(project, {
         path: ["screens", 0, "root", "children", 3, "events", "click", 0, "to"],
       }),
     ).toEqual({
@@ -75,7 +81,7 @@ describe("issueTarget", () => {
   it("部品の、遷移でないアクションは、画面ビューでその部品", () => {
     // 機器の編集の name の change = setDraft
     expect(
-      issueTarget(project, {
+      opens(project, {
         path: ["dialogs", 0, "root", "children", 1, "events", "change", 0, "field"],
       }),
     ).toEqual({
@@ -84,17 +90,17 @@ describe("issueTarget", () => {
     });
     // 削除の確認の ok の click = deleteRecord・closeDialog・navigate: 1・2 番目は部品、3 番目（navigate）は遷移
     const ok = ["dialogs", 1, "root", "children", 1, "children", 0, "events", "click"];
-    expect(issueTarget(project, { path: [...ok, 0, "match", "id"] })).toEqual({
+    expect(opens(project, { path: [...ok, 0, "match", "id"] })).toEqual({
       view: "screen",
       selection: { kind: "node", container: "deviceDelete", node: "ok" },
     });
-    expect(issueTarget(project, { path: [...ok, 2, "to"] })).toEqual({
+    expect(opens(project, { path: [...ok, 2, "to"] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "deviceDelete:ok:click:2" },
     });
     // その種類が発火しないイベントの下も、部品
     expect(
-      issueTarget(project, { path: ["screens", 0, "root", "children", 3, "events", "change"] }),
+      opens(project, { path: ["screens", 0, "root", "children", 3, "events", "change"] }),
     ).toEqual({
       view: "screen",
       selection: { kind: "node", container: "dashboard", node: "toDevices" },
@@ -130,25 +136,25 @@ describe("issueTarget", () => {
       "devices:edit:click:0/onClose/cancel/0",
     ]);
     // 中の遷移そのもの・その項目
-    expect(issueTarget(p, { path: [...open, "onClose", "ok", 1] })).toEqual({
+    expect(opens(p, { path: [...open, "onClose", "ok", 1] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "devices:edit:click:0/onClose/ok/1" },
     });
-    expect(issueTarget(p, { path: [...open, "onClose", "ok", 1, "to"] })).toEqual({
+    expect(opens(p, { path: [...open, "onClose", "ok", 1, "to"] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "devices:edit:click:0/onClose/ok/1" },
     });
-    expect(issueTarget(p, { path: [...open, "onClose", "cancel", 0, "dialog"] })).toEqual({
+    expect(opens(p, { path: [...open, "onClose", "cancel", 0, "dialog"] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "devices:edit:click:0/onClose/cancel/0" },
     });
     // 中の、遷移でないアクション
-    expect(issueTarget(p, { path: [...open, "onClose", "ok", 0, "path"] })).toEqual({
+    expect(opens(p, { path: [...open, "onClose", "ok", 0, "path"] })).toEqual({
       view: "screen",
       selection: { kind: "node", container: "devices", node: "edit" },
     });
     // 外側の openDialog 自身の項目は、外側の遷移のまま
-    expect(issueTarget(p, { path: [...open, "params", "deviceId"] })).toEqual({
+    expect(opens(p, { path: [...open, "params", "deviceId"] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "devices:edit:click:0" },
     });
@@ -164,27 +170,27 @@ describe("issueTarget", () => {
       { type: "setState", path: "nope", value: 1 },
     ];
     const click = ["screens", 0, "root", "children", 3, "events", "click"];
-    expect(issueTarget(p, { path: [...click, 1, "to"] })).toEqual({
+    expect(opens(p, { path: [...click, 1, "to"] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "dashboard:toDevices:click:1" },
     });
-    expect(issueTarget(p, { path: [...click, 10, "path"] })).toEqual({
+    expect(opens(p, { path: [...click, 10, "path"] })).toEqual({
       view: "screen",
       selection: { kind: "node", container: "dashboard", node: "toDevices" },
     });
   });
 
   it("画面・ダイアログそのものと、開いたとき（mount）のアクション", () => {
-    expect(issueTarget(project, { path: ["screens", 2, "entity"] })).toEqual({
+    expect(opens(project, { path: ["screens", 2, "entity"] })).toEqual({
       view: "flow",
       selection: { kind: "container", id: "deviceDetail" },
     });
-    expect(issueTarget(project, { path: ["dialogs", 0, "params", "deviceId", "entity"] })).toEqual({
+    expect(opens(project, { path: ["dialogs", 0, "params", "deviceId", "entity"] })).toEqual({
       view: "flow",
       selection: { kind: "container", id: "deviceEdit" },
     });
     // どこからも遷移してこない画面（警告）
-    expect(issueTarget(project, { path: ["screens", 1] })).toEqual({
+    expect(opens(project, { path: ["screens", 1] })).toEqual({
       view: "flow",
       selection: { kind: "container", id: "devices" },
     });
@@ -196,19 +202,31 @@ describe("issueTarget", () => {
       ],
     };
     // mount の遷移でないアクション → その画面
-    expect(issueTarget(p, { path: ["screens", 0, "events", "mount", 0, "path"] })).toEqual({
+    expect(opens(p, { path: ["screens", 0, "events", "mount", 0, "path"] })).toEqual({
       view: "flow",
       selection: { kind: "container", id: "dashboard" },
     });
     // mount の遷移 → その遷移
-    expect(issueTarget(p, { path: ["screens", 0, "events", "mount", 1, "to"] })).toEqual({
+    expect(opens(p, { path: ["screens", 0, "events", "mount", 1, "to"] })).toEqual({
       view: "flow",
       selection: { kind: "transition", key: "dashboard::mount:1" },
     });
     // 無い画面
-    expect(issueTarget(project, { path: ["screens", 9, "root", "id"] })).toEqual({
+    expect(opens(project, { path: ["screens", 9, "root", "id"] })).toEqual({
       view: "flow",
       selection: null,
     });
+  });
+
+  it("goal: 部品・遷移から先の path（パネルが、その欄へ移る）。部品でも遷移でもない問題には無い", () => {
+    const goal = (...path: (string | number)[]) => issueTarget(project, { path })?.goal;
+    const status = ["screens", 2, "root", "children", 2];
+    expect(goal(...status, "props", "text")).toEqual(["props", "text"]);
+    expect(goal(...status, "events", "click", 1, "value")).toEqual(["events", "click", 1, "value"]);
+    const toDevices = ["screens", 0, "root", "children", 3, "events", "click", 0];
+    expect(goal(...toDevices, "params", "id")).toEqual(["params", "id"]);
+    expect(goal(...toDevices)).toEqual([]);
+    expect(goal("entities", 0, "id")).toBeUndefined();
+    expect(goal("screens", 0, "path")).toBeUndefined();
   });
 });

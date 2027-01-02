@@ -2,6 +2,7 @@ import {
   containers,
   deleteTransition,
   findContainer,
+  formatPath,
   listAt,
   retargetTransition,
   setTransitionActions,
@@ -10,15 +11,19 @@ import {
   triggerKind,
   updateNodeProps,
   walkNodes,
+  type IssuePath,
   type Node,
   type Params,
   type Project,
   type Transition,
   type TriggerSpec,
 } from "@ui-editor/poc-model";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActionListEditor } from "../../components/actions/ActionListEditor";
 import { CommitInput } from "../../components/form/CommitInput";
+import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
+import { FieldMessage } from "../../components/form/FieldMessage";
+import { transitionRest } from "../../state/issue-target";
 import { useEditor } from "../../state/store";
 import { triggerLabel } from "./graph";
 
@@ -42,7 +47,17 @@ const TRIGGERS: { kind: TriggerSpec["kind"]; label: string; note: string }[] = [
 ];
 const NEW = "";
 
-/** 選んだ遷移のパネル（FR-FLOW-04）: 遷移先・トリガー・渡す値・付随アクション。 */
+/** 遷移から先の path の、このパネルの欄（`to`・`params.<名前>`。ほかは、付随アクションのその行）。 */
+function fieldAt(rest: IssuePath): string {
+  const [head, name] = rest;
+  if (head === "to" || head === "dialog") return "to";
+  return head === "params" && name !== undefined ? `params.${name}` : "action";
+}
+
+/**
+ * 選んだ遷移のパネル（FR-FLOW-04）: 遷移先・トリガー・渡す値・付随アクション。
+ * この遷移についての検証のエラーは、その欄の下に出す（検証の一覧の行から開いたら、フォーカスもそこへ移す）。
+ */
 export function TransitionPanel({
   project,
   transition: t,
@@ -59,9 +74,28 @@ export function TransitionPanel({
   const node = t.node ? findNodeIn(from?.container.root, t.node) : undefined;
   const actions = listAt(project, t);
   const reselect = (key: string | undefined) => select(key ? { kind: "transition", key } : null);
+  const issues = useEditor((s) => s.issues);
+  /** この欄についてのエラー（付随アクションの行では、どの項目かを頭に付ける）。 */
+  const problemAt = (field: string) =>
+    issues
+      .flatMap((i) => {
+        const rest = i.severity === "error" ? transitionRest(t, i.path) : undefined;
+        if (!rest || fieldAt(rest) !== field) return [];
+        return field === "action" && rest.length > 0
+          ? `${formatPath(rest)}: ${i.message}`
+          : i.message;
+      })
+      .join("\n") || undefined;
+  const panel = useRef<HTMLElement>(null);
+  const row = Number(t.path.at(-1));
+  useFieldGoal((goal) => {
+    if (goal.length === 0) return undefined;
+    const field = fieldAt(goal);
+    return fieldControl(panel.current, field === "action" ? `action[${row}]` : field);
+  });
 
   return (
-    <aside className="inspector" aria-label="遷移の編集">
+    <aside ref={panel} className="inspector" aria-label="遷移の編集">
       <h3>
         <span className={`kind-badge ${t.kind === "openDialog" ? "kind-dialog" : "kind-screen"}`}>
           {t.kind === "openDialog" ? "呼び出し" : "遷移"}
@@ -72,7 +106,9 @@ export function TransitionPanel({
       <label className="row">
         <span>遷移先</span>
         <select
+          data-field="to"
           aria-label="遷移先"
+          aria-invalid={problemAt("to") ? true : undefined}
           value={t.to}
           onChange={(e) =>
             edit("遷移先を変更", (d) => retargetTransition(d, t.key, e.target.value))
@@ -85,6 +121,7 @@ export function TransitionPanel({
           ))}
         </select>
       </label>
+      <FieldMessage problem={problemAt("to")} />
 
       <h4>トリガー</h4>
       <p className="trigger-now">
@@ -126,6 +163,7 @@ export function TransitionPanel({
       <ParamsForm
         project={project}
         transition={t}
+        problemAt={problemAt}
         onChange={(params) => edit("渡す値を変更", (d) => setTransitionParams(d, t.key, params))}
       />
       {target && !Object.keys(target.container.params ?? {}).length && !t.params && (
@@ -136,11 +174,13 @@ export function TransitionPanel({
       <p className="muted small">
         同じトリガーで、遷移の前後に順に実行するアクション（例: 削除してから一覧へ）。
       </p>
+      <FieldMessage className="event-issues" problem={problemAt("action")} />
       <ActionListEditor
         project={project}
         label="付随アクション"
+        field="action"
         actions={actions}
-        highlight={Number(t.path.at(-1))}
+        highlight={row}
         onChange={(next) => {
           let key: string | undefined;
           if (
@@ -292,10 +332,12 @@ function TriggerForm({
 function ParamsForm({
   project,
   transition: t,
+  problemAt,
   onChange,
 }: {
   project: Project;
   transition: Transition;
+  problemAt: (field: string) => string | undefined;
   onChange: (params: Params | undefined) => void;
 }) {
   const defs = findContainer(project, t.to)?.container.params ?? {};
@@ -319,7 +361,9 @@ function ParamsForm({
               {def?.required && <span className="required">*</span>}
             </span>
             <CommitInput
+              data-field={`params.${name}`}
               aria-label={`渡す値 ${name}`}
+              problem={problemAt(`params.${name}`)}
               placeholder={
                 def ? `${def.type}${def.entity ? `（${def.entity}）` : ""}` : "定義に無いパラメータ"
               }

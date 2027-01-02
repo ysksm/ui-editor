@@ -1,5 +1,6 @@
 import type { DataRecord, JsonValue, Node, Project, Style } from "@ui-editor/poc-model";
 import {
+  describeErrors,
   evaluate,
   requiresSatisfied,
   resolve,
@@ -68,7 +69,7 @@ export function NodeView({
   void _columns;
   const resolved = resolve(node.type === "Table" ? rest : (node.props ?? {}), scope);
   const props = (resolved.value ?? {}) as Record<string, unknown>;
-  const problem = resolved.errors.map((e) => `{{ ${e.expression} }}: ${e.error}`).join("\n");
+  const problem = describeErrors(resolved.errors);
   const fire: LocalFire = (event, payload, extra) =>
     ctx.fire(node.id, event, payload, { ...locals, ...extra });
   const common = {
@@ -80,11 +81,7 @@ export function NodeView({
   const children = node.children?.map((c) => (
     <NodeView key={c.id} node={c} ctx={ctx} locals={locals} />
   ));
-  const warn = problem ? (
-    <span className="pv-binding-error" title={problem}>
-      ⚠
-    </span>
-  ) : null;
+  const warn = bindingError(problem);
 
   switch (node.type) {
     case "Box":
@@ -222,6 +219,15 @@ export function NodeView({
   }
 }
 
+/** 式を評価できなかった印（理由は title）。 */
+function bindingError(problem: string): ReactNode {
+  return problem ? (
+    <span className="pv-binding-error" title={problem}>
+      ⚠
+    </span>
+  ) : null;
+}
+
 function TableView({
   node,
   props,
@@ -245,11 +251,11 @@ function TableView({
   const selected = entity ? ctx.runtime.selection[entity.id] : undefined;
   // columns の value は行ごとに評価するので、node.props の元の式を使う
   const raw = node.props?.columns;
-  const columns: { header: string; value: string }[] = Array.isArray(raw)
+  const columns: { header: ReactNode; value: string }[] = Array.isArray(raw)
     ? raw.map((c) => {
         const col = c as Record<string, JsonValue>;
         return {
-          header: text(evaluate(String(col.header ?? ""), scope).value),
+          header: shown(String(col.header ?? ""), scope, text),
           value: String(col.value ?? ""),
         };
       })
@@ -297,7 +303,7 @@ function TableView({
                   </td>
                 )}
                 {columns.map((c, j) => (
-                  <td key={j}>{cell(evaluate(c.value, { ...scope, row, index: i }).value)}</td>
+                  <td key={j}>{shown(c.value, { ...scope, row, index: i }, cell)}</td>
                 ))}
               </tr>
             );
@@ -306,6 +312,12 @@ function TableView({
       </table>
     </div>
   );
+}
+
+/** 表の見出し・セル: 式の値。評価できなければ ⚠。 */
+function shown(source: string, scope: Scope, draw: (value: unknown) => string): ReactNode {
+  const { value, errors } = evaluate(source, scope);
+  return errors.length > 0 ? bindingError(describeErrors(errors)) : draw(value);
 }
 
 function cell(v: unknown): string {

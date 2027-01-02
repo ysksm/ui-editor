@@ -102,8 +102,8 @@ describe("部品のパネル: 式の誤りを、その欄の下と木の行に�
     expect(shown("error")).toEqual([{ at: "文言（status）", text: "recrd は定義されていません" }]);
     expect(invalid()).toEqual(["文言（status）"]);
     expect(marked()).toEqual(["status"]);
-    // 検証（エラーの数）には入らない: 評価して分かる誤りは、欄と木にだけ出る
-    expect(store.getState().issues.filter((i) => i.severity === "error")).toEqual([]);
+    // 検証の一覧にも同じ文で入る（欄と木には、二重に出ない）
+    expect(store.getState().issues.map((i) => i.message)).toEqual(["recrd は定義されていません"]);
     // 印は絵（role="img"）で、名前は「誤りあり」。理由は title。行の文字は変えない
     const issue = within(row("status")).getByRole("img", { name: "誤りあり" });
     expect(issue.getAttribute("title")).toBe("文言: recrd は定義されていません");
@@ -585,5 +585,61 @@ describe("部品のパネル: どの項目の誤りも、必ずどこかに 1 �
     open("Button", { props: { label: "押す", disabled: "はい" } });
     expect(shown("error")).toEqual([]);
     expect(shown("note").map((m) => m.at)).toEqual(["無効（probe）"]);
+  });
+});
+
+describe("検証の一覧の行を押すと、その欄へ移る", () => {
+  const issues = () => screen.getByRole("region", { name: "検証の結果" });
+  const press = (place: string | RegExp) =>
+    fireEvent.click(within(issues()).getByRole("button", { name: place }));
+  const openIssues = (store: Store) => act(() => store.getState().toggleIssues(true));
+  const focused = () => document.activeElement?.getAttribute("aria-label");
+
+  it("部品の問題: 欄の種類（文字・選ぶ欄・行の中・式の欄・アクション）ごとに、その欄へ。同じ行をもう一度押しても移る", () => {
+    const store = renderAt("dashboard", (d) => {
+      const edit = findNode(rootOf(d, "deviceEdit"), "status")!;
+      (edit.props!.options as { value: string; label: string }[])[1]!.label = "{{ opt }}";
+      const save = findNode(rootOf(d, "deviceEdit"), "save")!;
+      save.props!.disabled = "{{ off }}";
+      save.props!.requires = "{{ need }}";
+      save.events!.click!.push({ type: "setState", path: "x", value: "{{ act }}" });
+      const table = findNode(rootOf(d, "devices"), "table")!;
+      (table.props!.columns as { header: string; value: string }[])[2]!.value = "{{ rw.ip }}";
+      table.visible = "{{ seen }}";
+    });
+    openIssues(store);
+    const expected: [RegExp, string][] = [
+      [/rw は定義/, "列 3 の値"],
+      [/seen は定義/, "表示条件（table）"],
+      [/opt は定義/, "選択肢 2 の表示名"],
+      [/off は定義/, "無効の式（save）"],
+      [/need は定義/, "要る選択（save）"],
+      [/act は定義/, "3 番目を編集"],
+    ];
+    for (const [message, name] of [...expected, ...expected.toReversed()]) {
+      press(message);
+      expect(focused(), String(message)).toBe(name);
+      expect(panel().contains(document.activeElement)).toBe(true);
+      // 受け取ったら、行き先は残さない（後から開いたパネルが、勝手にフォーカスを動かさない）
+      expect(store.getState().fieldGoal).toBeNull();
+    }
+    // 開いている欄の問題をもう一度押しても、その欄へ戻る
+    press(/rw は定義/);
+    act(() => (document.activeElement as HTMLElement).blur());
+    press(/rw は定義/);
+    expect(focused()).toBe("列 3 の値");
+  });
+
+  it("パネルに欄の無い項目（style など）では、フォーカスを動かさない", () => {
+    const store = renderAt("dashboard", (d) => {
+      findNode(rootOf(d, "deviceDetail"), "model")!.style = { color: "{{ tint }}" };
+    });
+    openIssues(store);
+    press(/tint は定義/);
+    expect(shown("error")).toEqual([
+      { at: "見出しの下", text: "style.color: tint は定義されていません" },
+    ]);
+    expect(document.activeElement).toBe(document.body);
+    expect(store.getState().fieldGoal).toBeNull();
   });
 });

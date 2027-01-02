@@ -87,13 +87,16 @@ export interface ScopeBase {
   locals?: Readonly<Record<string, unknown>> | undefined;
 }
 
+/** 式からいつも参照できる名前（buildScope が入れるもの。event とループ変数は、場所によって足される）。 */
+export const SCOPE_NAMES = ["data", "state", "params", "record", "draft", "errors"] as const;
+
 /**
  * 式のスコープ（architecture.md 3 章の「式で参照できる名前」）。
  * data（入れ子のエンティティは全親の子を並べた一覧）・state（selection はレコード）・params・record・
  * draft・errors・event・ループ変数など。
  */
 export function buildScope(project: Project, rt: RuntimeState, base: ScopeBase): Scope {
-  const scope: Record<string, unknown> = {
+  const scope: Record<(typeof SCOPE_NAMES)[number], unknown> & Record<string, unknown> = {
     data: dataView(project, rt.data),
     state: { ...rt.state, selection: selectedRecords(project, rt) },
     params: base.params,

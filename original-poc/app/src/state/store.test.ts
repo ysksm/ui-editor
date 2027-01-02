@@ -3,6 +3,7 @@ import {
   createEmptyProject,
   deleteContainer,
   extractTransitions,
+  formatPath,
   renameContainerId,
   renameField,
   serializeProject,
@@ -61,6 +62,23 @@ describe("エディタのストア", () => {
     expect(store.getState().issues).toEqual([]);
     store.getState().edit("entry を壊す", (d) => void (d.entry = "nowhere"));
     expect(store.getState().issues.map((i) => i.path)).toEqual([["entry"]]);
+    store.getState().undo();
+    expect(store.getState().issues).toEqual([]);
+  });
+
+  it("検証には、式そのものの誤りも入る。エラーが先、警告が後", () => {
+    const store = createEditorStore({ project: loadExample() });
+    store.getState().edit("壊す", (d) => {
+      // 警告（無いエンティティ）・式の誤り・参照の誤り
+      d.screens[0]!.root!.children![0]!.props!.text = "{{ data.Nope.length }}";
+      d.screens[2]!.root!.children![2]!.props!.text = "{{ recrd.name }}";
+      d.entry = "nowhere";
+    });
+    expect(store.getState().issues.map((i) => `${i.severity} ${formatPath(i.path)}`)).toEqual([
+      "error entry",
+      "error screens[2].root.children[2].props.text",
+      "warning screens[0].root.children[0].props.text",
+    ]);
     store.getState().undo();
     expect(store.getState().issues).toEqual([]);
   });

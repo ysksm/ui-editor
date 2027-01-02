@@ -71,6 +71,7 @@ function useHeldWhilePressed<T>(live: T): { shown: T; onPress: (e: ReactPointerE
 
 /**
  * 検証の問題の一覧（FR-PRJ-02）。行を選ぶと該当のビューを開く（部品の問題は、画面ビューでその部品を選ぶ）。
+ * 部品・遷移のパネルに、その問題の欄があれば、フォーカスもそこへ移る（form/field-goal.ts）。
  * 部品の問題の場所は名前で出す（「機器詳細 › status › 文言」。添字のパスは title）。
  * パネルをマウスで押している間は、一覧を押した時点のまま出す（押した行の問題へ移る。useHeldWhilePressed）。
  */
@@ -82,6 +83,7 @@ export function IssuesPanel() {
   const select = useEditor((s) => s.select);
   const openInScreenView = useEditor((s) => s.openInScreenView);
   const toggle = useEditor((s) => s.toggleIssues);
+  const setFieldGoal = useEditor((s) => s.setFieldGoal);
   const [filter, setFilter] = useState<Severity | "all">("all");
   // 出す一覧と、場所の名前を引くプロジェクト（押している間は、押した時点のもの）
   const { shown: listed, onPress } = useHeldWhilePressed({ issues, project });
@@ -121,6 +123,7 @@ export function IssuesPanel() {
                       setView(target.view);
                       select(target.selection);
                     }
+                    setFieldGoal(target.goal ?? null);
                   }}
                 >
                   <span className="issue-mark">

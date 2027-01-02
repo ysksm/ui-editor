@@ -25,12 +25,14 @@ import { ActionListEditor } from "../../components/actions/ActionListEditor";
 import { BindingInput } from "../../components/form/BindingInput";
 import { CommitInput } from "../../components/form/CommitInput";
 import { ExprHelpContext } from "../../components/form/expr-help";
+import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
 import { FieldMessage } from "../../components/form/FieldMessage";
 import { boxOf, useHeld } from "../../components/form/press-hold";
 import { isComposingKey } from "../../components/form/useCommitField";
+import { fieldOf } from "../../state/issue-node";
 import { useEditor } from "../../state/store";
 import { applyMove, canStep, moveChoices, moveLabel, type MoveKind } from "./move-node";
-import { eventMessage, fieldMessage, placeChecks, type NodeCheck } from "./node-check";
+import { eventMessage, fieldMessage, placeChecks, slotOf, type NodeCheck } from "./node-check";
 import { rowHelp } from "./node-help";
 import { NodeTransitions } from "./NodeTransitions";
 import {
@@ -73,12 +75,13 @@ type SetProp = (key: string, value: JsonValue | undefined) => void;
 
 /**
  * 欄（項目）の下に出す文を引く（`CommitInput`・`FieldMessage` にそのまま渡せる形）。
- * 出すのは 1 種類: 検証のエラー → 式の誤り → 評価できなかった注記 → `other`（その欄のほかの注記 = 壊れた保存など）。
+ * 出すのは 1 種類: 検証のエラー → 評価できなかった注記 → `other`（その欄のほかの注記 = 壊れた保存など）。
+ * `data-field` は、検証の行から来たときの行き先の印（文字の欄には、そのまま付く）。
  */
 type MessageAt = (
   slot: string,
   other?: ReactNode,
-) => { problem: string | undefined; note: ReactNode };
+) => { problem: string | undefined; note: ReactNode; "data-field": string };
 
 /** 式の欄: 空（項目を消す）か式だけを確定できる。 */
 const exprOnly = (problem: string) => (text: string) =>
@@ -179,8 +182,9 @@ function useFocusHandoff(standIn: StandIn) {
  * 選んだ部品のパネル（FR-UI-01・02）: id・props・visible・イベント。
  * 型のある値（真偽・数値・配列）の欄は、その型で保存する（読み方と欄の形は prop-values.ts）。
  *
- * 確定した値の誤り（`check` = 検証のエラー・式の誤り・評価できなかった注記。node-check.ts）は、その項目の欄の下に出す。
+ * 確定した値の誤り（`check` = 検証のエラーと、評価できなかった注記。node-check.ts）は、その項目の欄の下に出す。
  * パネルに欄の無い項目（type・style・repeat など）は、見出しのすぐ下に、項目名を付けて出す。保存は止めない。
+ * 検証の一覧の行を押して開いたときは、その問題の欄へフォーカスを移す（アクションなら、その行の ✎ へ）。
  *
  * 式の欄には、使える候補と、打ちかけの式の結果が出る（BindingInput。何を使うかは、画面ビューが ExprHelpContext で渡す）。
  *
@@ -215,7 +219,16 @@ export function NodePanel({
   const stepNode = (by: -1 | 1) => edit("部品を並べ替え", (d) => moveNode(d, cid, node.id, by));
   const props = node.props ?? {};
   const placed = useMemo(() => placeChecks(node, check), [node, check]);
-  const at: MessageAt = (slot, other) => fieldMessage(placed.slots.get(slot), other);
+  const at: MessageAt = (slot, other) => ({
+    ...fieldMessage(placed.slots.get(slot), other),
+    "data-field": slot,
+  });
+  const panel = useRef<HTMLElement>(null);
+  useFieldGoal((goal) =>
+    goal[0] === "events"
+      ? fieldControl(panel.current, `events.${goal[1]}[${goal[2]}]`)
+      : fieldControl(panel.current, slotOf(node, fieldOf(goal))),
+  );
   const setProp: SetProp = (key, value) =>
     void edit(`${node.type} の ${key} を変更`, (d) =>
       updateNode(d, cid, node.id, { props: { [key]: value } }),
@@ -273,7 +286,7 @@ export function NodePanel({
   const events = NODE_EVENTS[type] ?? [];
 
   return (
-    <section className="node-panel" aria-label="部品の編集">
+    <section ref={panel} className="node-panel" aria-label="部品の編集">
       <h4>
         <code className="outline-type">{node.type}</code>
         <CommitInput
@@ -282,7 +295,7 @@ export function NodePanel({
           title={node.id}
           value={node.id}
           // 確定した id の誤り（ほかの部品と重複）。見出しの中に出る文は、この欄の理由だけ
-          problem={at("id").problem}
+          {...at("id")}
           validate={(v) => nodeIdProblem(container, v, node.id)}
           onCommit={(v) => {
             if (edit("部品の id を変更", (d) => renameNodeId(d, cid, node.id, v)))
@@ -358,6 +371,7 @@ export function NodePanel({
           <label className="row">
             <span>並び</span>
             <select
+              data-field="props.direction"
               aria-label={`並び（${node.id}）`}
               aria-invalid={at("props.direction").problem ? true : undefined}
               value={String(props.direction ?? "column")}
@@ -389,6 +403,7 @@ export function NodePanel({
           <label className="row">
             <span>要る選択</span>
             <select
+              data-field="props.requires"
               aria-label={`要る選択（${node.id}）`}
               aria-invalid={at("props.requires").problem ? true : undefined}
               value={asText(props.requires)}
@@ -455,6 +470,7 @@ export function NodePanel({
           <label className="row">
             <span>見た目</span>
             <select
+              data-field="props.variant"
               aria-label={`見た目（${node.id}）`}
               aria-invalid={at("props.variant").problem ? true : undefined}
               value={asText(props.variant)}
@@ -506,6 +522,7 @@ export function NodePanel({
           <ActionListEditor
             project={project}
             label={`${event} のアクション`}
+            field={`events.${event}`}
             actions={node.events?.[event] ?? []}
             onChange={(actions) =>
               edit(`${event} のアクションを変更`, (d) =>
@@ -567,6 +584,7 @@ function BoolField({
         <span>{label}</span>
         <select
           ref={select}
+          data-field={shape === "expr" ? undefined : `props.${name}`}
           aria-label={`${label}（${nodeId}）`}
           aria-invalid={shape !== "expr" && message.problem ? true : undefined}
           value={shape}
@@ -837,6 +855,7 @@ function TableProps({
       <label className="row">
         <span>行の種類</span>
         <select
+          data-field="props.entity"
           aria-label={`行のエンティティ（${node.id}）`}
           aria-invalid={at("props.entity").problem ? true : undefined}
           value={asText(props.entity)}
@@ -855,6 +874,7 @@ function TableProps({
         <span>選択</span>
         <input
           type="checkbox"
+          data-field="props.selectable"
           aria-label={`行を選べる（${node.id}）`}
           aria-invalid={at("props.selectable").problem ? true : undefined}
           checked={props.selectable === true}

@@ -1,4 +1,4 @@
-import { checkProject, type Issue, type Project } from "@ui-editor/poc-model";
+import type { Issue, IssuePath, Project } from "@ui-editor/poc-model";
 import { resetData, start, startAt, type RuntimeState } from "@ui-editor/poc-runtime";
 import { freeze } from "immer";
 import { createContext, useContext, useMemo } from "react";
@@ -8,6 +8,7 @@ import { newFailures } from "../preview/failure";
 import { applyEdit, EMPTY_HISTORY, redo, undo, type History, type Recipe } from "./history";
 import { baseAfterOperation, followProject, type PreviewData } from "./preview-sync";
 import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
+import { projectIssues } from "./project-issues";
 import {
   placeAfterRename,
   placeOfSelection,
@@ -63,7 +64,7 @@ export interface ConfirmRequest {
 
 export interface EditorState {
   project: Project;
-  /** 参照・整合性の検証の結果（編集のたびに作り直す）。 */
+  /** 検証の結果（参照・整合性と、式そのものの誤り。編集のたびに作り直す）。 */
   issues: Issue[];
   history: History;
   file: FileInfo | null;
@@ -74,6 +75,11 @@ export interface EditorState {
   notice: Notice | null;
   confirm: ConfirmRequest | null;
   issuesOpen: boolean;
+  /**
+   * 検証の行から開いたときに、パネルが移る欄（選んだ部品・遷移から先の path）。
+   * パネルが受け取ったら null に戻る（form/field-goal.ts）。
+   */
+  fieldGoal: IssuePath | null;
   /** プレビューの区画を開いているか。 */
   previewOpen: boolean;
   /** プレビューの実行状態（開いていない・まだ始めていないなら null）。 */
@@ -138,6 +144,7 @@ export interface EditorState {
   requestConfirm: (text: string, okLabel: string, onOk: () => void) => void;
   closeConfirm: () => void;
   toggleIssues: (open?: boolean) => void;
+  setFieldGoal: (goal: IssuePath | null) => void;
   /** プレビューを開閉する。開くときにまだ始めていなければ最初の画面から始める。 */
   togglePreview: (open?: boolean) => void;
   /** プレビューの状態を置き換える（イベントの実行結果）。その操作で失敗が記録されていれば、帯と印に出す。 */
@@ -237,7 +244,7 @@ function changed(s: EditorState, r: { project: Project; history: History }) {
   return {
     project: r.project,
     history: r.history,
-    issues: checkProject(r.project),
+    issues: projectIssues(r.project),
     dirty: true,
     runtime: link.runtime,
     previewBase: link.base,
@@ -267,7 +274,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
   const first = frozen(initial.project);
   const store = createStore<EditorState>()((set, get) => ({
     project: first,
-    issues: checkProject(first),
+    issues: projectIssues(first),
     history: EMPTY_HISTORY,
     file: initial.file ?? null,
     dirty: initial.dirty ?? false,
@@ -276,6 +283,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
     notice: initial.notice ?? null,
     confirm: null,
     issuesOpen: false,
+    fieldGoal: null,
     previewOpen: false,
     ...NOT_BEGUN,
     previewLogOpen: false,
@@ -315,7 +323,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
       const project = frozen(loaded);
       set({
         project,
-        issues: checkProject(project),
+        issues: projectIssues(project),
         history: EMPTY_HISTORY,
         file,
         dirty: options.dirty ?? false,
@@ -346,6 +354,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
     requestConfirm: (text, okLabel, onOk) => set({ confirm: { text, okLabel, onOk } }),
     closeConfirm: () => set({ confirm: null }),
     toggleIssues: (open) => set((s) => ({ issuesOpen: open ?? !s.issuesOpen })),
+    setFieldGoal: (fieldGoal) => set({ fieldGoal }),
     togglePreview: (open) => {
       const s = get();
       const next = open ?? !s.previewOpen;
