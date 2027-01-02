@@ -662,7 +662,7 @@
           <li><span class="ui">トリガー</span>: ボタン（T1）・行クリック（T2）・選択＋ボタン（T3）・画面を開いたとき（T5）</li>
           <li><span class="ui">文言</span>: ボタンの文字</li>
           <li><span class="ui">渡す値</span>: 遷移先のパラメータ（例: 機器の id）</li>
-          <li><span class="ui">付随アクション</span>: 同じボタンで、遷移の前後にする処理（例: 削除してから一覧へ）</li>
+          <li><span class="ui">付随アクション</span>: 同じボタンで、遷移の前後にする処理（例: 削除してから一覧へ）。<span class="ui">＋ アクションを追加</span> で種類を選び、フォームで決める（<a href="#actions">6-6</a>）</li>
           <li><span class="ui">遷移を削除</span></li>
         </ul>
         <p class="muted">画面やダイアログを手で作るときは「＋ 画面」「＋ ダイアログ」。画面・ダイアログを選ぶと、右のパネルの先頭に <span class="ui">中身を画面ビューで開く</span>（部品を編集しに行く）と <span class="ui">ここからプレビュー</span>（右のプレビューをその画面から始める）が出ます。</p>
@@ -690,7 +690,7 @@
               <tr><td>左の上</td><td>画面とダイアログの一覧。下の <span class="ui">＋ 画面</span>・<span class="ui">＋ ダイアログ</span> で、ここからも作れる</td></tr>
               <tr><td>左の下（中身）</td><td>画面の部品の入れ子（木）。橙の「仮」は仮の部品</td></tr>
               <tr><td>中央</td><td>編集中の画面。中を押すと、その部品が選ばれる（ボタンは動かない）。選んだ部品には、枠と名前（<code>Button deleteButton</code> など）が重なる。上の <span class="ui">表示するデータ</span> で、画面に渡すレコードを変える</td></tr>
-              <tr><td>右</td><td>選んだ部品の設定。<span class="ui">内容</span>（文言・値・選択肢・表の列など）、<span class="ui">見た目</span>（並び・間隔・種類）、<span class="ui">動作</span>（要る選択・無効・表示条件・遷移・イベントのアクション）に分かれ、見出しを押すと畳める。ボタンの「無効」・チェックボックスの「チェック」は「いいえ／はい／式で決める」から選び、Select の「選択肢」は値と表示名の行で入れる。部品を選んでいなければ、画面の設定（テンプレート・受け取るパラメータ・アプリの state）</td></tr>
+              <tr><td>右</td><td>選んだ部品の設定。<span class="ui">内容</span>（文言・値・選択肢・表の列など）、<span class="ui">見た目</span>（並び・間隔・種類）、<span class="ui">動作</span>（要る選択・無効・表示条件・遷移・「押したとき」などのアクション）に分かれ、見出しを押すと畳める。ボタンの「無効」・チェックボックスの「チェック」は「いいえ／はい／式で決める」から選び、Select の「選択肢」は値と表示名の行で入れる。部品を選んでいなければ、画面の設定（テンプレート・受け取るパラメータ・画面を開いたとき・アプリの state）</td></tr>
             </tbody>
           </table>
         </div>
@@ -777,12 +777,40 @@
         </div>
         <p class="muted">名前を変えると、渡している値やアクションも一緒に変わります。式の中だけは変わらないので、変える前に、直す所が出ます。<span class="ui">使われている所</span> を押すと、使っている所の一覧が下のパネルに出ます。</p>
 
+        <h3 id="actions">6-6. 押したときに何をするかを決める（アクション）</h3>
+        <p>例として、機器詳細に「停止にする」ボタンを足し、押したら状態を <code>offline</code> に変えます。</p>
+        <ol class="steps">
+          <li>機器詳細の中身の木で <code>toolbar</code> を選び、<span class="ui">「＋ 部品を追加…」</span> から <span class="ui">Button（ボタン）</span> を足す。文言を <code>停止にする</code> にする。</li>
+          <li>「動作」の <span class="ui">押したとき</span> で <span class="ui">「＋ アクションを追加」</span> を押し、<span class="ui">レコードを更新する</span> を選ぶ。フォームが開く（対象には、この画面で開いている機器が、もう入っている）。</li>
+          <li><span class="ui">「＋ 項目を追加」</span> で <span class="ui">状態</span> を選び、値を <span class="ui">offline</span> にする。</li>
+          <li>中央の上の <span class="ui">動かす</span> にして <span class="ui">停止にする</span> を押すと、状態が変わる。</li>
+        </ol>
+        <figure class="shot">
+          <a href="images/guide/12-screen-actions.png"><img src="images/guide/12-screen-actions.png" alt="右のパネルの「押したとき」で、レコードを更新するアクションのフォームが開いている" loading="lazy" /></a>
+          <figcaption>アクションのフォーム</figcaption>
+        </figure>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>組</th><th>できること</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>移動</td><td>画面遷移・ダイアログを開く・ダイアログを閉じる・戻る</td></tr>
+              <tr><td>値</td><td>state を変える（検索の文字を覚えるなど）・レコードを選ぶ</td></tr>
+              <tr><td>データ</td><td>レコードを作る・更新する・削除する</td></tr>
+              <tr><td>フォーム</td><td>下書き（入力中の値）を変える・下書きを保存する（役割がフォームの画面・ダイアログだけで使える）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>アクションは上から順に実行され、失敗すると（必須の項目が空など）、そこで止まります。行を押すとフォームが開いて直せます。<span class="ui">↑</span> <span class="ui">↓</span> で順番を変え、<span class="ui">×</span> で消します。<span class="ui">条件</span> に式を入れると、その式が成り立つときだけ実行します。</p>
+        <p class="muted">「ダイアログを開く」のフォームの下には、「「ok」で閉じたとき」のように、閉じた後の続きが出ます（例: 削除の確認で「削除する」を押したら、一覧へ移る）。表では <span class="ui">行を押したとき</span>・<span class="ui">行を選んだとき</span>、入力の欄では <span class="ui">値を変えたとき</span> に、同じように足せます。画面が開くたびに実行するものは、画面の設定の <span class="ui">画面を開いたとき</span> に足します。<span class="ui">コードで見る</span> を押すと、保存される形（JSON）のまま直せます。</p>
+
         <!-- 7 -->
         <h2 id="preview"><span class="num">7</span>プレビュー: 動かして確かめる</h2>
         <p>左の <span class="ui">フロー</span> に移り、ヘッダーの <span class="ui">「▶ プレビュー」</span> を押すと、右に区画が開いて、最初の画面（機器一覧）から動きます（前に動かしたことがあれば、その続きから動きます。<span class="ui">最初から</span> を押すと、最初の画面に戻ります）。フロー図と並べると、今いる画面（● が付く）と、通ってきた画面が緑の枠で、たどった遷移が緑の線で光ります。図は、区画を開いた後の幅に合わせて、全体が入るように合わせ直されます（自分で拡大・縮小・移動した後は倍率を変えず、今いる画面が見える位置へだけ動きます）。</p>
         <p>表の列が入りきらないときは、区画の左端の仕切りをドラッグして幅を広げます（仕切りにフォーカスして <kbd>←</kbd> / <kbd>→</kbd> でも。ダブルクリックで既定の幅）。決めた幅は、次に開いたときも同じです。</p>
         <figure class="shot">
-          <a href="images/guide/12-preview.png"><img src="images/guide/12-preview.png" alt="フロー図と並べたプレビューの機器一覧" loading="lazy" /></a>
+          <a href="images/guide/13-preview.png"><img src="images/guide/13-preview.png" alt="フロー図と並べたプレビューの機器一覧" loading="lazy" /></a>
           <figcaption>プレビュー</figcaption>
         </figure>
         <p>試すこと:</p>
@@ -793,7 +821,7 @@
           <li>詳細で <span class="ui">「削除」</span> → 確認で <span class="ui">「削除する」</span> → 一覧に戻る（アラームも消える）</li>
         </ol>
         <figure class="shot">
-          <a href="images/guide/13-preview-dialog.png"><img src="images/guide/13-preview-dialog.png" alt="プレビューで機器の編集ダイアログが重なって開いている" loading="lazy" /></a>
+          <a href="images/guide/14-preview-dialog.png"><img src="images/guide/14-preview-dialog.png" alt="プレビューで機器の編集ダイアログが重なって開いている" loading="lazy" /></a>
           <figcaption>ダイアログは画面の上に重なって開く</figcaption>
         </figure>
         <p>画面・ダイアログの上の帯には、名前と、渡された値（<code>deviceId: dev-001</code> など）が出ます。画面を下へ送っても帯は残り、ダイアログは見えている枠の中央に開きます。ダイアログは帯の右の <span class="ui">×</span> でも閉じられます（キャンセルと同じ）。帯に「deviceId が渡されていません」と出たら、その画面へ来る遷移の「渡す値」を確かめてください。帯の右の <span class="ui">↗</span>（画面ビューで開く。区画を広げると文字も出ます）を押すと、今見ている画面・ダイアログが画面ビューで開きます（動かしていて気づいた所を、そのまま直しに行けます）。</p>

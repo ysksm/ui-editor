@@ -1,4 +1,5 @@
 import {
+  eventLabel,
   formatPath,
   NODE_EVENTS,
   type BuiltinNodeType,
@@ -100,7 +101,7 @@ const ROW_LABELS: Readonly<
 const ROW_FIELD = /^props\.(columns|options)\[(\d+)\]\.(\w+)$/;
 
 /**
- * 項目に当たる、部品のパネルの欄の見出し（「文言」「列 1 の値」「click のアクション」など）。
+ * 項目に当たる、部品のパネルの欄の見出し（「文言」「列 1 の値」「押したときのアクション」など）。
  * その種類の部品のパネルに欄が無い項目（`type`・`style`・`repeat`、Text に紛れた `props.value` など）は undefined
  * （場所の名前には、`formatPath` の末尾をそのまま使う。パネルでは見出しのすぐ下に、その項目名で出る）。
  */
@@ -110,7 +111,7 @@ export function fieldLabel(node: Pick<Node, "type">, field: string): string | un
   const type = node.type as BuiltinNodeType;
   if (field.startsWith("events.")) {
     const event = field.slice("events.".length);
-    return NODE_EVENTS[type]?.includes(event) ? `${event} のアクション` : undefined;
+    return NODE_EVENTS[type]?.includes(event) ? `${eventLabel(event)}のアクション` : undefined;
   }
   const row = ROW_FIELD.exec(field);
   if (row) {
@@ -126,14 +127,78 @@ export function fieldLabel(node: Pick<Node, "type">, field: string): string | un
   return labels && Object.hasOwn(labels, name) ? labels[name] : undefined;
 }
 
-/** 検証の結果の行に出す場所。部品をたどる問題は名前（title に添字のパス）、ほかは添字のパスのまま。 */
+/** アクションの項目の、フォームの欄の呼び名。 */
+const ACTION_FIELDS: Readonly<Record<string, string>> = {
+  to: "遷移先",
+  dialog: "開くダイアログ",
+  params: "渡す値",
+  result: "結果",
+  path: "state",
+  value: "値",
+  entity: "エンティティ",
+  id: "選ぶレコード",
+  values: "入れる値",
+  parent: "親",
+  match: "対象",
+  set: "変える項目",
+  field: "項目",
+  when: "条件",
+};
+/** 名前ごとに値を持つ項目。 */
+const ACTION_MAPS: readonly unknown[] = ["params", "values", "match", "set"];
+
+/** アクションから先の path を、フォームの欄の鍵に丸める（`to`・`params.<名前>`。アクションそのものなら ""）。 */
+export function actionFieldOf(rest: IssuePath): string {
+  const [head, name] = rest;
+  if (head === undefined) return "";
+  return ACTION_MAPS.includes(head) && name !== undefined ? `${head}.${name}` : String(head);
+}
+
+/**
+ * アクションから先の path の、フォームの欄の呼び名（「遷移先」「渡す値 deviceId」
+ * 「「ok」で閉じたとき 2 番目（遷移先）」）。アクションそのものなら ""。
+ */
+export function actionFieldName(rest: IssuePath): string {
+  const [head, name] = rest;
+  if (head === undefined) return "";
+  if (head === "onClose" && name !== undefined)
+    return `「${name}」で閉じたとき${rest.length > 2 ? ` ${actionPlace(rest.slice(2))}` : ""}`;
+  const label = ACTION_FIELDS[String(head)] ?? String(head);
+  return ACTION_MAPS.includes(head) && name !== undefined ? `${label} ${name}` : label;
+}
+
+/** アクションの並びから先の path の、人に見せる場所（「2 番目（渡す値 deviceId）」）。並びそのものなら ""。 */
+export function actionPlace(rest: IssuePath): string {
+  const [index, ...inner] = rest;
+  if (typeof index !== "number") return "";
+  const name = actionFieldName(inner);
+  return `${index + 1} 番目${name && `（${name}）`}`;
+}
+
+/**
+ * 検証の結果の行に出す場所。部品をたどる問題と、画面を開いたときのアクションの問題は名前（title に添字のパス）、
+ * ほかは添字のパスのまま。アクションの問題は「押したときのアクション 2 番目（渡す値 deviceId）」まで言う。
+ */
 export function issuePlace(project: Containers, path: IssuePath): { text: string; title?: string } {
   const full = formatPath(path) || "(root)";
+  const named = (...names: string[]) => ({ text: names.join(" › "), title: full });
+  const actions = (label: string, rest: IssuePath) => `${label} ${actionPlace(rest)}`.trim();
   const at = issueNode(project, path);
-  if (!at) return { text: full };
-  const item = fieldLabel(at.node, at.field) ?? formatPath(at.rest);
-  return {
-    text: [at.container.name, at.node.id, ...(item ? [item] : [])].join(" › "),
-    title: full,
-  };
+  if (at) {
+    const label = fieldLabel(at.node, at.field);
+    const item =
+      label === undefined
+        ? formatPath(at.rest)
+        : at.rest[0] === "events"
+          ? actions(label, at.rest.slice(2))
+          : label;
+    return named(at.container.name, at.node.id, ...(item ? [item] : []));
+  }
+  const [head, index, kind, event, ...rest] = path;
+  const screen =
+    head === "screens" && typeof index === "number" && kind === "events" && event !== undefined
+      ? project.screens[index]
+      : undefined;
+  if (screen) return named(screen.name, actions(`${eventLabel(String(event))}のアクション`, rest));
+  return { text: full };
 }

@@ -1,4 +1,11 @@
-import { useContext, useEffect, useRef, type InputHTMLAttributes, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+} from "react";
 import { EditorContext } from "../../state/store";
 import { messageLines } from "./FieldMessage";
 import { useHeld } from "./press-hold";
@@ -15,6 +22,8 @@ import { useCommitField } from "./useCommitField";
  * 弾かれた理由を出したまま欄が消えたら（別の部品・画面を選んだ、ビューを替えた）、お知らせに理由を出す
  * （打った値は保存されていない。黙って捨てない）。
  *
+ * `rows` を渡すと、その行数の複数行の欄になる（Enter は改行、⌘/Ctrl+Enter で確定）。
+ *
  * 近くのボタンを押して確定されたときは、ポインタが押した場所を離れるまで、欄の高さを変えない（press-hold.ts）:
  * 替わった文はまだ見せず（hidden）、文が消えた分の場所は空けておく。
  */
@@ -26,6 +35,7 @@ export function CommitInput({
   problem,
   note,
   adornment,
+  rows,
   className,
   onKeyDown,
   ...rest
@@ -41,6 +51,8 @@ export function CommitInput({
   note?: ReactNode;
   /** 欄のすぐ後ろに置くもの（式の欄の「候補」のボタンなど）。 */
   adornment?: ReactNode;
+  /** 複数行の欄の行数。 */
+  rows?: number | undefined;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur">) {
   // ストアは無くてもよい（欄だけの単体テスト）。useEditor は無いと投げるので、コンテキストを直接読む
   const store = useContext(EditorContext);
@@ -55,6 +67,7 @@ export function CommitInput({
     onCommit,
     validate,
     settle,
+    multiline: rows !== undefined,
     onKeyDown,
     onDropRejected: (reason) => {
       // プロジェクトが変わって欄が消えたとき（削除・テンプレートの適用・元に戻す・新規・開く）は出さない。
@@ -87,7 +100,16 @@ export function CommitInput({
       className={className ? `commit-input ${className}` : "commit-input"}
       style={held ? { minHeight: held.height } : undefined}
     >
-      <input {...rest} {...field.inputProps} aria-invalid={error ? true : undefined} />
+      {rows === undefined ? (
+        <input {...rest} {...field.inputProps} aria-invalid={error ? true : undefined} />
+      ) : (
+        <textarea
+          {...(rest as TextareaHTMLAttributes<HTMLTextAreaElement>)}
+          {...field.inputProps}
+          rows={rows}
+          aria-invalid={error ? true : undefined}
+        />
+      )}
       {adornment}
       {error ? (
         <span className="field-error" hidden={waiting}>

@@ -12,6 +12,7 @@ export const PANEL_SECTIONS = {
   // 画面・ダイアログの設定
   template: "テンプレート",
   params: "受け取るパラメータ",
+  mount: "画面を開いたとき",
   state: "アプリの state",
 } as const;
 

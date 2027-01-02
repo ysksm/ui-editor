@@ -183,6 +183,36 @@ code {
   background: var(--accent-soft);
   outline: none;
 }
+/* スクロールするパネルの中のボタンから、body の直下に浮かせた一覧（位置と大きさは float.ts が決める） */
+.menu-list.float {
+  position: fixed;
+  inset: auto;
+  overflow: auto;
+  font-size: 12px;
+}
+.menu-list.float button {
+  flex: none;
+  width: 100%;
+}
+.menu-group {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+/* 項目の下の、1 行の説明（選べない項目では、その理由） */
+.menu-note {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.menu-list button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+.menu-list button[aria-disabled="true"]:focus {
+  background: var(--soft);
+}
 
 .notice {
   display: flex;
@@ -1490,91 +1520,10 @@ path.flow-edge.selected {
   gap: 4px 12px;
   margin-bottom: 6px;
 }
-.param-row .required {
+.required {
   color: var(--danger);
 }
-.action-list ol {
-  list-style: decimal;
-  margin: 0 0 6px;
-  padding-left: 22px;
-}
-.action-list li {
-  border-bottom: 1px dashed var(--line);
-  padding: 3px 0;
-}
-.action-list li.highlight .action-summary {
-  font-weight: 600;
-}
-.action-row {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-}
-.action-summary {
-  flex: 1;
-  word-break: break-all;
-}
-.this-transition {
-  font-size: 10px;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  padding: 0 4px;
-  margin-right: 4px;
-}
-.action-buttons {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-}
-/* ↑ ↓ ✎ × は押しやすい大きさにして間を空ける。× は押し間違えないよう離す（どちらも最後の子に置く） */
-.node-buttons button.link,
-.action-buttons button.link {
-  min-width: 24px;
-  min-height: 24px;
-  border-radius: 4px;
-}
-.node-buttons button.link:hover:not(:disabled),
-.action-buttons button.link:hover:not(:disabled) {
-  background: var(--soft);
-  color: var(--ink);
-}
-.node-buttons button.link:last-child,
-.action-buttons button.link:last-child {
-  margin-left: 8px;
-}
-/*
- * 端まで来た ↑ ↓（aria-disabled）: 押せない見た目にする（button:disabled と同じ薄さ。向けても地を付けない）。
- * disabled にしないのは、フォーカスを持てるままにするため（NodePanel.tsx の stepNode）。
- */
-.node-buttons button.link[aria-disabled="true"],
-.node-buttons button.link[aria-disabled="true"]:hover {
-  opacity: 0.45;
-  background: none;
-  color: var(--muted);
-  cursor: default;
-}
-/* フローのパネルが狭いとき（プレビュー区画を開いた）は、↑ ↓ ✎ × を説明の下の段の右へ回す（画面ビューのパネルと同じ） */
-@container inspector (max-width: 319px) {
-  .inspector .action-row {
-    flex-wrap: wrap;
-  }
-  .inspector .action-summary {
-    flex-basis: 100%;
-  }
-  .inspector .action-buttons {
-    margin-left: auto;
-  }
-}
-.action-json textarea {
-  width: 100%;
-  font-family: var(--mono);
-  font-size: 12px;
-}
-.action-json pre {
-  white-space: pre-wrap;
-  margin: 2px 0;
-}
+
 .transition-list {
   list-style: none;
   margin: 0;
@@ -2874,7 +2823,7 @@ button.prop-reset:hover {
 }
 /*
  * パネルが狭いとき（狭い窓でプレビュー区画を開いた。列の行が 2 段に折り返す幅）は、文字と欄に幅を取る:
- * ラベルを欄の上に積み、アクションの ↑ ↓ ✎ × を説明の下の段に回し、2 段になった列の行の間を空ける。
+ * ラベルを欄の上に積み、2 段になった列の行の間を空ける。
  */
 @container node-panel (max-width: 279px) {
   .node-panel .row {
@@ -2883,15 +2832,6 @@ button.prop-reset:hover {
   }
   button.prop-reset {
     inset: -3px 0 auto auto;
-  }
-  .node-panel .action-row {
-    flex-wrap: wrap;
-  }
-  .node-panel .action-summary {
-    flex-basis: 100%;
-  }
-  .node-panel .action-buttons {
-    margin-left: auto;
   }
   .node-panel .columns-editor {
     gap: 8px;
@@ -3185,9 +3125,274 @@ button.prop-reset:hover {
   margin: -4px 0 8px;
   overflow-wrap: anywhere;
 }
-.node-panel p.event-issues {
+
+/*
+ * アクションの並び（components/actions）: 枠の中に 1 行ずつ。行を押すと、その下にフォームが開く。
+ * 幅は、並びごとに見る（段を下げた「閉じた後の続き」の中では、狭くなるので、見出しを欄の上に積む）。
+ */
+.action-list {
+  container: action-list / inline-size;
+  margin-bottom: 6px;
+}
+.container-settings .action-list {
+  margin: 8px 0 0;
+}
+.action-list > ol {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.action-list > ol > li + li {
+  border-top: 1px solid var(--line);
+}
+.action-row {
+  display: flex;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 1px 4px 1px 1px;
+}
+button.action-summary {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 6px 3px 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  font-size: 12px;
+  text-align: left;
+}
+button.action-summary:hover {
+  background: var(--soft);
+}
+/* 開閉の印（区分の見出しと同じ、枠線で描いた山形） */
+button.action-summary::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(-2px, -2px) rotate(-45deg);
+}
+button.action-summary[aria-expanded="true"]::before {
+  transform: translateY(-3px) rotate(45deg);
+}
+.action-number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.action-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 長い説明は 3 行まで（全文は title と、開いたフォームで読める） */
+button.action-summary .action-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.action-list li.highlight > .action-row .action-text {
+  font-weight: 600;
+}
+.this-transition {
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-right: 4px;
+}
+.action-buttons {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding-top: 1px;
+}
+/* ↑ ↓ × は押しやすい大きさにして間を空ける。× は押し間違えないよう離す（どちらも最後の子に置く） */
+.node-buttons button.link,
+.action-buttons button.link,
+button.row-remove {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 4px;
+}
+.node-buttons button.link:hover:not(:disabled),
+.action-buttons button.link:hover:not(:disabled),
+button.row-remove:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.node-buttons button.link:last-child,
+.action-buttons button.link:last-child {
+  margin-left: 8px;
+}
+/*
+ * 端まで来た ↑ ↓（aria-disabled）: 押せない見た目にする（button:disabled と同じ薄さ。向けても地を付けない）。
+ * disabled にしないのは、フォーカスを持てるままにするため（NodePanel.tsx の stepNode）。
+ */
+.node-buttons button.link[aria-disabled="true"],
+.node-buttons button.link[aria-disabled="true"]:hover,
+.action-buttons button.link[aria-disabled="true"],
+.action-buttons button.link[aria-disabled="true"]:hover {
+  opacity: 0.45;
+  background: none;
+  color: var(--muted);
+  cursor: default;
+}
+.action-open {
+  padding: 8px 8px 6px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 5px 5px;
+  background: var(--bg);
+}
+.action-form .row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+/* 見出しは、欄の 1 行目の高さにそろえる（欄の下に注記が付いても、ずれない） */
+.action-form .prop-label {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  overflow-wrap: anywhere;
+}
+.action-form > p.muted,
+.action-fields > p.muted {
+  margin: 0 0 8px;
+}
+/* 値の行（ValueField.tsx）。右に × を置ける */
+.value-row {
+  display: flex;
+  gap: 2px;
+  align-items: flex-start;
+}
+.value-row > .row {
+  flex: 1;
+  min-width: 0;
+}
+.pair-fields {
+  margin: 4px 0 8px;
+}
+.form-legend {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.pair-fields > p {
+  margin: 0 0 6px;
+}
+.action-form .field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: -4px 0 6px 78px;
+}
+.action-form .field-actions > button {
+  min-height: 24px;
+  color: var(--accent);
+  font-size: 11px;
+}
+.action-form .field-actions > button:hover {
+  text-decoration: underline;
+}
+/* ダイアログを閉じた後の続き: 段を下げて、その中に並びを出す */
+.close-steps {
+  margin: 6px 0 0 2px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+.close-steps > h6 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.close-steps .action-list {
+  margin-bottom: 0;
+}
+.close-steps .action-list > ol {
+  background: var(--paper);
+}
+.action-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.action-foot > .menu > button,
+.pair-fields > .menu > button {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+button.link.action-code-toggle {
+  margin-left: auto;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+button.link.action-code-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.action-code {
+  display: flex;
+  margin-bottom: 6px;
+}
+.action-code textarea {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  resize: vertical;
+  white-space: pre;
+}
+.action-list p.event-issues {
   margin: 0 0 4px;
   overflow-wrap: anywhere;
+}
+.action-list li > p.event-issues {
+  margin: -2px 8px 4px 22px;
+}
+/* アクションのフォームの中の文（選ぶ欄の誤り・注記）: 欄の列にそろえる */
+.action-form p.field-error,
+.action-form p.field-note {
+  margin: -4px 0 6px 82px;
+}
+.action-form > p.field-error:first-child,
+.pair-fields > p.field-note {
+  margin: 0 0 6px;
+}
+/* 並びが狭いとき（右の列を狭めた・段を下げた）: 見出しを欄の上に積む */
+@container action-list (max-width: 229px) {
+  .action-form .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .action-form .prop-label {
+    min-height: 0;
+  }
+  .action-form .field-actions {
+    margin-left: 0;
+  }
+  .action-form p.field-error,
+  .action-form p.field-note {
+    margin-left: 0;
+  }
 }
 
 .node-transitions {

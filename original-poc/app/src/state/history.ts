@@ -45,7 +45,29 @@ export function entryValue({ patches }: Pick<HistoryEntry, "patches">): string |
   return ["string", "number", "boolean"].includes(typeof value) ? String(value) : undefined;
 }
 
-/** 編集を適用し、逆パッチを履歴に積む。何も変わらなければ undefined。 */
+/** JSON の値として同じか（項目の並び順は見ない。保存するファイルでは、いつも同じ順になる）。 */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a) as (keyof typeof a)[];
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && sameJson(a[k], b[k]))
+  );
+}
+
+/** 同じ中身に書き直しただけか（JSON の欄で、空白や改行だけを変えて確定したなど）。 */
+const rewritten = (project: Project, patches: readonly Patch[]): boolean =>
+  patches.every(({ op, path, value }) => {
+    const before = path.reduce<unknown>(
+      (at, key) => (at as Record<string | number, unknown>)[key],
+      project,
+    );
+    return op === "replace" && sameJson(before, value);
+  });
+
+/** 編集を適用し、逆パッチを履歴に積む。何も変わらなければ（同じ中身への書き直しも）undefined。 */
 export function applyEdit(
   project: Project,
   history: History,
@@ -54,7 +76,7 @@ export function applyEdit(
   now: number = Date.now(),
 ): { project: Project; history: History } | undefined {
   const [next, patches, inverse] = produceWithPatches(project, recipe);
-  if (patches.length === 0) return undefined;
+  if (rewritten(project, patches)) return undefined;
   const entry = { label, place: editPlace(project, next, patches), at: now, patches, inverse };
   const past = [...history.past, entry];
   const trimmed = history.trimmed || past.length > HISTORY_LIMIT;

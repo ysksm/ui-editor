@@ -138,15 +138,32 @@ try {
   await shot("11-screen-run");
   await p.keyboard.press("Escape");
 
+  // 画面: 押したときのアクションをフォームで決めて、動かして確かめる
+  await canvas.getByRole("button", { name: "最初の状態に戻す" }).click();
+  await outline().getByText("toolbar", { exact: true }).click();
+  await outline().getByLabel("部品を追加").selectOption("Button");
+  const stopButton = await panel().getByLabel("部品の id").inputValue();
+  await commit(p, `文言（${stopButton}）`, "停止にする");
+  await panel().getByRole("button", { name: "押したときのアクションを追加" }).click();
+  await p.getByRole("menuitem", { name: /^レコードを更新する/ }).click();
+  await panel().getByRole("button", { name: "変える項目に項目を追加" }).click();
+  await p.getByRole("menuitem", { name: /^状態/ }).click();
+  await panel().getByLabel("変える項目 状態").selectOption({ label: "offline" });
+  await shot("12-screen-actions");
+  await canvas.getByRole("button", { name: "動かす" }).click();
+  await canvas.getByRole("button", { name: "停止にする" }).click();
+  await canvas.getByText("状態: offline").waitFor();
+  await p.keyboard.press("Escape");
+
   // プレビュー（フロー図と並べる）
   await nav("フロー").click();
   await p.getByRole("button", { name: "▶ プレビュー" }).click();
   await pane().getByRole("button", { name: "最初から" }).click();
   const list = pane().getByRole("region", { name: "画面: 機器一覧", exact: true });
   await list.locator("tbody tr").first().getByRole("radio").check();
-  await shot("12-preview");
+  await shot("13-preview");
   await list.getByRole("button", { name: "編集" }).click();
-  await shot("13-preview-dialog");
+  await shot("14-preview-dialog");
   await pane()
     .getByRole("dialog", { name: "機器の編集" })
     .getByRole("button", { name: "保存" })

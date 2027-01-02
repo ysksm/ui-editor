@@ -3,32 +3,18 @@ import { createPortal } from "react-dom";
 import type { ExprOption } from "../../expr/complete";
 import type { ExprResult } from "../../expr/result";
 import { describeValue } from "../../expr/value";
+import { followScroll, placeNear } from "../float";
 
-/** 幅の下限・上限と、窓の端・欄との間（px）。 */
-const MIN_WIDTH = 300;
-const MAX_WIDTH = 440;
-const EDGE = 8;
-const GAP = 4;
-/** 欄の下がこれより低ければ、上の方が広いときは上に出す。 */
-const ENOUGH = 220;
-
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
+/** 幅の下限・上限（px）と、欄の下がこれより低ければ、上の方が広いときは上に出す高さ。 */
+const SIZE = { min: 300, max: 440, enough: 220 };
 
 /**
  * 欄のすぐ下（欄の下の文があれば、その下）に置く。下に余りが無ければ上に出す。
  * 欄がパネルの外へ流れている間は隠す（閉じはしない。戻せばまた見える）。
  */
 function place(pop: HTMLElement, anchor: HTMLElement): void {
-  const box = (anchor.closest(".commit-input") ?? anchor).getBoundingClientRect();
-  const width = Math.min(clamp(box.width, MIN_WIDTH, MAX_WIDTH), window.innerWidth - EDGE * 2);
-  const below = window.innerHeight - box.bottom - GAP - EDGE;
-  const above = box.top - GAP - EDGE;
-  const up = below < ENOUGH && above > below;
-  pop.style.width = `${width}px`;
-  pop.style.maxHeight = `${Math.max(0, up ? above : below)}px`;
-  pop.style.left = `${clamp(box.left, EDGE, Math.max(EDGE, window.innerWidth - width - EDGE))}px`;
-  pop.style.top = `${up ? box.top - GAP - pop.offsetHeight : box.bottom + GAP}px`;
-  const view = anchor.closest(".node-panel")?.getBoundingClientRect();
+  placeNear(pop, (anchor.closest(".commit-input") ?? anchor).getBoundingClientRect(), SIZE);
+  const view = anchor.closest(".node-panel, .inspector")?.getBoundingClientRect();
   const field = anchor.getBoundingClientRect();
   const away =
     view !== undefined && view.height > 0 && (field.bottom <= view.top || field.top >= view.bottom);
@@ -74,17 +60,13 @@ export function ExprPop({
   useLayoutEffect(() => {
     if (pop.current) place(pop.current, anchor);
   });
-  useLayoutEffect(() => {
-    const again = () => {
-      if (pop.current) place(pop.current, anchor);
-    };
-    window.addEventListener("scroll", again, { capture: true, passive: true });
-    window.addEventListener("resize", again);
-    return () => {
-      window.removeEventListener("scroll", again, { capture: true });
-      window.removeEventListener("resize", again);
-    };
-  }, [anchor]);
+  useLayoutEffect(
+    () =>
+      followScroll(() => {
+        if (pop.current) place(pop.current, anchor);
+      }),
+    [anchor],
+  );
   const open = options.length > 0;
   useLayoutEffect(() => {
     list.current?.children[active]?.scrollIntoView?.({ block: "nearest" });

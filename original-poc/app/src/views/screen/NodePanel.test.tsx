@@ -139,13 +139,16 @@ describe("画面ビュー: 部品の編集", () => {
     fireEvent.blur(value);
     const table = findNode(detailRoot(store), "alarms")!;
     expect(table.props!.columns).toHaveLength(4);
-    const group = within(panel()).getByRole("group", { name: "rowClick のアクション" });
-    fireEvent.change(within(group).getByLabelText("rowClick のアクションに追加"), {
-      target: { value: "select" },
-    });
-    expect(findNode(detailRoot(store), "alarms")!.events!.rowClick![0]).toMatchObject({
-      type: "select",
-    });
+    // 足すと、押した行のレコードで埋めて、フォームが開く
+    fireEvent.click(button("行を押したときのアクションを追加"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^レコードを選ぶ/ }));
+    expect(findNode(detailRoot(store), "alarms")!.events!.rowClick).toEqual([
+      { type: "select", entity: "Alarm", id: "{{ event.row.id }}" },
+    ]);
+    const form = within(screen.getByRole("group", { name: "1 番目の設定" }));
+    expect((form.getByLabelText("選ぶレコード") as HTMLInputElement).value).toBe(
+      "{{ event.row.id }}",
+    );
   });
 });
 
@@ -170,7 +173,9 @@ describe("画面ビュー: 部品から遷移を作る・仮の部品の遷移�
       target: { value: "Button" },
     });
     const group = () => within(panel()).getByRole("group", { name: "部品の遷移" });
-    fireEvent.change(within(group()).getByLabelText("遷移先"), { target: { value: "deviceEdit" } });
+    fireEvent.change(within(group()).getByLabelText("追加する遷移の遷移先"), {
+      target: { value: "deviceEdit" },
+    });
     fireEvent.click(within(group()).getByRole("button", { name: "遷移を追加" }));
     expect(findNode(detailRoot(store), "button1")!.events!.click).toEqual([
       { type: "openDialog", dialog: "deviceEdit", params: { deviceId: "{{ params.deviceId }}" } },
@@ -178,6 +183,12 @@ describe("画面ビュー: 部品から遷移を作る・仮の部品の遷移�
     expect(within(group()).getByRole("list", { name: "この部品の遷移" }).textContent).toContain(
       "→ 機器の編集",
     );
+    // 同じ遷移がもうあるので、続けて押しても増えない（フォーカスを持てるように、disabled にはしない）
+    const more = within(group()).getByRole("button", { name: "遷移を追加" });
+    expect(more.getAttribute("aria-disabled")).toBe("true");
+    expect(more.title).toBe("「機器の編集」への遷移は、もうあります");
+    fireEvent.click(more);
+    expect(findNode(detailRoot(store), "button1")!.events!.click).toHaveLength(1);
     // 仮の部品のままの遷移をこのボタンに移すと、仮のボタンは消える
     const placeholders = within(group()).getByRole("list", { name: "仮の部品の遷移" });
     fireEvent.click(within(placeholders).getByRole("button", { name: "この部品に移す" }));
@@ -187,6 +198,23 @@ describe("画面ビュー: 部品から遷移を作る・仮の部品の遷移�
       "navigate",
     ]);
   });
+});
+
+it("押せない部品（入力の欄）には、遷移の区画を出さない。値を変えたときのアクションに遷移があれば、それを出す", () => {
+  const store = renderDetail();
+  act(() => store.getState().select({ kind: "node", container: "deviceEdit", node: "name" }));
+  expect(within(panel()).queryByRole("group", { name: "部品の遷移" })).toBeNull();
+  act(
+    () =>
+      void store.getState().edit("準備", (d) => {
+        findNode(d.dialogs[0]!.root, "name")!.events = {
+          change: [{ type: "navigate", to: "devices" }],
+        };
+      }),
+  );
+  const own = within(panel()).getByRole("group", { name: "部品の遷移" });
+  expect(own.textContent).toContain("→ 機器一覧値を変えたとき");
+  expect(within(own).queryByRole("button", { name: "遷移を追加" })).toBeNull();
 });
 
 // ---- 値の型: 真偽・数値・配列の欄は、その型で保存する ----
@@ -1166,7 +1194,7 @@ describe("部品のパネル: 欄に打ったまま下のボタンを押す（�
   it("「選択肢」の式の欄を空に: 行の形に替わるが、入れ物は手前の形（式の欄の行と「行に直す」）と同じ場所を取る。離れたら外す", () => {
     const store = open("deviceEdit", "status");
     fireEvent.click(button("式で渡す"));
-    typeThenPress("選択肢（status）", "", button("遷移を追加"));
+    typeThenPress("選択肢（status）", "", button("値を変えたときのアクションを追加"));
     expect(propsOf(store, "deviceEdit", "status")).not.toHaveProperty("options");
     const group = () => within(panel()).getByRole("group", { name: "選択肢" });
     expect(group().style.minHeight).toBe("0px");
@@ -1181,7 +1209,11 @@ describe("部品のパネル: 欄に打ったまま下のボタンを押す（�
       nodeIn(p, "deviceEdit", "status").props!.options = { online: "オンライン" };
     });
     expect(panel().querySelector(".field-note")).not.toBeNull();
-    typeThenPress("選択肢（status）", '{{ [{"value":"a"}] }}', button("遷移を追加"));
+    typeThenPress(
+      "選択肢（status）",
+      '{{ [{"value":"a"}] }}',
+      button("値を変えたときのアクションを追加"),
+    );
     expect(within(panel()).queryByRole("button", { name: "行に直す" })).toBeNull();
     expect(panel().querySelector(".field-note")).toBeNull();
     leave();

@@ -220,9 +220,9 @@ describe("issueTarget", () => {
         { type: "navigate", to: "devices" },
       ],
     };
-    // mount の遷移でないアクション → その画面
+    // mount の遷移でないアクション → その画面の設定（画面ビュー）
     expect(opens(p, { path: ["screens", 0, "events", "mount", 0, "path"] })).toEqual({
-      view: "flow",
+      view: "screen",
       selection: { kind: "container", id: "dashboard" },
     });
     // mount の遷移 → その遷移
@@ -253,5 +253,13 @@ describe("issueTarget", () => {
       "entity",
     ]);
     expect(goal("state", "selection")).toEqual(["state", "selection"]);
+    const p = loadExample();
+    p.screens[0]!.events = { mount: [{ type: "setState", path: "nope", value: 1 }] };
+    expect(issueTarget(p, { path: ["screens", 0, "events", "mount", 0, "path"] })?.goal).toEqual([
+      "events",
+      "mount",
+      0,
+      "path",
+    ]);
   });
 });

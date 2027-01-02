@@ -635,8 +635,9 @@ function sections(
 
 /** 行き先の欄（画面ビューの部品・画面から先の path）がある区分（区分に入らない欄なら undefined）。 */
 function goalSection(goal: IssuePath): PanelSection | undefined {
-  const [head] = goal;
-  return head === "params" || head === "state" ? head : sectionOf(fieldOf(goal));
+  const [head, name] = goal;
+  if (head === "params" || head === "state") return head;
+  return head === "events" && name === "mount" ? "mount" : sectionOf(fieldOf(goal));
 }
 
 /** 画面ビューで開いている画面・ダイアログを、「表示するデータ」で開いた直後の実行状態。 */

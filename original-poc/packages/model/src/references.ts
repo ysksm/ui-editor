@@ -1,5 +1,5 @@
 import { extractExpressions } from "./binding.js";
-import { PATH_PARAM, RESERVED_STATE_KEYS } from "./builtins.js";
+import { ACTION_LABELS, eventLabel, PATH_PARAM, RESERVED_STATE_KEYS } from "./builtins.js";
 import { walkData } from "./data.js";
 import { extractTransitions } from "./flow.js";
 import type { IssuePath } from "./issues.js";
@@ -58,18 +58,26 @@ function containerReferences(project: Project, id: string): Reference[] {
   };
   for (const t of extractTransitions(project)) {
     if (t.to !== id) continue;
-    const trigger = t.node === undefined ? "を開いたとき" : `の部品 ${t.node} の ${t.event}`;
+    const trigger = eventPhrase(t.node, t.event);
     const after = t.onClose ? `${name(t.onClose.dialog)}を閉じた後の` : "";
-    const what = t.kind === "navigate" ? "画面遷移" : "ダイアログを開く";
-    out.push({ path: t.path, message: `${name(t.from)}${trigger}（${after}${what}）` });
+    out.push({
+      path: t.path,
+      message: `${name(t.from)}${trigger}（${after}${ACTION_LABELS[t.kind]}）`,
+    });
   }
   return out;
 }
 
-/** 遷移（とその続き）がどこから出ているか（「画面「機器一覧」の部品 table の rowClick」）。 */
+/** 画面・ダイアログの名前に続ける、イベントの言い方（「の部品 table の行を押したとき」「を開いたとき」）。 */
+const eventPhrase = (node: string | undefined, event: string) =>
+  node === undefined
+    ? "を開いたとき"
+    : `の部品 ${node} ${event === "click" ? "を" : "の"}${eventLabel(event)}`;
+
+/** アクションがどこで動くか（「画面「機器一覧」の部品 table の行を押したとき」）。 */
 const triggerPlace = (v: Pick<ActionVisit, "container" | "node" | "event">) => {
   const { kind, container } = v.container;
-  return `${containerName(kind, container.name)}${v.node ? `の部品 ${v.node.id} の ${v.event}` : "を開いたとき"}`;
+  return `${containerName(kind, container.name)}${eventPhrase(v.node?.id, v.event)}`;
 };
 
 /**
@@ -120,7 +128,10 @@ function stateReferences(project: Project, key: string): Reference[] {
   }
   walkActions(project, (v) => {
     if (v.action.type === "setState" && isKey(v.action.path))
-      out.push({ path: [...v.path, "path"], message: `${triggerPlace(v)}（state を変える）` });
+      out.push({
+        path: [...v.path, "path"],
+        message: `${triggerPlace(v)}（${ACTION_LABELS.setState}）`,
+      });
   });
   out.push(...expressionsWith(project, rootName("state", key)));
   return out;
@@ -164,7 +175,7 @@ function expressionsWith(project: Project, pattern: RegExp, container?: string):
   }
   walkActions(project, (v) => {
     if (container !== undefined && v.container.container.id !== container) return;
-    scan(ownValues(v.action), v.path, `${triggerPlace(v)}（${v.action.type}）`);
+    scan(ownValues(v.action), v.path, `${triggerPlace(v)}（${ACTION_LABELS[v.action.type]}）`);
   });
   return out;
 }
@@ -234,7 +245,7 @@ function entityReferences(
 
   // アクション
   walkActions(project, ({ action, path, container }) => {
-    const where = `${containerName(container.kind, container.container.name)}のアクション ${action.type}`;
+    const where = `${containerName(container.kind, container.container.name)}のアクション「${ACTION_LABELS[action.type]}」`;
     if ("entity" in action && action.entity === E) {
       if (!F) out.push({ path: [...path, "entity"], message: where });
       else {
@@ -243,11 +254,11 @@ function entityReferences(
           ...Object.keys(("match" in action && action.match) || {}),
           ...Object.keys(("set" in action && action.set) || {}),
         ];
-        if (keys.includes(F)) out.push({ path, message: `${where} の ${F}` });
+        if (keys.includes(F)) out.push({ path, message: `${where}の ${F}` });
       }
     }
     if (F && action.type === "setDraft" && action.field === F && container.container.entity === E)
-      out.push({ path: [...path, "field"], message: `${where} の ${F}` });
+      out.push({ path: [...path, "field"], message: `${where}の ${F}` });
     scan(ownValues(action), path, where);
   });
 

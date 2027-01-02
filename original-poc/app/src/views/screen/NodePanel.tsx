@@ -11,26 +11,27 @@ import {
   type Project,
 } from "@ui-editor/poc-model";
 import { useCallback, useContext, useId, useMemo, useRef, type ReactNode } from "react";
-import { ActionListEditor } from "../../components/actions/ActionListEditor";
 import { BindingInput } from "../../components/form/BindingInput";
+import { ChoiceField } from "../../components/form/ChoiceField";
 import { CommitInput } from "../../components/form/CommitInput";
 import { ExprHelpContext } from "../../components/form/expr-help";
-import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
+import { closestField, fieldControl, useFieldGoal } from "../../components/form/field-goal";
 import { FieldMessage } from "../../components/form/FieldMessage";
 import {
   emptiedThenFocus,
-  enterThenFocus,
   removeRowThenFocus,
   thenFocus,
   useFocusHandoff,
 } from "../../components/form/keep-focus";
 import { boxOf, useHeld } from "../../components/form/press-hold";
+import { exprOnly } from "../../components/form/value-text";
 import { fieldLabel, fieldOf } from "../../state/issue-node";
 import { sectionOf, type NodeSection } from "../../state/panel-sections";
 import { useEditor } from "../../state/store";
 import { applyMove, canStep, moveChoices, moveLabel, type MoveKind } from "./move-node";
-import { eventMessage, fieldMessage, placeChecks, slotOf, type NodeCheck } from "./node-check";
+import { fieldMessage, placeChecks, slotOf, type NodeCheck } from "./node-check";
 import { rowHelp } from "./node-help";
+import { NodeEvent } from "./NodeEvent";
 import { NodeTransitions } from "./NodeTransitions";
 import { changedFrom, defaultOf } from "./prop-defaults";
 import { propHint } from "./prop-hints";
@@ -99,10 +100,6 @@ type MessageAt = (
   other?: ReactNode,
 ) => { problem: string | undefined; note: ReactNode; "data-field": string };
 
-/** 式の欄: 空（項目を消す）か式だけを確定できる。 */
-const exprOnly = (problem: string) => (text: string) =>
-  text === "" || text.includes("{{") ? undefined : problem;
-
 /** 項目の行（見出し・説明・既定と違う値の印と「既定に戻す」）に渡すもの。 */
 type RowOf = (key: string, label: string) => Omit<Parameters<typeof PropRow>[0], "children">;
 
@@ -115,7 +112,7 @@ type RowOf = (key: string, label: string) => Omit<Parameters<typeof PropRow>[0],
  *
  * 確定した値の誤り（`check` = 検証のエラーと、評価できなかった注記。node-check.ts）は、その項目の欄の下に出す。
  * パネルに欄の無い項目（type・style・repeat など）は、見出しのすぐ下に、項目名を付けて出す。保存は止めない。
- * 検証の一覧の行を押して開いたときは、その問題の欄へフォーカスを移す（アクションなら、その行の ✎ へ）。
+ * 検証の一覧の行を押して開いたときは、その問題の欄へフォーカスを移す（アクションなら、その行のフォームを開いて、その欄へ）。
  *
  * 式の欄には、使える候補と、打ちかけの式の結果が出る（BindingInput。何を使うかは、画面ビューが ExprHelpContext で渡す）。
  *
@@ -158,9 +155,10 @@ export function NodePanel({
     "data-field": slot,
   });
   const panel = useRef<HTMLElement>(null);
+  const goal = useEditor((s) => s.fieldGoal);
   useFieldGoal((goal) =>
     goal[0] === "events"
-      ? fieldControl(panel.current, `events.${goal[1]}[${goal[2]}]`)
+      ? closestField(panel.current, goal)
       : fieldControl(panel.current, slotOf(node, fieldOf(goal))),
   );
   const setProp: SetProp = (key, value) =>
@@ -487,25 +485,15 @@ export function NodePanel({
         </PropRow>
         <NodeTransitions project={project} container={container} node={node} />
         {events.map((event) => (
-          <div key={event} className="node-event">
-            <h6>{event} のアクション</h6>
-            {/* このイベントのアクションの検証のエラー。1 行 = 「2 番目（params.deviceId）: 文」 */}
-            <FieldMessage
-              className="event-issues"
-              problem={eventMessage(placed.slots.get(`events.${event}`))}
-            />
-            <ActionListEditor
-              project={project}
-              label={`${event} のアクション`}
-              field={`events.${event}`}
-              actions={node.events?.[event] ?? []}
-              onChange={(actions) =>
-                edit(`${event} のアクションを変更`, (d) =>
-                  updateNode(d, cid, node.id, { events: { ...node.events, [event]: actions } }),
-                )
-              }
-            />
-          </div>
+          <NodeEvent
+            key={event}
+            project={project}
+            container={container}
+            node={node}
+            event={event}
+            problems={placed.slots.get(`events.${event}`)?.problems ?? []}
+            goal={goal?.[0] === "events" && goal[1] === event ? goal.slice(2) : undefined}
+          />
         ))}
       </Section>
     </section>
@@ -596,9 +584,8 @@ function RequiresSelect({
 }
 
 /**
- * 真偽の欄（Button の「無効」・Checkbox の「チェック」）: いいえ／はい／式で決める。
- * 式で決めるときだけ、すぐ下に式の欄を出す。真偽値でも式でもない値（壊れた保存）は、その値の選択肢と注記を出す。
- * 確定した値の誤り（`at`）は、式で決めているときは式の欄の下、そうでなければ選ぶ欄の下に出す。
+ * 真偽の欄（Button の「無効」・Checkbox の「チェック」）: いいえ／はい／式で決める（ChoiceField）。
+ * 真偽値でも式でもない値（壊れた保存）は、その値の選択肢と注記を出す。
  */
 function BoolField({
   name,
@@ -617,64 +604,28 @@ function BoolField({
   at: MessageAt;
   row: RowOf;
 }) {
-  const exprId = useId();
-  const select = useRef<HTMLSelectElement>(null);
-  // 式の欄が消えたら（空にして確定・「式で決める」を元に戻す）、選ぶ欄へ
-  const toSelect = () => select.current;
-  const handoff = useFocusHandoff(toSelect);
-  // 式の欄を空にしたまま下のボタンを押すと、確定で式の行が消える。押した場所を離れるまで、行の場所を空けておく
-  const heldRow = useHeld(() => {
-    const row = document.getElementById(exprId)?.closest(".row");
-    return row ? boxOf(row) : null;
-  });
   const shape = boolShape(value);
-  const message = at(`props.${name}`, shape === "broken" ? brokenBoolNote(value, name) : undefined);
-  const choose = (next: string) => {
-    if (next === "no") setProp(name, false);
-    else if (next === "yes") setProp(name, true);
-    // 今の効き方を式にして保存し（選んだだけではプレビューを変えない）、式の欄へ移る
-    else if (next === "expr")
-      thenFocus(
-        () => setProp(name, boolAsExpr(value, BOOL_EFFECT[name])),
-        () => document.getElementById(exprId),
-      );
-  };
   return (
-    <>
-      <PropRow {...row(name, label)}>
-        <select
-          ref={select}
-          data-field={shape === "expr" ? undefined : `props.${name}`}
-          aria-label={`${label}（${nodeId}）`}
-          aria-invalid={shape !== "expr" && message.problem ? true : undefined}
-          value={shape}
-          onChange={(e) => choose(e.target.value)}
-        >
-          {shape === "broken" && <option value="broken">{brokenBoolLabel(value)}</option>}
-          <option value="no">いいえ</option>
-          <option value="yes">はい</option>
-          <option value="expr">式で決める</option>
-        </select>
-      </PropRow>
-      <FieldMessage {...(shape === "expr" ? {} : message)} />
-      {shape === "expr" ? (
-        <label className="row" ref={handoff}>
-          <span className="prop-label">{label}の式</span>
-          <BindingInput
-            id={exprId}
-            aria-label={`${label}の式（${nodeId}）`}
-            effect={EFFECT_TEXT[name]}
-            value={asText(value)}
-            {...message}
-            validate={exprOnly("式は {{ }} で囲んでください")}
-            onCommit={(v) => setProp(name, v === "" ? undefined : v)}
-            onKeyDown={enterThenFocus(toSelect)}
-          />
-        </label>
-      ) : (
-        heldRow && <div className="field-held" style={heldRow} aria-hidden="true" />
-      )}
-    </>
+    <ChoiceField
+      name={`${label}（${nodeId}）`}
+      exprLabel={`${label}の式`}
+      exprName={`${label}の式（${nodeId}）`}
+      choices={[
+        ...(shape === "broken" ? [{ key: "broken", label: brokenBoolLabel(value) }] : []),
+        { key: "no", label: "いいえ" },
+        { key: "yes", label: "はい" },
+      ]}
+      current={shape}
+      expr={shape === "expr" ? asText(value) : undefined}
+      onChoose={(next) => {
+        if (next !== "broken") setProp(name, next === "yes");
+      }}
+      onExpr={() => setProp(name, boolAsExpr(value, BOOL_EFFECT[name]))}
+      onExprText={(text) => setProp(name, text === "" ? undefined : text)}
+      effect={EFFECT_TEXT[name]}
+      message={at(`props.${name}`, shape === "broken" ? brokenBoolNote(value, name) : undefined)}
+      row={(control) => <PropRow {...row(name, label)}>{control}</PropRow>}
+    />
   );
 }
 

@@ -21,7 +21,7 @@ describe("findReferences", () => {
         "画面「機器一覧」の表 table",
         "画面「機器一覧」のボタン edit の requires",
         "画面「機器一覧」の部品 table: {{ data.Device }}",
-        "ダイアログ「削除の確認」のアクション deleteRecord",
+        "ダイアログ「削除の確認」のアクション「レコードを削除する」",
         "機器のデータ 5 件",
       ]),
     );
@@ -44,7 +44,7 @@ describe("findReferences", () => {
         "画面「機器一覧」の部品 table: {{ row.name }}",
         "画面「機器詳細」の部品 title: {{ record?.name }}",
         "ダイアログ「機器の編集」の部品 name: {{ draft.name }}",
-        "ダイアログ「機器の編集」のアクション setDraft の name",
+        "ダイアログ「機器の編集」のアクション「下書きを変える」の name",
         "データ 5 件の name の値",
       ]),
     );
@@ -56,9 +56,9 @@ describe("findReferences", () => {
     const at = (p: typeof project, container: string) =>
       findReferences(p, { container }).map((x) => x.message);
     expect(at(project, "devices")).toEqual([
-      "画面「ダッシュボード」の部品 toDevices の click（画面遷移）",
-      "画面「機器詳細」の部品 back の click（画面遷移）",
-      "ダイアログ「削除の確認」の部品 ok の click（画面遷移）",
+      "画面「ダッシュボード」の部品 toDevices を押したとき（画面遷移）",
+      "画面「機器詳細」の部品 back を押したとき（画面遷移）",
+      "ダイアログ「削除の確認」の部品 ok を押したとき（画面遷移）",
     ]);
     // path は遷移のアクションを指す
     expect(findReferences(project, { container: "devices" })[1]?.path).toEqual(
@@ -76,11 +76,11 @@ describe("findReferences", () => {
     expect(at(more, "dashboard")).toEqual(
       expect.arrayContaining([
         "画面「機器一覧」を開いたとき（画面遷移）",
-        "画面「機器詳細」の部品 delete の click（ダイアログ「削除の確認」を閉じた後の画面遷移）",
+        "画面「機器詳細」の部品 delete を押したとき（ダイアログ「削除の確認」を閉じた後の画面遷移）",
       ]),
     );
     expect(at(more, "deviceDelete")).toEqual([
-      "画面「機器詳細」の部品 delete の click（ダイアログを開く）",
+      "画面「機器詳細」の部品 delete を押したとき（ダイアログを開く）",
     ]);
     expect(findReferences(project, { container: "nope" })).toEqual([]);
   });
@@ -98,8 +98,8 @@ describe("findReferences", () => {
     expect(messages(project, { container: "deviceDetail", param: "deviceId" })).toEqual(
       expect.arrayContaining([
         "画面「機器詳細」の path",
-        "画面「機器一覧」の部品 table の rowClick（渡している値）",
-        "画面「機器詳細」の部品 delete の click（openDialog）: {{ params.deviceId }}",
+        "画面「機器一覧」の部品 table の行を押したとき（渡している値）",
+        "画面「機器詳細」の部品 delete を押したとき（ダイアログを開く）: {{ params.deviceId }}",
       ]),
     );
     const refs = findReferences(project, { container: "deviceDetail", param: "deviceId" });
@@ -152,11 +152,11 @@ describe("findReferences", () => {
     });
     expect(messages(p, { state: "filter" })).toEqual([
       "画面「ダッシュボード」のボタン q の requires",
-      "画面「ダッシュボード」の部品 r の click（state を変える）",
+      "画面「ダッシュボード」の部品 r を押したとき（state を変える）",
       "画面「ダッシュボード」の部品 r: {{ state.filter.status }}",
     ]);
     expect(messages(p, { state: "keyword" })).toEqual([
-      "画面「ダッシュボード」の部品 r の click（setState）: {{ state.keyword }}",
+      "画面「ダッシュボード」の部品 r を押したとき（state を変える）: {{ state.keyword }}",
     ]);
     expect(messages(p, { state: "key" })).toEqual([]);
     // selection.<エンティティ> は、利用者の state ではない
@@ -169,8 +169,8 @@ describe("findReferences", () => {
         ok: [{ type: "setState", path: "n", value: "{{ data.Metric.length }}" }],
       };
     });
-    expect(messages(q, { entity: "Metric" }).filter((m) => m.includes("setState"))).toEqual([
-      "画面「機器詳細」のアクション setState: {{ data.Metric.length }}",
+    expect(messages(q, { entity: "Metric" }).filter((m) => m.includes("state を変える"))).toEqual([
+      "画面「機器詳細」のアクション「state を変える」: {{ data.Metric.length }}",
     ]);
   });
 

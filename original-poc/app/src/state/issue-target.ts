@@ -37,8 +37,8 @@ function transitionAt(project: Project, path: IssuePath): Transition | undefined
  * 検証の問題の場所（path）から、開くビューと選ぶものを決める。
  * 画面・ダイアログの中の問題は: 遷移（仮の部品のままの遷移・遷移先が無いなど）→ フロービューでその遷移。
  * 部品（文言・表示条件・遷移でないアクションなど）→ 画面ビューでその部品（欄は部品のパネルにある）。
- * 受け取るパラメータ → 画面ビューでその画面の設定。
- * 画面・ダイアログそのもの（id・名前・path・役割・エンティティ・開いたときのアクション）→ フロービューでその画面
+ * 受け取るパラメータ・画面を開いたときのアクション → 画面ビューでその画面の設定。
+ * 画面・ダイアログそのもの（id・名前・path・役割・エンティティ）→ フロービューでその画面
  * （役割とエンティティは「テンプレートを適用」でしか変えられないので、画面ビューへは送らない）。
  * state → 画面ビューの、先頭の画面の設定（state はプロジェクト全体で 1 つで、どの画面の設定にも同じものが出る）。
  */
@@ -71,7 +71,7 @@ export function issueTarget(project: Project, issue: Pick<Issue, "path">): Place
     const container = (head === "screens" ? project.screens : project.dialogs)[a];
     if (!container) return { view: "flow", selection: null };
     const selection = { kind: "container", id: container.id } as const;
-    return b === "params"
+    return b === "params" || b === "events"
       ? { view: "screen", selection, goal: issue.path.slice(2) }
       : { view: "flow", selection };
   }

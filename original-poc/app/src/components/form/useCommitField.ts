@@ -10,6 +10,7 @@ import { DRAFT_ATTR, type DraftState } from "./draft";
 import { holdWhilePressed } from "./press-hold";
 
 type InputKeyEvent = KeyboardEvent<HTMLInputElement>;
+type Field = HTMLInputElement | HTMLTextAreaElement;
 
 /**
  * 日本語などの変換中のキーか（変換を確定する Enter・取り消す Escape を含む）。
@@ -24,6 +25,7 @@ export function isComposingKey(e: { nativeEvent: { isComposing: boolean }; keyCo
  * 編集のたびに履歴を積まないため。`inputProps` を `<input>` に渡して使う。
  *
  * - 変換中の Enter / Escape は、欄の確定・取り消しにしない。
+ * - 複数行の欄（`multiline`。`<textarea>` に渡す）では、Enter は改行。確定は ⌘/Ctrl+Enter（とフォーカスが外れたとき）。
  * - `validate` が理由を返したら確定しない。打った値は欄に残して理由を出す（Escape で元の値に戻る）。
  * - `settle` を付けた欄は、確定の後、保存されている値の表示に合わせる。保存するときに型へ直す欄で、
  *   書き方だけが違う文字（保存しても `value` が変わらない）を確定したときに、打った文字と打ちかけの印を残さない。
@@ -37,6 +39,7 @@ export function useCommitField({
   onCommit,
   validate,
   settle,
+  multiline = false,
   onKeyDown,
   onDropRejected,
 }: {
@@ -45,6 +48,7 @@ export function useCommitField({
   validate?: ((value: string) => string | undefined) | undefined;
   /** 確定した後、欄を保存値の表示に合わせる（保存するときに型へ直す欄用。前後の空白・「16.0」など）。 */
   settle?: boolean | undefined;
+  multiline?: boolean | undefined;
   onKeyDown?: ((e: InputKeyEvent) => void) | undefined;
   onDropRejected?: ((reason: string) => void) | undefined;
 }) {
@@ -96,7 +100,7 @@ export function useCommitField({
       value: draft,
       "aria-invalid": error ? (true as const) : undefined,
       [DRAFT_ATTR]: state,
-      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      onChange: (e: ChangeEvent<Field>) => {
         const text = e.target.value;
         setDraft(text);
         // 理由を出している間は、直ったらすぐ消す
@@ -104,7 +108,7 @@ export function useCommitField({
       },
       // 確定はここだけ（Enter も保存のショートカットも、フォーカスを外してここを通す）。
       // レンダーをまたがずに呼ばれても古い下書きを見ないよう、欄の今の値で確定する
-      onBlur: (e: FocusEvent<HTMLInputElement>) => {
+      onBlur: (e: FocusEvent<Field>) => {
         const text = e.target.value;
         const problem = problemOf(text);
         const commits = text !== value && !problem;
@@ -116,9 +120,9 @@ export function useCommitField({
         onCommit(text);
         if (settle) setSettling(true);
       },
-      onKeyDown: (e: InputKeyEvent) => {
+      onKeyDown: (e: KeyboardEvent<Field>) => {
         if (!isComposingKey(e)) {
-          if (e.key === "Enter") {
+          if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) {
             // この Enter の続き（keypress）が、確定で移った先のボタンを押さないように止める
             // （確認が開くと「やめる」へ移る。止めないと、出たばかりの確認が閉じる）
             e.preventDefault();
@@ -128,7 +132,7 @@ export function useCommitField({
             else e.currentTarget.blur();
           } else if (e.key === "Escape") reset();
         }
-        onKeyDown?.(e);
+        onKeyDown?.(e as InputKeyEvent);
       },
     },
   };

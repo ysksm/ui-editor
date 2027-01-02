@@ -1,6 +1,7 @@
 import {
   addNode,
   BUILTIN_NODE_TYPES,
+  eventLabel,
   findNode,
   type Container,
   type Node,
@@ -8,7 +9,7 @@ import {
 } from "@ui-editor/poc-model";
 import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { describeAction } from "../../components/actions/describe";
+import { briefAction, describeAction } from "../../components/actions/describe";
 import { isComposingKey } from "../../components/form/useCommitField";
 import { useEditor } from "../../state/store";
 import { addPlaces, chosenAdd, NODE_TYPE_LABELS } from "./add-place";
@@ -217,6 +218,7 @@ export function OutlinePane({
         <ul>
           <Outline
             project={project}
+            entity={c.entity}
             node={c.root}
             selected={selectedNode}
             tabStop={tabStop}
@@ -240,6 +242,7 @@ export function OutlinePane({
 
 function Outline({
   project,
+  entity,
   node,
   selected,
   tabStop,
@@ -249,6 +252,8 @@ function Outline({
   rowRef,
 }: {
   project: Project;
+  /** 画面・ダイアログのエンティティ（下書きを変えるアクションの、項目の名前を引く）。 */
+  entity: string | undefined;
   node: Node;
   selected: string | undefined;
   /** Tab で止まる行の部品（木に 1 つ。ほかの行へは、行の上の ↑ ↓ で移る）。 */
@@ -295,16 +300,17 @@ function Outline({
         {node.placeholder && <span className="placeholder-count">仮</span>}
       </div>
       {Object.entries(node.events ?? {}).map(([event, actions]) => {
-        const text = `${event} → ${actions.map((a) => describeAction(project, a)).join(" / ")}`;
+        const label = eventLabel(event);
+        const full = actions.map((a, i) => `${i + 1}. ${describeAction(project, a, entity)}`);
         return (
           // イベントの説明も 1 行。押すとその部品を選ぶ（マウス用の近道。Tab でも ↑ ↓ でも止まらない。キーボードは行から選ぶ）
           <div
             key={event}
             className="outline-event muted small"
-            title={text}
+            title={[label, ...full].join("\n")}
             onClick={() => onSelect(node.id)}
           >
-            {text}
+            {label} {actions.map((a) => briefAction(project, a)).join("、")}
           </div>
         );
       })}
@@ -314,6 +320,7 @@ function Outline({
             <Outline
               key={c.id}
               project={project}
+              entity={entity}
               node={c}
               selected={selected}
               tabStop={tabStop}

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   BUILTIN_NODE_TYPES,
+  eventLabel,
   findNode,
   NODE_EVENTS,
   type BuiltinNodeType,
@@ -61,7 +62,7 @@ function textOf(e: Element): string {
   copy.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
   return copy.textContent ?? "";
 }
-/** その文が出ている場所: 欄の名前（aria-label）・「見出しの下」・イベントの見出し。 */
+/** その文が出ている場所: 欄の名前（aria-label）・「見出しの下」・アクションの行（並びの名前と番号）。 */
 function placeOf(e: Element): string {
   const input = e.closest(".commit-input")?.querySelector("input");
   if (input) return input.getAttribute("aria-label") ?? "?";
@@ -72,8 +73,11 @@ function placeOf(e: Element): string {
     while (prev?.classList.contains("node-issues")) prev = prev.previousElementSibling;
     return prev?.tagName === "H4" ? "見出しの下" : "?";
   }
-  if (e.classList.contains("event-issues"))
-    return e.previousElementSibling?.tagName === "H6" ? e.previousElementSibling.textContent! : "?";
+  if (e.classList.contains("event-issues")) {
+    const number = e.previousElementSibling?.querySelector(".action-number")?.textContent;
+    const list = e.closest(".action-list")!.getAttribute("aria-label");
+    return number ? `${list} ${number}` : "?";
+  }
   // select・チェックボックスの欄: その欄の行（.prop-row）のすぐ後ろ
   const before = e.previousElementSibling;
   const control = before?.matches(".prop-row") ? before.querySelector("select, input") : null;
@@ -306,7 +310,7 @@ describe("部品のパネル: 検証のエラーを、その欄の下に出す",
     );
   });
 
-  it("アクションの検証のエラーは、そのイベントの見出しのすぐ下に「n 番目（項目）: 文」", () => {
+  it("アクションの検証のエラーは、閉じていればその行の下に「欄の名前: 文」、開いていれば欄の下", () => {
     renderAt("deviceDetail", (p) => {
       findNode(rootOf(p, "deviceDetail"), "back")!.events!.click = [
         { type: "navigate", to: "nope" },
@@ -314,15 +318,24 @@ describe("部品のパネル: 検証のエラーを、その欄の下に出す",
       ];
     });
     pick("back");
+    const first = { at: "押したときのアクション 1", text: '遷移先: 画面 "nope" がありません' };
     expect(shown("error")).toEqual([
+      first,
       {
-        at: "click のアクション",
-        text: `1 番目（to）: 画面 "nope" がありません\n2 番目（path）: state に "nope" がありません\n2 番目（value）: ${UNCLOSED}`,
+        at: "押したときのアクション 2",
+        text: `state: state に "nope" がありません\n値: ${UNCLOSED}`,
       },
     ]);
     expect(mark("back")!.getAttribute("title")).toBe(
-      `click のアクション 1 番目（to）: 画面 "nope" がありません\nclick のアクション 2 番目（path）: state に "nope" がありません\nclick のアクション 2 番目（value）: ${UNCLOSED}`,
+      `押したときのアクション 1 番目（遷移先）: 画面 "nope" がありません\n押したときのアクション 2 番目（state）: state に "nope" がありません\n押したときのアクション 2 番目（値）: ${UNCLOSED}`,
     );
+    fireEvent.click(within(panel()).getByRole("button", { name: /^2state を変える/ }));
+    expect(shown("error").map((e) => e.text)).toEqual([
+      first.text,
+      'state に "nope" がありません',
+      UNCLOSED,
+    ]);
+    expect(invalid()).toEqual(["state", "値"]);
   });
 
   it("部品の id の重複は、id の欄の理由として出る（打ちかけが弾かれた理由のほうが先）", () => {
@@ -503,8 +516,8 @@ describe("部品のパネル: どの項目の誤りも、必ずどこかに 1 �
         },
         { at: "表示条件（probe）", text: UNCLOSED },
         ...fired.map((e) => ({
-          at: `${e} のアクション`,
-          text: '1 番目（to）: 画面 "nope" がありません',
+          at: `${eventLabel(e)}のアクション 1`,
+          text: '遷移先: 画面 "nope" がありません',
         })),
       ]);
       expect(invalid()).toEqual(["表示条件（probe）"]);
@@ -614,7 +627,7 @@ describe("検証の一覧の行を押すと、その欄へ移る", () => {
       [/opt は定義/, "選択肢 2 の表示名"],
       [/off は定義/, "無効の式（save）"],
       [/need は定義/, "要る選択（save）"],
-      [/act は定義/, "3 番目を編集"],
+      [/act は定義/, "値"],
     ];
     for (const [message, name] of [...expected, ...expected.toReversed()]) {
       press(message);

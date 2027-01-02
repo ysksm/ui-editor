@@ -15,6 +15,31 @@ import {
 const placeOf = (project: Project, recipe: Recipe) =>
   applyEdit(project, EMPTY_HISTORY, "編集", recipe)!.history.past[0]!.place;
 
+describe("applyEdit（履歴に積むか）", () => {
+  const example = loadExample();
+  const detail = (d: Project) => d.screens.find((s) => s.id === "deviceDetail")!;
+
+  it("同じ中身への書き直しは、編集に数えない（項目の順が違っても同じ）", () => {
+    const same: Recipe = (d) => {
+      detail(d).params = JSON.parse(JSON.stringify(detail(d).params));
+      d.data.Device![0] = Object.fromEntries(Object.entries(d.data.Device![0]!).reverse());
+    };
+    expect(applyEdit(example, EMPTY_HISTORY, "編集", same)).toBeUndefined();
+  });
+
+  it("中身が 1 つでも違えば、積む（値・項目の増減・配列とオブジェクト）", () => {
+    const edits: Recipe[] = [
+      (d) => void (d.data.Device![0] = { ...d.data.Device![0], name: "x" }),
+      (d) => void (detail(d).params = {}),
+      (d) => void (d.state = { a: undefined as never }),
+      (d) => void (d.data.Device = []),
+      (d) => void d.data.Device!.pop(),
+    ];
+    for (const e of edits)
+      expect(applyEdit(example, EMPTY_HISTORY, "編集", e)?.history.past).toHaveLength(1);
+  });
+});
+
 describe("履歴に残す、変えた所の名前", () => {
   const example = loadExample();
   const detail = (d: Project) => d.screens.find((s) => s.id === "deviceDetail")!;

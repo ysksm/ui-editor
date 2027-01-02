@@ -10,6 +10,7 @@ import type {
   Project,
 } from "../schema.js";
 import { containers, findNode, walkNodes, type ContainerRef } from "../walk.js";
+import { transitionParams } from "./actions.js";
 import { mapActionLists, pruneAll } from "./containers.js";
 import { numberedId, uniqueId } from "./ids.js";
 
@@ -115,7 +116,10 @@ function cleanup(draft: Project): void {
 
 // ---- 遷移先・渡す値・アクション列 ----
 
-/** 遷移先を変える。画面とダイアログをまたぐと navigate ↔ openDialog を入れ替える（渡す値は残す）。 */
+/**
+ * 遷移先を変える。画面とダイアログをまたぐと navigate ↔ openDialog を入れ替える。
+ * 渡す値は、新しい遷移先にもある名前のものを残し、レコードを指すものは、その場所から渡せるもので埋める。
+ */
 export function retargetTransition(draft: Project, key: string, to: string): void {
   const t = transitionOf(draft, key);
   const target = refOf(draft, to);
@@ -123,7 +127,9 @@ export function retargetTransition(draft: Project, key: string, to: string): voi
   const i = Number(t.path.at(-1));
   const old = actionOf(draft, t);
   const next = moveAction(target);
-  if (old.params) next.params = old.params;
+  const place = { container: t.from, node: t.node, event: t.event };
+  const params = transitionParams(draft, place, to, old.params);
+  if (params) next.params = params;
   if (old.when !== undefined) next.when = old.when;
   if (old.type === "openDialog" && next.type === "openDialog" && old.onClose)
     next.onClose = old.onClose;
@@ -140,18 +146,22 @@ export function setTransitionParams(draft: Project, key: string, params: Params 
 /**
  * 遷移が入っているイベントのアクション列（付随アクションを含む）を置き換える。
  * 遷移のアクションの新しい位置から、新しい key を返す（遷移が無くなったら undefined）。
+ * 新しい位置が分かっていれば `at` で渡す（-1 なら消した）。渡さなければ、同じ遷移先の、最初のもの。
  */
 export function setTransitionActions(
   draft: Project,
   key: string,
   actions: Action[],
+  at?: number,
 ): string | undefined {
   const t = transitionOf(draft, key);
   const list = listAt(draft, t);
-  const kept = actions.findIndex(
-    (a) =>
-      (a.type === "navigate" && a.to === t.to) || (a.type === "openDialog" && a.dialog === t.to),
-  );
+  const kept =
+    at ??
+    actions.findIndex(
+      (a) =>
+        (a.type === "navigate" && a.to === t.to) || (a.type === "openDialog" && a.dialog === t.to),
+    );
   list.splice(0, list.length, ...actions);
   cleanup(draft);
   if (kept < 0) return undefined;
@@ -332,7 +342,7 @@ export function tableColumns(entity: Entity): { header: string; value: string }[
 
 /**
  * 部品から遷移を作る（仮の部品を経ない。FR-UI-03）。ボタンなどは click、表は rowClick に足す。
- * 遷移先のレコードを指す ref パラメータは、表の行・ボタンの requires の選択・遷移元のパラメータから埋める。
+ * 遷移先のレコードを指す ref パラメータは、その場所から渡せるもので埋める（transitionParams）。
  * 作った遷移の key を返す。
  */
 export function addTransitionFrom(
@@ -342,33 +352,14 @@ export function addTransitionFrom(
   to: string,
 ): string {
   const c = refOf(draft, containerId).container;
-  const target = refOf(draft, to);
   const node = findNode(c.root, nodeId);
   if (!node) throw new Error(`部品 "${nodeId}" がありません`);
   const event = node.type === "Table" ? "rowClick" : "click";
+  const action = moveAction(refOf(draft, to));
+  const params = transitionParams(draft, { container: containerId, node: nodeId, event }, to);
+  if (params) action.params = params;
   node.events ??= {};
   const list = node.events[event] ?? [];
-  node.events[event] = [...list, moveAction(target)];
-  const key = `${containerId}:${nodeId}:${event}:${list.length}`;
-  const entities = new Map(draft.entities.map((e) => [e.id, e]));
-  if (node.type === "Table" && typeof node.props?.entity === "string") {
-    fillParam(draft, key, target, entities.get(node.props.entity), (pk) => `{{ event.row.${pk} }}`);
-  } else if (
-    typeof node.props?.requires === "string" &&
-    node.props.requires.startsWith("selection.")
-  ) {
-    const e = entities.get(node.props.requires.slice("selection.".length));
-    fillParam(draft, key, target, e, (pk) => `{{ state.selection.${e?.id}?.${pk} }}`);
-  }
-  // 遷移元に同じエンティティを指すパラメータがあれば、それを渡す（詳細 → 編集・削除の確認など）
-  for (const [name, def] of Object.entries(target.container.params ?? {})) {
-    if (def.type !== "ref" || !def.entity) continue;
-    const own = Object.entries(c.params ?? {}).find(
-      ([, d]) => d.type === "ref" && d.entity === def.entity,
-    )?.[0];
-    const action = actionOf(draft, transitionOf(draft, key));
-    if (own && action.params?.[name] === undefined)
-      action.params = { ...action.params, [name]: `{{ params.${own} }}` };
-  }
-  return key;
+  node.events[event] = [...list, action];
+  return `${containerId}:${nodeId}:${event}:${list.length}`;
 }

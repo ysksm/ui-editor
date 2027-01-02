@@ -1,7 +1,9 @@
 import {
   applyTemplate,
+  eventLabel,
   KIND_LABELS,
   KINDS,
+  setMountActions,
   type ContainerRef,
   type Issue,
   type IssuePath,
@@ -9,7 +11,9 @@ import {
   type Project,
 } from "@ui-editor/poc-model";
 import { useMemo, useRef, useState } from "react";
-import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
+import { ActionListEditor } from "../../components/actions/ActionListEditor";
+import { problemsUnder } from "../../components/actions/field-at";
+import { closestField, useFieldGoal } from "../../components/form/field-goal";
 import { useEditor } from "../../state/store";
 import { ParamsEditor } from "./ParamsEditor";
 import { Section } from "./Section";
@@ -33,8 +37,9 @@ const count = (errors: ReadonlyMap<string, readonly Issue[]>) =>
 
 /**
  * 画面・ダイアログそのものを選んでいるときの、画面ビューの右の列（D3・FR-GEN-04）:
- * 役割とエンティティを選んでテンプレートを当てる・受け取るパラメータ（ParamsEditor）・アプリの state（StateEditor）。
- * 検証の一覧の行（パラメータ・state の誤り）を押して開いたときは、その欄へフォーカスを移す。
+ * 役割とエンティティを選んでテンプレートを当てる・受け取るパラメータ（ParamsEditor）・画面を開いたときのアクション
+ * （画面だけ）・アプリの state（StateEditor）。
+ * 検証の一覧の行（パラメータ・アクション・state の誤り）を押して開いたときは、その欄へフォーカスを移す。
  */
 export function ContainerSettings({
   project,
@@ -67,12 +72,17 @@ export function ContainerSettings({
   const issues = useEditor((s) => s.issues);
   const paramErrors = useMemo(() => errorsUnder(issues, [...info.path, "params"]), [issues, info]);
   const stateErrors = useMemo(() => errorsUnder(issues, ["state"]), [issues]);
-  const panel = useRef<HTMLElement>(null);
-  useFieldGoal(
-    (goal) =>
-      fieldControl(panel.current, goal.join(".")) ??
-      fieldControl(panel.current, goal.slice(0, 2).join(".")),
+  const mountProblems = useMemo(
+    () =>
+      problemsUnder(
+        issues.flatMap((i) => (i.severity === "error" ? { rest: i.path, text: i.message } : [])),
+        [...info.path, "events", "mount"],
+      ),
+    [issues, info],
   );
+  const goal = useEditor((s) => s.fieldGoal);
+  const panel = useRef<HTMLElement>(null);
+  useFieldGoal((goal) => closestField(panel.current, goal));
 
   const apply = () => {
     if (!kind || !entity) return;
@@ -152,6 +162,28 @@ export function ContainerSettings({
           problems={paramErrors}
         />
       </Section>
+      {info.kind === "screen" && (
+        <Section id="mount" problems={mountProblems.length}>
+          <p className="muted small">
+            この画面が開くたびに、上から順に実行します。条件を付ければ、ほかの画面へ回すこともできます。
+          </p>
+          <ActionListEditor
+            project={project}
+            place={{ container: c.id, event: "mount" }}
+            actions={("events" in c && c.events?.mount) || []}
+            label={`${eventLabel("mount")}のアクション`}
+            field="events.mount"
+            problems={mountProblems}
+            goal={goal?.[0] === "events" ? goal.slice(2) : undefined}
+            onChange={({ actions, label, also }) =>
+              void edit(label, (d) => {
+                also?.(d);
+                setMountActions(d, c.id, actions);
+              })
+            }
+          />
+        </Section>
+      )}
       <Section id="state" problems={count(stateErrors)}>
         <StateEditor project={project} problems={stateErrors} />
       </Section>

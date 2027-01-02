@@ -280,6 +280,60 @@ describe("画面の設定: アプリの state", () => {
   });
 });
 
+describe("画面の設定: 画面を開いたとき", () => {
+  const MOUNT = "画面を開いたときのアクション";
+  const mount = (p: Project, id: string) => p.screens.find((s) => s.id === id)!.events?.mount;
+
+  it("開くたびに実行するアクションを組める。空にすると、項目ごと消える。ダイアログには無い", () => {
+    const { now, store } = renderAt("dashboard");
+    press(`${MOUNT}を追加`);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^レコードを選ぶ/ }));
+    expect(mount(now(), "dashboard")).toEqual([{ type: "select", entity: "Device", id: null }]);
+    const form = within(screen.getByRole("group", { name: "1 番目の設定" }));
+    expect(document.activeElement).toBe(form.getByLabelText("エンティティ"));
+    press("1 番目を削除");
+    expect(now().screens[0]).not.toHaveProperty("events");
+    expect(labels(store)).toEqual(["アクションを追加（レコードを選ぶ）", "アクションを削除"]);
+    act(() => store.getState().select({ kind: "container", id: "deviceEdit" }));
+    expect(within(settings()).queryByText("画面を開いたとき")).toBeNull();
+  });
+
+  it("受け取るパラメータのレコードで埋め、式の欄には、開いた直後の値での結果が出る", () => {
+    const { now } = renderAt("deviceDetail");
+    press(`${MOUNT}を追加`);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^レコードを選ぶ/ }));
+    expect(mount(now(), "deviceDetail")).toEqual([
+      { type: "select", entity: "Device", id: "{{ params.deviceId }}" },
+    ]);
+    act(() => field("選ぶレコード").focus());
+    const pop = document.querySelector(".expr-pop")!.textContent;
+    expect(pop).toContain('"dev-001"文字列');
+    expect(pop).toContain("表示するデータ: コアスイッチ A（dev-001）");
+  });
+
+  it("検証の行から、そのアクションの欄へ移る（畳んでいれば開く）。畳んでいる間は、見出しに件数を出す", () => {
+    const { store } = renderAt("deviceDetail", (p) => {
+      p.screens[0]!.events = {
+        mount: [{ type: "back" }, { type: "setState", path: "nope", value: 1 }],
+      };
+    });
+    act(() => store.getState().select({ kind: "container", id: "dashboard" }));
+    const head = button(/^画面を開いたとき(?!の)/);
+    fireEvent.click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(head.textContent).toBe("画面を開いたとき⚠ 1");
+    act(() => store.getState().openPanel("issues"));
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "下のパネル" })).getByRole("button", {
+        name: /画面を開いたときのアクション 2 番目（state）/,
+      }),
+    );
+    expect(document.activeElement).toBe(
+      within(screen.getByRole("group", { name: "2 番目の設定" })).getByLabelText("state"),
+    );
+  });
+});
+
 describe("画面の設定: テンプレート", () => {
   it("役割・エンティティの選択は、外からの変更（元に戻す・エンティティの増減）に付いていく", () => {
     const { store } = renderAt("devices");

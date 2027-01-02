@@ -1,7 +1,15 @@
 import { BUILTIN_NODE_TYPES, checkProject, formatPath, type Node } from "@ui-editor/poc-model";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../example";
-import { fieldLabel, fieldOf, issueNode, issuePlace } from "./issue-node";
+import {
+  actionFieldName,
+  actionFieldOf,
+  actionPlace,
+  fieldLabel,
+  fieldOf,
+  issueNode,
+  issuePlace,
+} from "./issue-node";
 
 describe("fieldOf（部品から先の path を項目に丸める）", () => {
   it("部品の項目はそのまま、その下は項目に丸める", () => {
@@ -161,8 +169,8 @@ describe("fieldLabel（部品のパネルの欄の見出し）", () => {
       expect(fieldLabel(node(type), "id")).toBe("部品の id");
       expect(fieldLabel(node(type), "visible")).toBe("表示条件");
     }
-    expect(fieldLabel(node("Button"), "events.click")).toBe("click のアクション");
-    expect(fieldLabel(node("Table"), "events.rowSelect")).toBe("rowSelect のアクション");
+    expect(fieldLabel(node("Button"), "events.click")).toBe("押したときのアクション");
+    expect(fieldLabel(node("Table"), "events.rowSelect")).toBe("行を選んだときのアクション");
     // その種類が発火しないイベントは、パネルに欄が無い
     expect(fieldLabel(node("Button"), "events.change")).toBeUndefined();
     expect(fieldLabel(node("Chart"), "events.click")).toBeUndefined();
@@ -180,6 +188,30 @@ describe("fieldLabel（部品のパネルの欄の見出し）", () => {
     expect(fieldLabel(node("Table"), "props.options[0].label")).toBeUndefined();
     expect(fieldLabel(node("Chart"), "props.text")).toBeUndefined();
     expect(fieldLabel(node("Text"), "")).toBeUndefined();
+  });
+});
+
+describe("アクションの中の場所（フォームの欄の鍵と呼び名）", () => {
+  it("actionFieldOf: 名前ごとに値を持つ項目は名前まで、ほかは項目に丸める", () => {
+    expect(actionFieldOf([])).toBe("");
+    expect(actionFieldOf(["to"])).toBe("to");
+    expect(actionFieldOf(["params", "deviceId"])).toBe("params.deviceId");
+    expect(actionFieldOf(["params"])).toBe("params");
+    expect(actionFieldOf(["set", "status", 0])).toBe("set.status");
+    expect(actionFieldOf(["value", "a", 1])).toBe("value");
+    expect(actionFieldOf(["onClose", "ok", 1, "to"])).toBe("onClose");
+  });
+
+  it("actionPlace: 何番目の、どの欄か。閉じた後の続きは、その中の場所まで。知らない項目は名前のまま", () => {
+    expect(actionPlace([])).toBe("");
+    expect(actionPlace([0])).toBe("1 番目");
+    expect(actionPlace([1, "params", "deviceId"])).toBe("2 番目（渡す値 deviceId）");
+    expect(actionPlace([0, "when"])).toBe("1 番目（条件）");
+    expect(actionPlace([2, "onClose", "ok", 0, "set", "status"])).toBe(
+      "3 番目（「ok」で閉じたとき 1 番目（変える項目 status））",
+    );
+    expect(actionFieldName(["onClose", "ok"])).toBe("「ok」で閉じたとき");
+    expect(actionFieldName(["extra"])).toBe("extra");
   });
 });
 
@@ -201,13 +233,31 @@ describe("issuePlace（検証の結果の行に出す場所）", () => {
     expect(
       issuePlace(project, ["screens", 0, "root", "children", 3, "events", "click", 0]),
     ).toEqual({
-      text: "ダッシュボード › toDevices › click のアクション",
+      text: "ダッシュボード › toDevices › 押したときのアクション 1 番目",
       title: "screens[0].root.children[3].events.click[0]",
     });
+    // アクションの中は、フォームの欄の名前で
+    expect(
+      issuePlace(project, [
+        ...["screens", 0, "root", "children", 3, "events", "click", 0],
+        ...["params", "deviceId"],
+      ]).text,
+    ).toBe("ダッシュボード › toDevices › 押したときのアクション 1 番目（渡す値 deviceId）");
     expect(
       issuePlace(project, ["screens", 1, "root", "children", 2, "props", "columns", 1, "value"])
         .text,
     ).toBe("機器一覧 › table › 列 2 の値");
+  });
+
+  it("画面を開いたときのアクションは「画面の名前 › 画面を開いたときのアクション n 番目（欄）」", () => {
+    expect(issuePlace(project, ["screens", 0, "events", "mount", 1, "to"])).toEqual({
+      text: "ダッシュボード › 画面を開いたときのアクション 2 番目（遷移先）",
+      title: "screens[0].events.mount[1].to",
+    });
+    // 無い画面は、添字のパスのまま
+    expect(issuePlace(project, ["screens", 9, "events", "mount", 0])).toEqual({
+      text: "screens[9].events.mount[0]",
+    });
   });
 
   it("欄の無い項目は formatPath の末尾のまま", () => {

@@ -69,25 +69,57 @@ describe("遷移パネル", () => {
     expect(transitionOf(store)).toMatchObject({ kind: "openDialog", to: "deviceDelete" });
   });
 
-  it("付随アクションを足し、JSON で直す（スキーマに合わなければ理由を出す）", () => {
+  const clickOf = (store: ReturnType<typeof renderWithHome>["store"]) =>
+    store.getState().project.screens[3]!.root!.children![0]!.events!.click!;
+
+  it("付随アクションを足してフォームで直し、↑ で遷移の前に移す。「この遷移」の行は、条件と閉じた後だけを決める", () => {
     const { store } = renderWithHome();
     const group = within(panel()).getByRole("group", { name: "付随アクション" });
-    fireEvent.change(within(group).getByLabelText("付随アクションに追加"), {
-      target: { value: "setState" },
-    });
+    fireEvent.click(within(group).getByRole("button", { name: "付随アクションを追加" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^state を変える/ }));
+    // 入れる先の state が無いので、1 つ足す
+    expect(store.getState().project.state).toEqual({ value1: "" });
     expect(transitionOf(store).key).toBe("home:btn1:click:0");
-    const json = within(group).getByLabelText("アクションの JSON") as HTMLTextAreaElement;
-    fireEvent.change(json, {
-      target: { value: '{ "type": "setState", "path": "1bad", "value": 1 }' },
-    });
-    fireEvent.click(within(group).getByRole("button", { name: "確定" }));
-    expect(within(group).getByText(/path:/)).toBeTruthy();
-    // 遷移の前に移す
+    const value = within(group).getByLabelText("値");
+    fireEvent.change(value, { target: { value: "詳細を見た" } });
+    fireEvent.blur(value);
+    expect(clickOf(store)[1]).toEqual({ type: "setState", path: "value1", value: "詳細を見た" });
+    // 遷移の前に移す。選んでいる遷移は同じもの（番号だけが変わる）で、開いているフォームも閉じない
     fireEvent.click(within(group).getByRole("button", { name: "2 番目を上へ" }));
     expect(transitionOf(store).key).toBe("home:btn1:click:1");
-    expect(
-      store.getState().project.screens[3]!.root!.children![0]!.events!.click!.map((a) => a.type),
-    ).toEqual(["setState", "navigate"]);
+    expect(clickOf(store).map((a) => a.type)).toEqual(["setState", "navigate"]);
+    expect(within(group).getByRole("group", { name: "1 番目の設定" })).toBeTruthy();
+    // この遷移の行: 遷移先と渡す値は、上の欄で決める
+    const own = within(group).getByRole("button", { name: /この遷移/ });
+    expect(own.textContent).toContain("画面遷移 → 機器詳細");
+    fireEvent.click(own);
+    const form = within(within(group).getByRole("group", { name: "2 番目の設定" }));
+    expect(form.queryByLabelText("遷移先")).toBeNull();
+    const when = form.getByLabelText("条件");
+    fireEvent.change(when, { target: { value: '{{ state.value1 !== "" }}' } });
+    fireEvent.blur(when);
+    expect(clickOf(store)[1]).toMatchObject({ when: '{{ state.value1 !== "" }}' });
+  });
+
+  it("この遷移を消す・コードで並びを書き直すと、残った遷移を選び直す（無くなれば選択を外す）", () => {
+    const { store } = renderWithHome();
+    const group = () => within(panel()).getByRole("group", { name: "付随アクション" });
+    fireEvent.click(within(group()).getByRole("button", { name: "コードで見る" }));
+    const code = within(group()).getByLabelText("付随アクションのコード") as HTMLTextAreaElement;
+    expect(JSON.parse(code.value)).toEqual(clickOf(store));
+    fireEvent.change(code, { target: { value: '[{ "type": "navigate" }]' } });
+    fireEvent.blur(code);
+    expect(within(group()).getByText(/^\[0\]\.to: /)).toBeTruthy();
+    expect(clickOf(store)).toHaveLength(1);
+    fireEvent.change(code, {
+      target: { value: '[{ "type": "back" }, { "type": "navigate", "to": "deviceDetail" }]' },
+    });
+    fireEvent.blur(code);
+    expect(transitionOf(store).key).toBe("home:btn1:click:1");
+    fireEvent.click(within(group()).getByRole("button", { name: "コードで見る" }));
+    fireEvent.click(within(group()).getByRole("button", { name: "2 番目を削除" }));
+    expect(clickOf(store)).toEqual([{ type: "back" }]);
+    expect(store.getState().selection).toBeNull();
   });
 
   it("この遷移の検証のエラーを、その欄の下に出す。検証の一覧の行を押すと、遷移が開いてその欄へ移る", () => {
@@ -96,7 +128,7 @@ describe("遷移パネル", () => {
     const errors = () =>
       [...panel().querySelectorAll(".field-error")].map((e) => [
         e.closest(".commit-input")?.querySelector("input")?.getAttribute("aria-label") ??
-          e.previousElementSibling?.textContent?.slice(0, 3),
+          e.previousElementSibling?.querySelector(".action-number, select")?.textContent,
         e.textContent,
       ]);
     expect(errors()).toEqual([]);
@@ -108,7 +140,7 @@ describe("遷移パネル", () => {
       store.getState().edit("壊す", (d) => {
         const click = d.screens[3]!.root!.children![0]!.events!.click!;
         click[0]!.when = "{{ ready }}";
-        // 同じトリガーの、別のアクションの誤りは、この遷移の欄には出さない（部品のパネルに出る）
+        // 同じトリガーの、別のアクションの誤りは、付随アクションのその行に出る
         click.push({ type: "setState", path: "nope", value: 1 });
       });
       store.getState().select(null);
@@ -125,13 +157,13 @@ describe("遷移パネル", () => {
     expect(document.activeElement).toBe(within(panel()).getByLabelText("渡す値 deviceId"));
     expect(errors()).toEqual([
       ["渡す値 deviceId", "rwo は定義されていません"],
-      ["同じト", "when: ready は定義されていません"],
+      ["1", "条件: ready は定義されていません"],
+      ["2", 'state: state に "nope" がありません'],
     ]);
-    // 欄の無い項目（when など）は、付随アクションのこの遷移の行へ
+    // 条件は、付随アクションのこの遷移の行のフォームを開いて、その欄へ
     press(/ready は定義/);
-    expect(document.activeElement).toBe(
-      within(panel()).getByRole("button", { name: "1 番目を編集" }),
-    );
+    expect(document.activeElement).toBe(within(panel()).getByLabelText("条件"));
+    expect(errors()[1]).toEqual(["条件", "ready は定義されていません"]);
     // 遷移先が無い: 遷移先の欄
     act(() =>
       store.getState().edit("壊す", (d) => {

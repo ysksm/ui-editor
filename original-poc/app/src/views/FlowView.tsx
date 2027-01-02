@@ -188,7 +188,12 @@ function FlowEditor() {
         {ref ? (
           <ContainerPanel key={ref.container.id} project={project} info={ref} />
         ) : transition ? (
-          <TransitionPanel key={transition.key} project={project} transition={transition} />
+          // key は、遷移の番号（key の末尾）を除いたもの: アクションを並べ替えても、パネルを作り直さない
+          <TransitionPanel
+            key={transition.key.slice(0, transition.key.lastIndexOf(":"))}
+            project={project}
+            transition={transition}
+          />
         ) : (
           <aside className="inspector muted" aria-label="選んだものの編集">
             画面・ダイアログや遷移の線を選ぶと、ここで編集できます。
