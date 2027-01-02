@@ -34,7 +34,12 @@ const pane = () => p.getByRole("complementary", { name: "プレビュー" });
 const shot = async (name) => {
   // 図があれば全体が入るように合わせる（プレビューを開くと図の幅が変わる）
   const fit = p.locator(".react-flow__controls-fitview");
-  if (await fit.isVisible()) await fit.click();
+  if (await fit.isVisible()) {
+    // ポインタは本体の外へ出す（消えたお知らせの場所は、ポインタが本体を出るまで空いたまま残る）
+    await p.mouse.move(1100, 20);
+    await fit.click();
+    await p.mouse.move(1100, 20);
+  }
   await p.waitForTimeout(400);
   await p.screenshot({ path: `${DIR}${name}.png` });
   console.log(`${name}.png`);

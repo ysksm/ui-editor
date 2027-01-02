@@ -110,6 +110,78 @@ try {
   await p.keyboard.press("Escape");
   qa.check("Esc で閉じて、開く前の所へ戻る", (await focused()) === "データ");
 
+  // 図（つなぐ・選んでも動かない・線とラベルの重なり・ダブルクリック）
+  const node = (id) => p.locator(`.react-flow__node[data-id="${id}"]`);
+  const aside = p.locator("aside.inspector");
+  const showing = () => aside.getAttribute("aria-label");
+  await view("ER").click();
+  await p.waitForTimeout(300);
+  await node("Alarm").locator(".react-flow__handle-right").click();
+  const asked = await p.locator(".connect-hint").innerText();
+  await p.keyboard.press("Escape");
+  const stopped = await p.locator(".connect-hint").count();
+  await node("Alarm").locator(".react-flow__handle-right").click();
+  await node("Metric").click();
+  const kind = p.getByText("Alarm → Metric の関係の種類を選んでください");
+  qa.check(
+    "点と相手のノードを続けて押しても、関係を作れる（Esc でやめられる）",
+    /^アラーム からつなぐ先を押してください/.test(asked) &&
+      stopped === 0 &&
+      (await kind.count()) === 1,
+  );
+  await p.keyboard.press("Escape");
+  const wide = p.viewportSize();
+  await p.setViewportSize({ width: 1000, height: 700 });
+  await p.waitForTimeout(500);
+  const overview = await showing();
+  const place = async () => JSON.stringify(await node("Device").boundingBox());
+  const underPanel = () =>
+    p.evaluate(() => {
+      const edge = document.querySelector(".react-flow").getBoundingClientRect().right;
+      const nodes = [...document.querySelectorAll(".react-flow__node")];
+      return nodes.filter((n) => n.getBoundingClientRect().right > edge).length;
+    });
+  const still = await place();
+  await node("Device").locator("strong").click();
+  await p.waitForTimeout(150);
+  const pressed = [await showing(), (await place()) === still, (await underPanel()) > 0];
+  await p.waitForTimeout(900);
+  qa.check(
+    "狭い窓で選んで、右のパネルが広がっても、図はすぐには動かず、少し後で全体が入る",
+    overview === "ER 図の要約" &&
+      pressed.join() === "エンティティの編集,true,true" &&
+      (await underPanel()) === 0,
+  );
+  await p.setViewportSize(wide);
+  await view("フロー").click();
+  await p.waitForTimeout(300);
+  const covered = await p.evaluate(() => {
+    const box = (e) => [e, e.getBoundingClientRect()];
+    const labels = [...document.querySelectorAll(".flow-edge-label")].map(box);
+    const nodes = [...document.querySelectorAll(".react-flow__node")].map(box);
+    return labels.flatMap(([a, x]) =>
+      [...labels, ...nodes]
+        .filter(
+          ([b, y]) =>
+            a !== b && x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom,
+        )
+        .map(([b]) => `${a.textContent} と ${b.textContent}`),
+    );
+  });
+  qa.check(
+    "フロー図のラベルが、ノードにもほかのラベルにも重ならない",
+    covered.length === 0,
+    covered,
+  );
+  await p.screenshot({ path: `${OUT_DIR}editor-flow.png` });
+  await node("devices").locator("strong").dblclick();
+  await p.waitForTimeout(300);
+  qa.check(
+    "画面をダブルクリックすると、その中身が画面ビューで開く",
+    (await view("画面").getAttribute("aria-pressed")) === "true" &&
+      /機器一覧/.test(await p.locator(".screen-list [aria-pressed=true]").innerText()),
+  );
+
   // 図の外のもの
   await view("ER").click();
   await p.waitForTimeout(300);

@@ -4,6 +4,7 @@ import {
   MOVE_SLOP,
   panIntoView,
   REVEAL_MARGIN,
+  type DiagramState,
   type DiagramView,
 } from "./diagram-view";
 
@@ -84,65 +85,71 @@ function setup() {
   const calls: string[] = [];
   const keeper = createViewKeeper({
     fit: () => calls.push("fit"),
-    reveal: (id) => calls.push(`reveal:${id}`),
+    reveal: (id, { seenIn, soon, all } = {}) =>
+      calls.push(
+        `reveal:${id}${seenIn ? `@${seenIn}` : ""}${soon ? " soon" : ""}${all ? " all" : ""}`,
+      ),
   });
+  /** 状態を伝える。右のパネルの幅は、渡さなければ 300px で変わらない。 */
+  const sync = ({ panel = 300, ...state }: Omit<DiagramState, "frame"> & { panel?: number }) =>
+    keeper.sync({ ...state, frame: state.width + panel });
   /** 記録を取り出して空にする。 */
   const taken = () => calls.splice(0);
-  return { keeper, taken };
+  return { keeper, sync, taken };
 }
 
 describe("createViewKeeper（合わせ直すか・現在地を入れるかの判断）", () => {
   it("最初の 1 回は合わせない。幅が変わったら全体を合わせ直す", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+    const { sync, taken } = setup();
+    sync({ width: 732, ready: true });
     expect(taken()).toEqual([]);
     // 同じ幅で何度呼ばれても何もしない
-    keeper.sync({ width: 732, ready: true });
+    sync({ width: 732, ready: true });
     expect(taken()).toEqual([]);
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual(["fit"]);
-    keeper.sync({ width: 732, ready: true });
+    sync({ width: 732, ready: true });
     expect(taken()).toEqual(["fit"]);
   });
 
   it("まだ測れていない間（幅 0・ノードの寸法なし）は待ち、測れたときにまとめて見る", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 0, ready: false });
-    keeper.sync({ width: 732, ready: false });
-    keeper.sync({ width: 0, ready: true });
+    const { sync, taken } = setup();
+    sync({ width: 0, ready: false });
+    sync({ width: 732, ready: false });
+    sync({ width: 0, ready: true });
     expect(taken()).toEqual([]);
-    keeper.sync({ width: 732, ready: true });
+    sync({ width: 732, ready: true });
     expect(taken()).toEqual([]);
     // 寸法を測り直している間に幅が変わった → 測れたときに合わせ直す
-    keeper.sync({ width: 612, ready: false });
+    sync({ width: 612, ready: false });
     expect(taken()).toEqual([]);
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual(["fit"]);
   });
 
   it("利用者がドラッグで動かした後は、幅が変わっても合わせ直さない", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+    const { keeper, sync, taken } = setup();
+    sync({ width: 732, ready: true });
     keeper.moveStart(true, at(50, 300, 0.5));
     keeper.move(true, at(50 + MOVE_SLOP + 1, 300, 0.5));
     expect(keeper.touched).toBe(true);
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual([]);
   });
 
   it("利用者がズームした後は、位置が同じでも合わせ直さない", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+    const { keeper, sync, taken } = setup();
+    sync({ width: 732, ready: true });
     keeper.moveStart(true, at(50, 300, 0.5));
     keeper.move(true, at(50, 300, 0.55));
     expect(keeper.touched).toBe(true);
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual([]);
   });
 
   it("空の所のクリック（動かない・手ぶれ）は、動かしたことにしない", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+    const { keeper, sync, taken } = setup();
+    sync({ width: 732, ready: true });
     // 押して離すだけ
     keeper.moveStart(true, at(50, 300, 0.5));
     expect(keeper.touched).toBe(false);
@@ -151,7 +158,7 @@ describe("createViewKeeper（合わせ直すか・現在地を入れるかの判
     keeper.move(true, at(52, 301, 0.5));
     keeper.move(true, at(50 + MOVE_SLOP, 300, 0.5));
     expect(keeper.touched).toBe(false);
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual(["fit"]);
     // 小刻みでも、始まりから離れれば動かしたことにする
     keeper.moveStart(true, at(0, 0, 1));
@@ -160,70 +167,117 @@ describe("createViewKeeper（合わせ直すか・現在地を入れるかの判
   });
 
   it("プログラムからの移動（合わせ直し・整列）は、動かしたことにしない", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+    const { keeper, sync, taken } = setup();
+    sync({ width: 732, ready: true });
     keeper.moveStart(false, at(50, 300, 0.5));
     keeper.move(false, at(400, 20, 0.9));
     expect(keeper.touched).toBe(false);
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual(["fit"]);
   });
 
   it("＋／− のボタンは動かしたことにし、全体表示・整列で元に戻る", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+    const { keeper, sync, taken } = setup();
+    sync({ width: 732, ready: true });
     keeper.touch();
-    keeper.sync({ width: 612, ready: true });
+    sync({ width: 612, ready: true });
     expect(taken()).toEqual([]);
     keeper.reset();
     expect(keeper.touched).toBe(false);
-    keeper.sync({ width: 732, ready: true });
+    sync({ width: 732, ready: true });
     expect(taken()).toEqual(["fit"]);
   });
 
   it("現在地が変わったら、そのノードを視界へ入れる（同じなら何もしない）", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
-    keeper.sync({ width: 732, ready: true, current: "dashboard" });
+    const { sync, taken } = setup();
+    sync({ width: 732, ready: true });
+    sync({ width: 732, ready: true, current: "dashboard" });
     expect(taken()).toEqual(["reveal:dashboard"]);
-    keeper.sync({ width: 732, ready: true, current: "dashboard" });
+    sync({ width: 732, ready: true, current: "dashboard" });
     expect(taken()).toEqual([]);
-    keeper.sync({ width: 732, ready: true, current: "devices" });
+    sync({ width: 732, ready: true, current: "devices" });
     expect(taken()).toEqual(["reveal:devices"]);
     // プレビューを閉じた（現在地なし）
-    keeper.sync({ width: 732, ready: true });
+    sync({ width: 732, ready: true });
     expect(taken()).toEqual([]);
   });
 
   it("ビューに入ったとき現在地があれば、最初の 1 回でも視界へ入れる（合わせはしない）", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 207, ready: false, current: "dashboard" });
+    const { sync, taken } = setup();
+    sync({ width: 207, ready: false, current: "dashboard" });
     expect(taken()).toEqual([]);
-    keeper.sync({ width: 207, ready: true, current: "dashboard" });
+    sync({ width: 207, ready: true, current: "dashboard" });
     expect(taken()).toEqual(["reveal:dashboard"]);
   });
 
   it("幅が変わったら、合わせ直した後で現在地を見る（倍率の下限で入りきらないことがある）", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true, current: "deviceDelete" });
+    const { sync, taken } = setup();
+    sync({ width: 732, ready: true, current: "deviceDelete" });
     taken();
-    keeper.sync({ width: 207, ready: true, current: "deviceDelete" });
+    sync({ width: 207, ready: true, current: "deviceDelete" });
     expect(taken()).toEqual(["fit", "reveal:deviceDelete"]);
   });
 
-  it("自分で動かした後は、幅が変わっても合わせ直さず、現在地だけ視界へ入れる", () => {
-    const { keeper, taken } = setup();
-    keeper.sync({ width: 732, ready: true });
+  it("自分で動かした後は、幅が変わっても合わせ直さず、変わる前に見えていた現在地だけ視界へ入れる", () => {
+    const { keeper, sync, taken } = setup();
+    sync({ width: 732, ready: true });
     keeper.touch();
     // 区画を開く: 先に現在地が付き、その後で幅が変わる
-    keeper.sync({ width: 732, ready: true, current: "dashboard" });
-    keeper.sync({ width: 612, ready: true, current: "dashboard" });
-    expect(taken()).toEqual(["reveal:dashboard", "reveal:dashboard"]);
+    sync({ width: 732, ready: true, current: "dashboard" });
+    sync({ width: 612, ready: true, current: "dashboard" });
+    expect(taken()).toEqual(["reveal:dashboard", "reveal:dashboard@732"]);
+  });
+
+  it("選んだものに合わせて右のパネルが広がったら、その場では動かさず、隠れたものがあれば全体を入れる", () => {
+    const { keeper, sync, taken } = setup();
+    sync({ width: 400, panel: 200, ready: true });
+    // 図の外で選んだ: すぐに
+    sync({ width: 260, panel: 340, ready: true, selected: { id: "Device" } });
+    expect(taken()).toEqual(["reveal:Device all"]);
+    // 選ぶのをやめた（パネルが狭まる）: 動かさない
+    sync({ width: 400, panel: 200, ready: true });
+    expect(taken()).toEqual([]);
+    // 図の中を押して選んだ: 少し後で
+    keeper.pressed();
+    const alarm = { id: "Alarm" };
+    sync({ width: 260, panel: 340, ready: true, selected: alarm });
+    expect(taken()).toEqual(["reveal:Alarm soon all"]);
+    // パネルの幅が同じまま、図の中で選び直した: 動かさない
+    keeper.pressed();
+    sync({ width: 260, panel: 340, ready: true, selected: { id: "Metric" } });
+    expect(taken()).toEqual([]);
+  });
+
+  it("自分でズーム・移動した後に右のパネルが広がったら、縮尺は変えず、選んだものだけを視界へ入れる", () => {
+    const { keeper, sync, taken } = setup();
+    sync({ width: 400, panel: 200, ready: true });
+    keeper.touch();
+    keeper.pressed();
+    sync({ width: 260, panel: 340, ready: true, selected: { id: "Alarm" } });
+    expect(taken()).toEqual(["reveal:Alarm soon"]);
+  });
+
+  it("区画を開くのと同時に選択が変わったら、合わせ直してから、選んだものを視界へ入れる", () => {
+    const { sync, taken } = setup();
+    sync({ width: 700, ready: true });
+    sync({ width: 300, ready: true, selected: { id: "Device" } });
+    expect(taken()).toEqual(["fit", "reveal:Device"]);
+  });
+
+  it("図の幅が同じまま、ビューの幅だけが変わった後でも、次にパネルが広がったのを取り違えない", () => {
+    const { keeper, sync, taken } = setup();
+    // 窓を狭めると、左の一覧が隠れて右のパネルも狭まり、図の幅は変わらないことがある
+    sync({ width: 672, panel: 640, ready: true });
+    sync({ width: 672, panel: 240, ready: true });
+    expect(taken()).toEqual([]);
+    keeper.pressed();
+    sync({ width: 492, panel: 420, ready: true, selected: { id: "Device" } });
+    expect(taken()).toEqual(["reveal:Device soon all"]);
   });
 
   it("図の外で選び直したら、そのノードを視界へ入れる（同じものの選び直しでも）。図の中を押して選んだときは動かさない", () => {
-    const { keeper, taken } = setup();
-    const at = (selected?: { id: string }) => keeper.sync({ width: 732, ready: true, selected });
+    const { keeper, sync, taken } = setup();
+    const at = (selected?: { id: string }) => sync({ width: 732, ready: true, selected });
     at({ id: "Device" });
     expect(taken()).toEqual(["reveal:Device"]);
     const same = { id: "Device" };
@@ -243,11 +297,11 @@ describe("createViewKeeper（合わせ直すか・現在地を入れるかの判
   });
 
   it("寸法が測れる前に選んだものは、測れてから視界へ入れる", () => {
-    const { keeper, taken } = setup();
+    const { sync, taken } = setup();
     const selected = { id: "Device" };
-    keeper.sync({ width: 0, ready: false, selected });
+    sync({ width: 0, ready: false, selected });
     expect(taken()).toEqual([]);
-    keeper.sync({ width: 732, ready: true, selected });
+    sync({ width: 732, ready: true, selected });
     expect(taken()).toEqual(["reveal:Device"]);
   });
 });

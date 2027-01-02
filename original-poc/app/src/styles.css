@@ -973,6 +973,101 @@ label.inline {
   white-space: nowrap;
 }
 
+/* ---- 図（ER・フロー共通。layout/Diagram.tsx） ---- */
+
+/*
+ * つなぐ点。画面の上での大きさを、図の倍率によらず同じにする（--unzoom は倍率の逆数）。
+ * 点そのもの（6px）の大きさは変えない（React Flow が、線の端をこの大きさから決める）。見える点と押せる範囲は擬似要素で描く。
+ */
+.react-flow__handle {
+  --dot: calc(4.5px * var(--unzoom, 1));
+  background: none;
+  border: none;
+}
+.react-flow__handle::before,
+.react-flow__handle::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+.react-flow__handle::before {
+  inset: calc(3px - var(--dot));
+  background: #334155;
+  border: calc(1px * var(--unzoom, 1)) solid var(--paper);
+}
+/* 左の点（入る側）は、線の先の矢印や記号を隠さないよう、ノードに載せたときと、つなぐ間だけ出す */
+.react-flow__node:not(:hover) .react-flow__handle.target:not(.clickconnecting)::before {
+  opacity: 0;
+}
+.react-flow.connecting .react-flow__node .react-flow__handle.target::before {
+  opacity: 1;
+}
+/* 押せる範囲は 24px（ごく小さく縮めた図では、ノードを覆わない大きさまで） */
+.react-flow__handle::after {
+  inset: calc(3px - min(12px * var(--unzoom, 1), 32px));
+}
+.react-flow__handle:hover,
+.react-flow__handle.clickconnecting {
+  --dot: calc(7px * var(--unzoom, 1));
+}
+.react-flow__handle:hover::before,
+.react-flow__handle.clickconnecting::before {
+  background: var(--accent);
+}
+/* 線（React Flow の選択を使わないので、既定の指の形とフォーカスの印が付かない） */
+.react-flow__edge {
+  cursor: pointer;
+}
+.react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+}
+.react-flow__edge:focus-visible .flow-arrow {
+  fill: var(--accent);
+}
+/* つなぐ相手を選んでいる間: ノードのどこで放しても（押しても）つながるので、ノードごと示す */
+.react-flow.connecting .react-flow__node:not(:has(.connectingfrom, .clickconnecting)):hover > * {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 calc(3px * var(--unzoom, 1)) var(--accent);
+}
+.react-flow.connecting .react-flow__node {
+  cursor: crosshair;
+}
+.react-flow__connection-path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.connect-hint {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 15%);
+}
+.connect-hint button {
+  flex: none;
+}
+/* 何も選んでいないときの右のパネル（図全体の要約） */
+.overview .facts {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.overview-hints {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.overview-hints li {
+  margin-bottom: 4px;
+}
+
 /* ---- ER 図 ---- */
 
 .er-view {
@@ -983,7 +1078,7 @@ label.inline {
 .er-body {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 420px;
+  grid-template-columns: 220px minmax(0, 1fr) 420px;
   min-height: 0;
 }
 .er-canvas {
@@ -1430,6 +1525,14 @@ path.er-edge.selected {
   margin-top: 6px;
   color: var(--muted);
 }
+/* 長い id は、末尾を省く（全体は title に出す） */
+.flow-node-meta code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-node-meta > span {
+  flex: none;
+}
 .placeholder-count {
   font-size: 11px;
   color: var(--warn);
@@ -1452,6 +1555,17 @@ path.flow-edge-onclose {
 path.flow-edge.selected {
   stroke: var(--accent);
   stroke-width: 2.5;
+}
+/* 矢印。縮めた図でも向きが読めるように、画面の上で小さくなりすぎない大きさにする（先の位置は動かない） */
+.flow-arrow {
+  fill: #475569;
+  transform: scale(clamp(1, 0.85 * var(--unzoom, 1), 2));
+}
+.flow-arrow.dialog {
+  fill: #d97706;
+}
+.flow-arrow.selected {
+  fill: var(--accent);
 }
 .flow-edge-label {
   position: absolute;
@@ -2245,19 +2359,62 @@ path.flow-edge.visited {
 path.flow-edge.last {
   stroke-width: 3.5;
 }
+.flow-arrow.visited {
+  fill: var(--ok);
+}
+/* 今いる所から出ている遷移: 線を太くし、ラベルを塗る（たどった遷移は、線の色） */
+path.flow-edge.next {
+  stroke-width: 2.5;
+}
+.flow-edge-label.next {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: #fff;
+  font-weight: 600;
+}
 
 /*
- * プレビューを開いているときは、図を広く取る: フローの一覧は図と同じ内容なので隠し、
+ * プレビューを開いているときは、図を広く取る: 左の一覧は図と同じ内容なので隠し、
  * 右のパネルはメインの幅に応じて狭める（広い窓では区画なしと同じ 360・420px。狭い窓でも図に 45% は残す）。
  */
 .body.with-preview .flow-body {
   grid-template-columns: minmax(0, 1fr) clamp(min(300px, 55%), 30%, 360px);
 }
-.body.with-preview .flow-body .container-list {
+.body.with-preview .flow-body .container-list,
+.body.with-preview .er-body .entity-tree {
   display: none;
 }
 .body.with-preview .er-body {
   grid-template-columns: minmax(0, 1fr) clamp(min(340px, 55%), 35%, 420px);
+}
+/*
+ * 何も選んでいないときの要約のパネルは、狭いビューでは幅を抑えて、図を読める大きさにする。
+ * 広いビューでは、選んだときに図の幅が変わらないよう、編集のパネルと同じ幅のまま。
+ */
+.er-view,
+.flow-view {
+  container: diagram / inline-size;
+}
+/* ER の編集のパネルは広い（420px）ので、ビューが狭ければ、プレビューを閉じていても左の一覧を隠す */
+@container diagram (max-width: 1200px) {
+  .body .er-body {
+    grid-template-columns: minmax(0, 1fr) 420px;
+  }
+  .er-body .entity-tree {
+    display: none;
+  }
+}
+@container diagram (max-width: 1100px) {
+  .body :is(.er-body, .flow-body):has(> .overview) {
+    --overview: min(240px, 36%);
+  }
+  .body .er-body:has(> .overview),
+  .body.with-preview .flow-body:has(> .overview) {
+    grid-template-columns: minmax(0, 1fr) var(--overview);
+  }
+  .body:not(.with-preview) .flow-body:has(> .overview) {
+    grid-template-columns: 220px minmax(0, 1fr) var(--overview);
+  }
 }
 
 /* ---- 画面ビュー ---- */

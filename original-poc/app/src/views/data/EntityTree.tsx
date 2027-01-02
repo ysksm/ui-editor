@@ -1,7 +1,7 @@
 import { listRecords } from "@ui-editor/poc-datastore";
 import { nestParents, type Entity, type Project } from "@ui-editor/poc-model";
 
-/** 左のエンティティ一覧。入れ子の子は親の下に字下げして並べ、件数を出す。 */
+/** エンティティの一覧（ER とデータのビューの左）。入れ子の子は親の下に字下げして並べ、レコードの件数を出す。 */
 export function EntityTree({
   project,
   selected,
@@ -14,6 +14,7 @@ export function EntityTree({
   const parents = nestParents(project.entities);
   const children = (id: string | undefined) =>
     project.entities.filter((e) => (parents.get(e.id)?.parent ?? undefined) === id);
+  const count = (e: Entity) => listRecords(project, project.data, e.id).length;
   const item = (e: Entity, depth: number): React.JSX.Element => (
     <li key={e.id}>
       <button
@@ -23,7 +24,9 @@ export function EntityTree({
       >
         {depth > 0 && <span className="muted">└ </span>}
         {e.name}
-        <span className="count">{listRecords(project, project.data, e.id).length}</span>
+        <span className="count" title={`レコード ${count(e)} 件`}>
+          {count(e)}
+        </span>
       </button>
       {children(e.id).length > 0 && <ul>{children(e.id).map((c) => item(c, depth + 1))}</ul>}
     </li>

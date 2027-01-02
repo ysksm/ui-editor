@@ -6,11 +6,11 @@ import { focusCanvasMode, focusPreviewPane } from "../preview/pane-focus";
 import { fileActions } from "../state/file-actions";
 import { entryText } from "../state/history";
 import { resolveScreenPlace } from "../state/screen-place";
-import { VIEWS, type EditorStore, type Place, type ViewId } from "../state/store";
+import { VIEWS, type EditorStore, type Place } from "../state/store";
 import { addEntityTo } from "../views/er/add-entity";
 import { addContainerTo } from "../views/flow/add-container";
+import { focusOpened } from "../views/open-focus";
 import { nodeSummary } from "../views/screen/outline";
-import { focusOutline } from "../views/screen/outline-focus";
 import { searchScore, searchTerms, type SearchText } from "./search";
 import type { ShortcutId } from "./shortcuts";
 
@@ -140,18 +140,6 @@ export function paletteIndex(store: EditorStore): PaletteIndex {
     ],
     here: all.find((r) => r.container.id === here)?.container.name,
   };
-}
-
-/** 開いた場所へフォーカスを移す（画面ビューは木、ほかはパネルの見出し。属性ならその行の最初の欄）。 */
-function focusOpened(view: ViewId): void {
-  if (view === "screen") {
-    focusOutline();
-    return;
-  }
-  const at =
-    document.querySelector<HTMLElement>(".field-row.selected input") ??
-    document.querySelector<HTMLElement>(".main [data-place]");
-  at?.focus();
 }
 
 /** 操作。今できないもの（元に戻すものが無い、など）は出さない。 */

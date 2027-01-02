@@ -4,10 +4,10 @@ import { fieldTypeLabel, type ErNodeData } from "./graph";
 export type EntityFlowNode = Node<ErNodeData, "entity">;
 
 /** ER 図のエンティティ（名前・id・フィールドの一覧）。 */
-export function EntityNode({ data, selected }: NodeProps<EntityFlowNode>) {
+export function EntityNode({ data }: NodeProps<EntityFlowNode>) {
   const { entity, issueCount } = data;
   return (
-    <div className={`er-node${selected ? " selected" : ""}`} data-entity={entity.id}>
+    <div className={`er-node${data.selected ? " selected" : ""}`} data-entity={entity.id}>
       <Handle type="target" position={Position.Left} />
       <div className="er-node-head">
         <strong>{entity.name}</strong>
@@ -30,7 +30,11 @@ export function EntityNode({ data, selected }: NodeProps<EntityFlowNode>) {
           </li>
         ))}
       </ul>
-      <Handle type="source" position={Position.Right} />
+      <Handle
+        type="source"
+        position={Position.Right}
+        title="相手へドラッグするか、押してから相手を押すと、関係を作れる"
+      />
     </div>
   );
 }

@@ -18,6 +18,8 @@ export interface ErNodeData extends Record<string, unknown> {
   entity: Entity;
   /** 主キーが表示用フィールドか、など表示の補助ではなく、検証の問題の件数。 */
   issueCount: number;
+  /** 選んでいるか。 */
+  selected?: boolean;
 }
 
 export interface ErEdgeData extends Record<string, unknown> {

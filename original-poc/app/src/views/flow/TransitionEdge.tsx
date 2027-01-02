@@ -1,52 +1,78 @@
 import {
   BaseEdge,
   EdgeLabelRenderer,
-  getBezierPath,
+  useInternalNode,
   type Edge,
   type EdgeProps,
 } from "@xyflow/react";
 import { useEditor } from "../../state/store";
-import type { FlowEdgeData } from "./graph";
+import { CONTAINER_HEIGHT, CONTAINER_WIDTH, type FlowEdgeData } from "./graph";
+import { edgePath, type Box } from "./route";
 
 export type TransitionFlowEdge = Edge<FlowEdgeData, "transition">;
 
 /** 遷移の線。ダイアログの呼び出し（openDialog）は破線、ダイアログを閉じた後の遷移は点線。 */
 export function TransitionEdge(props: EdgeProps<TransitionFlowEdge>) {
-  const { id, data, selected, markerEnd } = props;
+  const { id, data, selected } = props;
   const select = useEditor((s) => s.select);
-  const [path, labelX, labelY] = getBezierPath({
-    sourceX: props.sourceX,
-    sourceY: props.sourceY,
-    sourcePosition: props.sourcePosition,
-    targetX: props.targetX,
-    targetY: props.targetY,
-    targetPosition: props.targetPosition,
-  });
-  if (!data) return null;
+  const from = useNodeBox(props.source);
+  const to = useNodeBox(props.target);
+  if (!data || !from || !to) return null;
+  const { path, label, arrow } = edgePath(from, to, data.label, data.shift);
   const t = data.transition;
-  const cls = [
-    "flow-edge",
-    t.kind === "openDialog" ? "flow-edge-dialog" : "flow-edge-navigate",
-    t.onClose ? "flow-edge-onclose" : "",
-    data.visited ? "visited" : "",
-    data.last ? "last" : "",
-    selected ? "selected" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
+  const state = names(
+    data.visited && "visited",
+    data.last && "last",
+    data.next && "next",
+    selected && "selected",
+  );
+  const dialog = t.kind === "openDialog";
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} className={cls} interactionWidth={18} />
+      <BaseEdge
+        id={id}
+        path={path}
+        className={names(
+          "flow-edge",
+          dialog ? "flow-edge-dialog" : "flow-edge-navigate",
+          t.onClose && "flow-edge-onclose",
+          state,
+        )}
+        interactionWidth={18}
+      />
+      <g transform={`translate(${arrow.x},${arrow.y}) scale(${arrow.into},1)`}>
+        <path className={names("flow-arrow", dialog && "dialog", state)} d="M0,0 L-9,-5 L-9,5 Z" />
+      </g>
       <EdgeLabelRenderer>
         <div
-          className={`flow-edge-label${t.placeholder ? " placeholder" : ""}${selected ? " selected" : ""}`}
-          style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
-          title={t.placeholder ? "仮の部品のトリガー" : undefined}
+          className={names("flow-edge-label", t.placeholder && "placeholder", state)}
+          style={{ transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)` }}
+          title={
+            [
+              t.placeholder && "仮の部品のトリガー",
+              data.next && "プレビューで今いる所から出ている遷移",
+            ]
+              .filter(Boolean)
+              .join("・") || undefined
+          }
           onClick={() => select({ kind: "transition", key: id })}
         >
           {data.label}
         </div>
       </EdgeLabelRenderer>
     </>
+  );
+}
+
+/** ノードの今の枠（動かしている間も付いていく）。 */
+function useNodeBox(id: string): Box | undefined {
+  const node = useInternalNode(id);
+  return (
+    node && {
+      ...node.internals.positionAbsolute,
+      width: node.measured.width ?? CONTAINER_WIDTH,
+      height: node.measured.height ?? CONTAINER_HEIGHT,
+    }
   );
 }
