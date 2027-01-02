@@ -1,0 +1,1444 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画面は三分割に収束し、差は式と結線の見せ方に出る｜IDE と UI ビルダーの画面設計パターン</title>
+<style>
+/* 調査レポート・適用レポート・入口のページに共通の見た目 */
+:root {
+  color-scheme: light;
+  --paper: #faf9f6;
+  --surface: #ffffff;
+  --ink: #1c2230;
+  --ink-2: #454e60;
+  --ink-3: #5f687a;
+  --line: #e4e1d9;
+  --line-2: #cdc9be;
+  --accent: #2450c8;
+  --accent-ink: #1b3f9e;
+  --accent-soft: #e9eefb;
+  --ok: #176f42;
+  --ok-soft: #e2f3e9;
+  --warn: #8a5200;
+  --warn-soft: #fcefd6;
+  --no: #a8321d;
+  --no-soft: #fae5e0;
+  --code-bg: #f0eee8;
+  --shadow: 0 1px 2px rgba(28, 34, 48, 0.06), 0 6px 20px rgba(28, 34, 48, 0.06);
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", "Segoe UI",
+    system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-padding-top: 72px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.85;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--accent-ink);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* ---- 上の帯（3 つの成果物の行き来） ---- */
+.site {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(250, 249, 246, 0.94);
+  backdrop-filter: saturate(1.4) blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.site-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+.site-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink);
+  text-decoration: none;
+  margin-right: auto;
+  padding: 8px 0;
+}
+.site-nav {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-decoration: none;
+  line-height: 1.4;
+}
+.site-nav a:hover {
+  background: #efede7;
+  color: var(--ink);
+}
+.site-nav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.site-nav .num {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+
+/* ---- 本文の並び ---- */
+.layout {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px 96px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 56px;
+}
+.toc {
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 28px 0 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.toc summary {
+  cursor: pointer;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  font-weight: 600;
+}
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.toc li {
+  margin: 0;
+}
+.toc a {
+  display: block;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  border-radius: 5px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.toc a:hover {
+  background: #f1efe9;
+  color: var(--ink);
+}
+.toc a.is-current {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.toc .lv3 a {
+  padding-left: 22px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.toc .lv3 a.is-current {
+  color: var(--accent-ink);
+}
+@media (min-width: 1120px) {
+  .layout.has-toc {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+  .toc {
+    position: sticky;
+    top: 68px;
+    align-self: start;
+    max-height: calc(100vh - 84px);
+    overflow: auto;
+    border: 0;
+    background: transparent;
+    padding: 4px 8px 24px 8px;
+    margin: 40px 0 0 -8px;
+  }
+  .toc summary {
+    list-style: none;
+    pointer-events: none;
+  }
+  .toc summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+article {
+  min-width: 0;
+  padding-top: 40px;
+}
+.doc-head {
+  margin: 0 0 36px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.kicker {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+  margin: 0 0 10px;
+}
+h1 {
+  font-size: clamp(26px, 3.4vw, 36px);
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  margin: 0 0 16px;
+  text-wrap: balance;
+}
+.lead {
+  font-size: 17px;
+  line-height: 1.85;
+  color: var(--ink-2);
+  margin: 0;
+  max-width: 46em;
+}
+.meta {
+  margin: 18px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+  display: flex;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+}
+.prose > * {
+  max-width: 46em;
+}
+.prose > .wide,
+.prose > .table-wrap,
+.prose > figure,
+.prose > .compare,
+.prose > .cards,
+.prose > .points,
+.prose > .annot,
+.prose > .pin-list,
+.prose > .schematic,
+.prose > .proposal,
+.prose > .roadmap,
+.prose > pre {
+  max-width: none;
+}
+h2 {
+  font-size: 24px;
+  line-height: 1.4;
+  margin: 64px 0 18px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  text-wrap: balance;
+}
+.prose > h2:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+h3 {
+  font-size: 19px;
+  line-height: 1.45;
+  margin: 44px 0 12px;
+  text-wrap: balance;
+}
+h4 {
+  font-size: 16.5px;
+  line-height: 1.5;
+  margin: 32px 0 8px;
+}
+h5,
+h6 {
+  font-size: 15px;
+  margin: 24px 0 6px;
+  color: var(--ink-2);
+}
+p {
+  margin: 0 0 1.1em;
+}
+ul,
+ol {
+  margin: 0 0 1.2em;
+  padding-left: 1.5em;
+}
+li {
+  margin: 0.25em 0;
+}
+li > ul,
+li > ol {
+  margin: 0.25em 0 0.4em;
+}
+li > p {
+  margin: 0 0 0.6em;
+}
+strong {
+  font-weight: 700;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 48px 0;
+}
+blockquote {
+  margin: 0 0 1.2em;
+  padding: 2px 0 2px 18px;
+  border-left: 3px solid var(--line-2);
+  color: var(--ink-2);
+}
+blockquote > :last-child {
+  margin-bottom: 0;
+}
+code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--code-bg);
+  padding: 0.12em 0.38em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre {
+  background: #20242e;
+  color: #e8eaf0;
+  padding: 16px 18px;
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin: 0 0 1.4em;
+}
+pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+sup.fn-ref {
+  font-size: 0.72em;
+  line-height: 0;
+  margin-left: 1px;
+}
+sup.fn-ref a {
+  text-decoration: none;
+}
+.footnotes {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+.fn-back {
+  text-decoration: none;
+  margin-left: 4px;
+}
+
+/* ---- 表 ---- */
+.table-wrap {
+  overflow-x: auto;
+  margin: 0 0 1.6em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.65;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  min-width: 7em;
+}
+th {
+  background: #f4f2ec;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+td code {
+  font-size: 0.86em;
+}
+table.tight th,
+table.tight td {
+  padding: 8px 12px;
+  min-width: 0;
+}
+td.nowrap,
+th.nowrap {
+  white-space: nowrap;
+}
+
+/* ---- 札（状態・手間） ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  vertical-align: 1px;
+}
+.chip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.chip.has {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.chip.part {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.chip.part::before {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  border: 1px solid currentColor;
+}
+.chip.none {
+  color: var(--no);
+  background: var(--no-soft);
+}
+.chip.none::before {
+  background: transparent;
+  border: 1.5px solid currentColor;
+}
+.chip.plain {
+  color: var(--ink-2);
+  background: #efede7;
+}
+.chip.plain::before {
+  display: none;
+}
+.chip.accent {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.chip.accent::before {
+  display: none;
+}
+.pid {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.pid:hover {
+  background: #d9e2f9;
+}
+
+/* ---- 要点の札の並び ---- */
+.cards {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.8em;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  counter-reset: card;
+}
+.cards > li {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px 16px;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.cards.numbered > li {
+  counter-increment: card;
+}
+.cards.numbered > li::before {
+  content: counter(card);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.cards h3,
+.cards h4 {
+  font-size: 16px;
+  margin: 0 0 6px;
+  line-height: 1.5;
+}
+.cards p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.cards p + p {
+  margin-top: 0.6em;
+}
+
+/* ---- 図（画面の写し） ---- */
+figure {
+  margin: 0 0 1.8em;
+}
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+figcaption {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+  margin-top: 10px;
+  max-width: 52em;
+}
+.compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
+  margin: 0 0 1.8em;
+}
+.compare figure {
+  margin: 0;
+}
+.compare .tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-bottom: 8px;
+  background: #efede7;
+  color: var(--ink-2);
+}
+.compare .tag.after {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* ---- 要点（番号つきの行） ---- */
+.points {
+  list-style: none;
+  counter-reset: pt;
+  padding: 0;
+  margin: 0 0 1.8em;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.points > li {
+  counter-increment: pt;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 18px 22px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.points > li:last-child {
+  border-bottom: 0;
+}
+.points > li::before {
+  content: counter(pt);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+  grid-row: 1 / span 2;
+}
+.points h3 {
+  grid-column: 2;
+  margin: 0 0 4px;
+  font-size: 17px;
+  line-height: 1.55;
+}
+.points p {
+  grid-column: 2;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.8;
+  max-width: 52em;
+}
+
+/* ---- 番号つきの画面写し ---- */
+.annot {
+  position: relative;
+  margin: 16px 0 14px;
+}
+.annot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.96), 0 2px 8px rgba(28, 34, 48, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+.pin-list {
+  list-style: none;
+  counter-reset: pin;
+  padding: 0;
+  margin: 0 0 1.4em;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 6px 32px;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.pin-list > li {
+  counter-increment: pin;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 10px;
+  margin: 0;
+  color: var(--ink-2);
+}
+.pin-list > li::before {
+  content: counter(pin);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.pin-list b {
+  color: var(--ink);
+}
+
+/* ---- 画面の領域の模式図 ---- */
+.schematic {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 0 0 1.8em;
+}
+.schematic > h4 {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+}
+.schematic .frame {
+  display: grid;
+  gap: 3px;
+  background: var(--line-2);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.schematic .r {
+  background: #f6f4ef;
+  padding: 8px 10px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.schematic .r b {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  margin-bottom: 1px;
+}
+.schematic .r.new {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.schematic .r.new b {
+  color: var(--accent-ink);
+}
+.schematic .r.main {
+  background: #fff;
+}
+.schematic .legend {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.schematic .legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  border: 1px solid #b9c8f2;
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+.schematic .legend i.w {
+  background: #fff;
+  border-color: var(--line-2);
+  margin-left: 14px;
+}
+
+/* ---- 提案の箱 ---- */
+.proposal {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px 24px 8px;
+  margin: 0 0 20px;
+}
+.proposal > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+.proposal h3 {
+  margin: 0;
+  font-size: 18.5px;
+}
+.proposal .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.proposal p,
+.proposal ul,
+.proposal ol,
+.proposal dl {
+  max-width: 50em;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0 0 16px;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.facts dt {
+  font-weight: 600;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  padding-top: 2px;
+  white-space: nowrap;
+}
+.facts dd {
+  margin: 0;
+}
+.facts dd > ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+  .facts dd {
+    margin-bottom: 10px;
+  }
+}
+
+/* ---- 段階の並び ---- */
+.roadmap {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.8em;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+}
+.roadmap > li {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 16px 18px;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.roadmap h4 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+.roadmap .when {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin: 0 0 10px;
+}
+.roadmap ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+/* ---- 注記 ---- */
+.note {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  border-radius: 0 8px 8px 0;
+  padding: 14px 18px;
+  margin: 0 0 1.6em;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.note.caution {
+  border-left-color: var(--warn);
+}
+.note > :last-child {
+  margin-bottom: 0;
+}
+.note > strong:first-child,
+.note > p:first-child > strong:first-child {
+  color: var(--ink);
+}
+.small {
+  font-size: 13.5px;
+  color: var(--ink-3);
+  line-height: 1.7;
+}
+
+/* ---- 入口のページ ---- */
+.entry-cards {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 40px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+  max-width: none;
+}
+.entry-cards > li {
+  margin: 0;
+}
+.entry-cards a {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px 22px 20px;
+  text-decoration: none;
+  color: var(--ink);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.entry-cards a:hover {
+  border-color: #b9c8f2;
+  box-shadow: var(--shadow);
+}
+.entry-cards .n {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+}
+.entry-cards h2 {
+  border: 0;
+  padding: 0;
+  margin: 6px 0 8px;
+  font-size: 20px;
+}
+.entry-cards p {
+  margin: 0 0 14px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+.entry-cards .go {
+  margin-top: auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+footer.site-foot {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+  font-size: 13px;
+  color: var(--ink-3);
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  body {
+    font-size: 15.5px;
+  }
+  .layout,
+  .site-inner {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  h2 {
+    font-size: 21px;
+    margin-top: 48px;
+  }
+  .proposal {
+    padding: 18px 16px 4px;
+  }
+}
+
+@media print {
+  .site,
+  .toc {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+    font-size: 11pt;
+  }
+  .layout {
+    display: block;
+    padding: 0;
+    max-width: none;
+  }
+  a {
+    color: inherit;
+  }
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+  figure,
+  .proposal,
+  .cards > li,
+  tr {
+    break-inside: avoid;
+  }
+  .table-wrap {
+    overflow: visible;
+  }
+}
+
+/* ---- 調査レポートの該当の節 ---- */
+.refs {
+  display: block;
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+}
+.refs.inline {
+  display: inline;
+  margin: 0 0 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ---- 長い目次: 今いる章の小見出しだけを開く ---- */
+.toc.is-long li.lv3 {
+  display: none;
+}
+.toc.is-long li.lv3.is-open {
+  display: list-item;
+}
+
+/* ---- 日本語の折り返し: 見出し・目次・表の中は、文節の切れ目で折る（対応していないブラウザでは通常の折り返し） ---- */
+h1,
+h2,
+h3,
+.toc a,
+.card p,
+.roadmap li,
+.roadmap p,
+.pin-list li,
+td,
+th {
+  word-break: auto-phrase;
+}
+.tight td:first-child {
+  min-width: 11em;
+}
+
+/* ---- 狭い幅: 上の帯は送ると隠れる（3 段になって本文を覆うため）。目次は畳んで出す ---- */
+@media (max-width: 720px) {
+  .site {
+    position: static;
+  }
+}
+@media (max-width: 1119px) {
+  .toc details[open] summary {
+    margin-bottom: 8px;
+  }
+  .toc details:not([open]) summary {
+    margin: 0;
+  }
+}
+
+/* ---- 狭い幅の照合表: 1 列目（番号と名前）も折り返して、中身の列に幅を回す ---- */
+@media (max-width: 900px) {
+  .tight td.nowrap:first-child {
+    white-space: normal;
+  }
+  .tight td:first-child {
+    min-width: 9em;
+  }
+}
+
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="site-inner">
+    <a class="site-name" href="index.html">IDE と UI ビルダーの画面設計パターン</a>
+    <nav class="site-nav" aria-label="成果物"><a href="research-report.html" aria-current="page"><span class="num" aria-hidden="true">1</span>調査レポート</a><a href="pattern-sample.html"><span class="num" aria-hidden="true">2</span>パターンのサンプル</a><a href="application-report.html"><span class="num" aria-hidden="true">3</span>適用レポート</a><a href="slides.html"><span class="num" aria-hidden="true">4</span>スライド</a></nav>
+  </div>
+</header>
+<div class="layout has-toc">
+<nav class="toc" aria-label="目次"><details open><summary>目次</summary><ol><li class="lv2"><a href="#h1" title="製品の系統ごとの違い：画面の割り方は似ていて、何を「正本」として直すかが違う">製品の系統ごとの違い</a></li><li class="lv3"><a href="#h2">IDE どうしの差は、置き場所の自由度と保存の考え方にある</a></li><li class="lv3"><a href="#h3">GUI デザイナーは、画面を直す型とコードを直す型に分かれた</a></li><li class="lv3"><a href="#h4">アプリビルダーの差は、共通の骨組みの外に出る</a></li><li class="lv3"><a href="#h5">自由配置のキャンバスを持たない構成に近い製品</a></li><li class="lv3"><a href="#h6">図の道具は、正本の置き方で 3 つに分かれる</a></li><li class="lv3"><a href="#h7">参考にするソースコードの利用条件</a></li><li class="lv2"><a href="#h8" title="外枠とレイアウト：左に構造、中央に結果、右に選択の設定へ収束した">外枠とレイアウト</a></li><li class="lv3"><a href="#h9">役割で割る面（構造・結果・設定・診断）</a></li><li class="lv3"><a href="#h10">選択に追従する右パネルと、何も選んでいないときの中身</a></li><li class="lv3"><a href="#h11">固定して幅を変えられるパネル（浮かせる案の巻き戻し）</a></li><li class="lv3"><a href="#h12">アイコン列で左の面を切り替える</a></li><li class="lv3"><a href="#h13">下のパネルと Status Bar</a></li><li class="lv3"><a href="#h14">コードと画面の並置</a></li><li class="lv3"><a href="#h15">自由なドッキングと、既定へ戻す操作</a></li><li class="lv3"><a href="#h16">配置の記憶と、周辺を隠すモード</a></li><li class="lv2"><a href="#h17" title="移動とコマンド：名前で引く 1 つの入口と、いつでも戻れる道を用意する">移動とコマンド</a></li><li class="lv3"><a href="#h18">コマンドパレット</a></li><li class="lv3"><a href="#h19">対象と操作を 1 つの窓で引く</a></li><li class="lv3"><a href="#h20">横断検索と、使われている所の逆引き</a></li><li class="lv3"><a href="#h21">パンくず</a></li><li class="lv3"><a href="#h22">位置の履歴（戻る・進む）</a></li><li class="lv3"><a href="#h23">タブと、仮に開くタブ</a></li><li class="lv3"><a href="#h24">ショートカットの見せ方と、右クリックの範囲</a></li><li class="lv2"><a href="#h25" title="構造の編集と部品の追加：木を、選ぶ場所から組み替える場所にする">構造の編集と部品の追加</a></li><li class="lv3"><a href="#h26">部品の木（選択の同期と、見えない部品の選択）</a></li><li class="lv3"><a href="#h27">木のキー操作</a></li><li class="lv3"><a href="#h28">ドラッグの着地点の表示と、意図しない入れ子</a></li><li class="lv3"><a href="#h29">包む・外す・変換する</a></li><li class="lv3"><a href="#h30">部品を足す入口</a></li><li class="lv3"><a href="#h31">入れられる場所の制約を、部品の側に持たせる</a></li><li class="lv3"><a href="#h32">まとめて置く塊と、まとめて直す選択</a></li><li class="lv3"><a href="#h33">配置の決め方（自由配置・固定グリッド・構造まかせ）</a></li><li class="lv2"><a href="#h34" title="プロパティと式の編集：値の出どころと、式の結果をその場で見せる">プロパティと式の編集</a></li><li class="lv3"><a href="#h35">区分けと段階的開示</a></li><li class="lv3"><a href="#h36">値の出どころの印と「既定に戻す」</a></li><li class="lv3"><a href="#h37">値と式を切り替える欄</a></li><li class="lv3"><a href="#h38">評価した結果を、欄のそばに出す</a></li><li class="lv3"><a href="#h39">候補から組む（ピッカー、ドラッグ、パスのコピー）</a></li><li class="lv3"><a href="#h40">イベントの動作をフォームで組む</a></li><li class="lv3"><a href="#h41">条件で変える設定と、消さずに止めるスイッチ</a></li><li class="lv3"><a href="#h42">欄の検索と、フォームと JSON の行き来</a></li><li class="lv2"><a href="#h43" title="フィードバックと検証：同じ問題を複数の場所に出し、どこからでも発生源へ飛ばす">フィードバックと検証</a></li><li class="lv3"><a href="#h44">1 つの問題を、近さの違う複数の場所に出す</a></li><li class="lv3"><a href="#h45">問題の一覧から発生源へ飛ぶ</a></li><li class="lv3"><a href="#h46">実行の記録を集める下のパネル</a></li><li class="lv3"><a href="#h47">何が来て、何を期待したかを書く文面</a></li><li class="lv3"><a href="#h48">その場で直す（修正の候補）</a></li><li class="lv3"><a href="#h49">いつ検証するか</a></li><li class="lv3"><a href="#h50">「正しくない」と「まだ反映していない」を分ける</a></li><li class="lv3"><a href="#h51">割り込む強さを段階で選ぶ</a></li><li class="lv2"><a href="#h52" title="プレビューと実行：別の場所で開くか、同じ面で「選ぶ」と「動かす」を切り替えるか">プレビューと実行</a></li><li class="lv3"><a href="#h53">編集とプレビューの置き方</a></li><li class="lv3"><a href="#h54">同じ面で「選ぶ」と「動かす」を切り替える</a></li><li class="lv3"><a href="#h55">今のモードを、2 つ以上の合図で示す</a></li><li class="lv3"><a href="#h56">条件だけを変えて見る</a></li><li class="lv3"><a href="#h57">複数の条件を並べて比べる</a></li><li class="lv3"><a href="#h58">設計用のサンプルデータ</a></li><li class="lv3"><a href="#h59">表示に失敗したときの戻り道</a></li><li class="lv3"><a href="#h60">プレビューから定義へ飛ぶ</a></li><li class="lv2"><a href="#h61" title="履歴と保存：保存を意識させないなら、戻る手段を厚くする">履歴と保存</a></li><li class="lv3"><a href="#h62">自動保存と、その状態の表示</a></li><li class="lv3"><a href="#h63">確かめるより、元に戻せるようにする</a></li><li class="lv3"><a href="#h64">文章つきの履歴点と復元</a></li><li class="lv3"><a href="#h65">変更を差分で見せ、確かめてから当てる</a></li><li class="lv2"><a href="#h66" title="導入と空の状態：説明を読ませるより、空の面に次の一手を置く">導入と空の状態</a></li><li class="lv3"><a href="#h67">空の面に、理由と次の一手を書く</a></li><li class="lv3"><a href="#h68">始め方の選択肢と、最初から入っている中身</a></li><li class="lv3"><a href="#h69">データの定義から画面を生やす</a></li><li class="lv3"><a href="#h70">その場で教える（ヒント、チェックリスト、ツアー）</a></li><li class="lv3"><a href="#h71">未完成のまま置ける場所</a></li><li class="lv3"><a href="#h72">AI との対話を入口にする</a></li><li class="lv2"><a href="#h73" title="図とデータのビュー：図を隠さずに直し、手で整えた配置を壊さない">図とデータのビュー</a></li><li class="lv3"><a href="#h74">図を見せたまま直す設定の面</a></li><li class="lv3"><a href="#h75">ノードを足す 3 つの入口</a></li><li class="lv3"><a href="#h76">線を結ぶ 2 つの手（ドラッグと、順に押す）</a></li><li class="lv3"><a href="#h77">線の上に要約を出す</a></li><li class="lv3"><a href="#h78">整列と、手で整えた配置の保護</a></li><li class="lv3"><a href="#h79">大きな図を見渡す</a></li><li class="lv3"><a href="#h80">動いている状態を図に重ねる</a></li><li class="lv3"><a href="#h81">図の検証</a></li><li class="lv3"><a href="#h82">表のセルのキー操作</a></li><li class="lv3"><a href="#h83">変更をいつ確定するか</a></li><li class="lv3"><a href="#h84">空のセルのラベルと、黙って失敗しない検証</a></li><li class="lv3"><a href="#h85">図と表を行き来する入口</a></li><li class="lv2"><a href="#h86" title="2023〜2026 年の変化：作業面を削った刷新は押し戻され、「戻す設定」が定着した">2023〜2026 年の変化</a></li><li class="lv3"><a href="#h87">見た目の刷新への不満は、密度・識別・コントラストの 3 つに集まる</a></li><li class="lv3"><a href="#h88">「AI を主、手の編集を従」にしたとき、失われたもの</a></li><li class="lv3"><a href="#h89">視覚デザイナーは、新しい UI フレームワークには付かなくなった</a></li><li class="lv3"><a href="#h90">反発を抑えた進め方</a></li><li class="lv2"><a href="#h91" title="なぜ効くか：根拠が厚いのは「状態を見せること」と「結線の難しさ」">なぜ効くか</a></li><li class="lv3"><a href="#h92">状態を見せると、操作と結果の隔たりが縮む</a></li><li class="lv3"><a href="#h93">難所は配置ではなく、イベントとデータの結線にある</a></li><li class="lv3"><a href="#h94">選んでから命じる形は、モードを増やさない</a></li><li class="lv3"><a href="#h95">隠すのは 2 段まで、場所は動かさない</a></li><li class="lv3"><a href="#h96">キーボードと読み上げには、従うべき規約がある</a></li><li class="lv3"><a href="#h97">根拠が薄いところ</a></li><li class="lv2"><a href="#h98" title="対象エディタへの採否：三分割と木と式の評価値を採り、ドッキングと自由配置は採らない">対象エディタへの採否</a></li><li class="lv3"><a href="#h99">手をつける順は、根拠の厚さと今の作りへの近さで決める</a></li><li class="lv3"><a href="#h100">採らない判断の、強い根拠</a></li><li class="lv3"><a href="#h101">判断が割れるところ</a></li><li class="lv2"><a href="#h102" title="使える React の部品：足りないのはメニュー・ショートカット・式の入力・ドラッグの 4 層">使える React の部品</a></li><li class="lv3"><a href="#h103">部品より先に、操作の登録簿を作る</a></li><li class="lv3"><a href="#h104">式の入力は、いちばん手がかかり、いちばん返ってくる</a></li><li class="lv3"><a href="#h105">丸ごと採れる参照実装は無いが、分け方の手本はある</a></li><li class="lv2"><a href="#h106">確度と、調べきれなかったこと</a></li><li class="lv2"><a href="#h107">結論</a></li></ol></details></nav>
+<main>
+<article>
+<header class="doc-head">
+<p class="kicker">1 ／ 調査レポート</p>
+<h1>画面は三分割に収束し、差は式と結線の見せ方に出る</h1>
+<p class="lead">VS Code などの IDE、ローコードの UI ビルダー、デザインツール、図と表のエディタを公開の文書で調べ、画面設計のパターンを 9 つの領域に分けてまとめました。系統ごとの違い、4 年間の変化、今のエディタでの採否、実装に使える React の部品も扱います。</p>
+<p class="meta"><span>2027 年 1 月 2 日</span><span>本文 約 4.6 万字</span><span>出典は本文中のリンク</span></p>
+</header>
+<div class="prose">
+<p>IDE、GUI デザイナー、ローコードのアプリビルダー、ページビルダー、図と表のエディタは、ほぼ同じ画面に行き着いています。左に構造、中央に結果、右に選んだものの設定、下に診断です。<strong>差がつくのは割り付けではなく、式を評価したら何になるか、値がどこから来たか、誤りがどこで起きたかを、その場で見せられるかどうか</strong>です。研究の上でも、ローコードの開発者が最も答えを得られていない話題は、部品の配置ではなくイベントの扱いでした。2023〜2026 年の刷新では、作業面や密度を削った変更が押し戻され、AI との対話を主役にして直接の編集を外した製品が強い反発を受けています。部品の木とプロパティで画面を組む作りは、この流れの中で不利ではありません。座標で置くデザイナーのほうが、新しい UI フレームワークから消えつつあるからです。<strong>最初に足すべきものは、式の欄の下に出す評価した値、対象と操作を 1 つの窓で引くコマンドパレット、木の複製・変換と使われている所の逆引き</strong>です。自由なドッキング、自由配置のキャンバス、実行中に編集を止めるモードは、採らないことを勧めます。</p>
+<p>本文の中心は 9 つの領域の節で、それぞれのパターンについて、何を解決するか、どの製品にどう現れるか、引き換えや不満は何かを書きます。その後に、4 年間の変化、効く理由、対象のエディタでの採否、使える React の部品が続きます。根拠の強さは印で区別しました。〔要約〕は検索結果などの要約を通して確かめ、原文を直接は読めていないもの、〔第三者〕は報道や利用者の投稿だけが根拠のもの（「声」「要望」と書いた箇所も、出典は投稿です）、〔推論〕は複数の事実からの筆者の読みです。調べた時点は 2027 年 1 月 2 日で、VS Code は 1.151 を基準にしています。</p>
+<h2 id="h1">製品の系統ごとの違い：画面の割り方は似ていて、何を「正本」として直すかが違う</h2>
+<p>5 つの系統は、外から見た画面の割り方ではもうほとんど区別できません。違いは、利用者の操作が最終的に何を書き換えるのかと、その結果どこに手間をかけてきたのかに出ます。どの系統から何を借りるかは、この違いで決まります。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="表"><table><thead><tr><th>系統</th><th>直しているもの（正本）</th><th>いちばん進んでいる所</th><th>手薄な所</th></tr></thead><tbody>
+<tr><td>IDE（VS Code・Visual Studio・JetBrains）</td><td>文字で書いたファイル</td><td>移動と検索、問題の一覧、履歴</td><td>選んだものの設定を出す汎用の面（Visual Studio の Properties window を除く）</td></tr>
+<tr><td>IDE 内蔵の GUI デザイナー</td><td>画面の定義ファイル、または画面を書いたコード</td><td>変更済みの値の印、条件を変えて並べるプレビュー</td><td>表示できなくなったときの復旧、手で直した定義との両立</td></tr>
+<tr><td>ローコードのアプリビルダー</td><td>製品の中のアプリ定義</td><td>式の評価値、イベントの組み立て、データからの画面生成</td><td>使用箇所の逆引き、横断検索、差分（製品による差が大きい）</td></tr>
+<tr><td>デザインツールとページビルダー</td><td>製品の中の文書（要素とスタイル）</td><td>木のキー操作、値の出どころの表示、複数の画面幅</td><td>実データと動作の結び付け</td></tr>
+<tr><td>フロー・ER・データ表のエディタ</td><td>図の定義、スキーマ、レコード</td><td>実行の重ね表示、差分のレビュー、セルのキー操作</td><td>入力の検証、線の見やすさ</td></tr>
+</tbody></table></div>
+<p>表は、各節で示す個別の事実をまとめたもので、系統どうしの優劣は推論です。</p>
+<h3 id="h2">IDE どうしの差は、置き場所の自由度と保存の考え方にある</h3>
+<p>自由度は Visual Studio、JetBrains、VS Code の順に下がります。Visual Studio はどこにでも付けられて配置に名前を付けられ（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/customizing-window-layouts-in-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）、JetBrains は左・右・下の枠に出し入れし（<a href="https://plugins.jetbrains.com/docs/intellij/tool-window.html" target="_blank" rel="noopener noreferrer">IntelliJ Platform</a>）、VS Code は 6 つの領域が決まっています（<a href="https://code.visualstudio.com/docs/getstarted/userinterface" target="_blank" rel="noopener noreferrer">VS Code</a>）。自由なほど学ぶことも増える、という引き換えです〔推論〕。保存では、Visual Studio が明示の保存と未保存の印を、JetBrains が自動保存を前提にしています（「履歴と保存」の節）。<strong>選んだ部品の属性を表で直す面は、3 社の中では Visual Studio の Properties window だけが標準で備えます</strong>〔推論〕（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/properties-window?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。プロパティパネルの手本は、IDE の本体より内蔵デザイナーとページビルダーの側にあります。</p>
+<h3 id="h3">GUI デザイナーは、画面を直す型とコードを直す型に分かれた</h3>
+<p>Android Studio の Layout Editor、Xcode の Interface Builder、Qt の 2 製品、Visual Studio の WinForms と XAML は、画面の上で直して定義ファイルに書き戻す型です。Compose・SwiftUI・Flutter の道具は、コードだけが正本で、隣のプレビューに即座に映します。後者は部品の木を実行中のアプリの調査用に回し、構造の編集は「選んだ部品を包む」といったコードの操作で代えます（<a href="https://docs.flutter.dev/tools/android-studio" target="_blank" rel="noopener noreferrer">Flutter</a>）。前者の弱みは、コードの不備がそのままデザイナーの表示の失敗になること（<a href="https://learn.microsoft.com/en-us/dotnet/desktop/winforms/controls-design/designer-errors" target="_blank" rel="noopener noreferrer">Microsoft</a>）と、機械が書いた定義の差分が読みにくく、衝突を直しにくいことでした〔第三者〕（<a href="https://blog.logrocket.com/storyboard-vs-programmatically-ios-ui-design" target="_blank" rel="noopener noreferrer">LogRocket</a>）。<strong>定義を部品の木として持ち、そこから画面を描く作りなら、両方の弱みを避けられます</strong>〔推論〕。</p>
+<h3 id="h4">アプリビルダーの差は、共通の骨組みの外に出る</h3>
+<p>従来型の 6 製品（Appsmith、Retool の従来型、ToolJet、Budibase、Lowcoder、UI Bakery）は、木からの選択、右の設定、<code>{{ }}</code> の式、イベントの組み立て、状態の表示、プレビューをほぼ全部持っていました。差が出るのは、その先です。式の評価値・エラーからの移動・lint は Appsmith（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/components/editorComponents/CodeEditor/EvaluatedValuePopup.tsx" target="_blank" rel="noopener noreferrer">ソース</a>）、横断検索と逆引き・公開した版の差分は Retool（<a href="https://docs.retool.com/apps/concepts/ide" target="_blank" rel="noopener noreferrer">Retool</a>）、データを起点に画面を作る流れは Budibase（<a href="https://docs.budibase.com/docs/screens" target="_blank" rel="noopener noreferrer">Budibase</a>）、2 つの版を並べて見比べる差分は ToolJet（<a href="https://blog.tooljet.com/introducing-tooljet-4-0/" target="_blank" rel="noopener noreferrer">ToolJet</a>）が手本になります。Retool の新しい AI ビルダーは式もイベントの欄も持たず、React のコードを対話で書きます（<a href="https://docs.retool.com/build/apps/concepts/classic-app-comparison" target="_blank" rel="noopener noreferrer">Retool</a>）。</p>
+<h3 id="h5">自由配置のキャンバスを持たない構成に近い製品</h3>
+<p>デザインツールのうち、対象のエディタと同じく「左に木、中央に実寸の 1 画面、右に設定」で組み立てるのは Webstudio、Builder.io の Visual Editor、Plasmic の focus mode、Bubble、FlutterFlow です〔推論〕（<a href="https://docs.webstudio.is/university/foundations/anatomy-of-the-webstudio-builder.md" target="_blank" rel="noopener noreferrer">Webstudio</a>、<a href="https://www.builder.io/c/docs/ui-ve-tour" target="_blank" rel="noopener noreferrer">Builder.io</a>、<a href="https://docs.plasmic.app/learn/focus-mode" target="_blank" rel="noopener noreferrer">Plasmic</a>、<a href="https://docs.flutterflow.io/flutterflow-ui/builder.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。<strong>Plasmic は 2023 年 5 月に、複数の画面を並べる形から 1 画面に集中する形へ既定を変えました</strong>。条件や動きが増えると、画面を並べるやり方はかえって混乱を招く、という理由です（<a href="https://plasmic.substack.com/p/introducing-new-simplified-canvas" target="_blank" rel="noopener noreferrer">Plasmic</a>）。Figma や Penpot から借りるべきなのは、配置の仕組みではなく、木のキー操作と値の見せ方です〔推論〕。</p>
+<h3 id="h6">図の道具は、正本の置き方で 3 つに分かれる</h3>
+<p>ER の道具は、コードが先のもの（dbdiagram）、図が先のもの（DrawSQL・drawDB・MySQL Workbench・pgModeler）、既にあるデータベースを映すもの（DBeaver・Supabase）に分かれます（<a href="https://docs.dbdiagram.io/basic-editing-experience" target="_blank" rel="noopener noreferrer">dbdiagram</a>、<a href="https://github.com/drawdb-io/docs/blob/main/docs/create-diagram.mdx" target="_blank" rel="noopener noreferrer">drawDB</a>、<a href="https://dbeaver.com/docs/dbeaver/ER-Diagrams/" target="_blank" rel="noopener noreferrer">DBeaver</a>）。対象のエディタは図が先の型で、しかも同じ定義を画面の部品からも参照する点が、どの ER の道具とも違います〔推論〕。表の道具は、セルのキー操作がほぼ共通で、違うのは変更をいつ確定するかでした。</p>
+<h3 id="h7">参考にするソースコードの利用条件</h3>
+<p>ソースが公開されていても、条件は製品ごとに大きく違います。写すことまで考えるなら、<strong>Apache-2.0 の Appsmith と Supabase、MIT の React Flow が扱いやすく</strong>、ToolJet・Lowcoder・drawDB は AGPL-3.0、Budibase は全体として GPLv3 です（<a href="https://github.com/appsmithorg/appsmith" target="_blank" rel="noopener noreferrer">Appsmith</a>、<a href="https://github.com/supabase/supabase" target="_blank" rel="noopener noreferrer">Supabase</a>、<a href="https://github.com/xyflow/xyflow" target="_blank" rel="noopener noreferrer">xyflow</a>、<a href="https://github.com/ToolJet/ToolJet" target="_blank" rel="noopener noreferrer">ToolJet</a>、<a href="https://github.com/lowcoder-org/lowcoder" target="_blank" rel="noopener noreferrer">Lowcoder</a>、<a href="https://github.com/drawdb-io/drawdb" target="_blank" rel="noopener noreferrer">drawDB</a>、<a href="https://github.com/Budibase/budibase/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">Budibase</a>）。n8n と NocoDB の Sustainable Use License は、ソースは読めますがオープンソースの条件を満たしません（<a href="https://github.com/n8n-io/n8n/blob/master/LICENSE.md" target="_blank" rel="noopener noreferrer">n8n</a>、<a href="https://github.com/nocodb/nocodb/blob/develop/LICENSE.md" target="_blank" rel="noopener noreferrer">NocoDB</a>）。法的な助言ではないので、写す前に原文を確かめてください。</p>
+<h2 id="h8">外枠とレイアウト：左に構造、中央に結果、右に選択の設定へ収束した</h2>
+<p>画面を役割で割り、同じ役割をいつも同じ面に置く。ここまでは全系統が一致しています。意見が割れるのは、その面を利用者がどこまで動かせるかです。自由に動かせる製品ほど、崩れた配置を既定へ戻す操作を必ず添えています。</p>
+<h3 id="h9">役割で割る面（構造・結果・設定・診断）</h3>
+<p>解決するのは、「どこを見れば何があるか」を作業のたびに探し直す手間です。ドラッグ＆ドロップ型のローコード 5 製品、つまり Appsmith、Retool の従来型、ToolJet、Lowcoder、UI Bakery は、<strong>左にナビとツリー、中央にキャンバス、右にプロパティ、下にクエリかデバッグ、上に保存状態・プレビュー・公開</strong>という割り付けに行き着きました（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>、<a href="https://docs.retool.com/apps/concepts/ide" target="_blank" rel="noopener noreferrer">Retool</a>、<a href="https://docs.tooljet.com/docs/app-builder/overview" target="_blank" rel="noopener noreferrer">ToolJet</a>、<a href="https://docs.lowcoder.cloud/lowcoder-documentation/build-applications/app-editor" target="_blank" rel="noopener noreferrer">Lowcoder</a>、<a href="https://docs.uibakery.io/starter-guide/interface" target="_blank" rel="noopener noreferrer">UI Bakery</a>）。Appsmith には IDE 全体の説明文書が無いため、画面の文言とリリースノートからの再構成です。IDE に内蔵された従来型のデザイナー 6 種（Android Studio の Layout Editor、Xcode の Interface Builder、Qt Widgets Designer、Qt Design Studio、Visual Studio の WinForms と XAML）も、パレット・構造ツリー・デザイン面・プロパティ・デザイン面のツールバーの 5 要素でそろっています（<a href="https://developer.android.com/studio/views/layout-editor" target="_blank" rel="noopener noreferrer">Android Studio</a>、<a href="https://learn.microsoft.com/en-us/visualstudio/ide/reference/toolbox?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。</p>
+<p>木を主役にした Budibase も形は同じで、左に Screens と Components、右に選んだ部品の設定を置き、データは別のセクションに分けます（<a href="https://docs.budibase.com/docs/quickstart" target="_blank" rel="noopener noreferrer">Budibase</a>）。<strong>2023 年 8 月の v2.10 で、画面の一覧と部品の木を 1 つのビューにまとめました</strong>（<a href="https://budibase.com/blog/updates/2023/august/" target="_blank" rel="noopener noreferrer">Budibase blog</a>）。例外は NocoBase で、別のエディタを持たず、動いている画面の上で編集モードを切り替えて直します（<a href="https://nocode.docs.nocobase.com/interface-builder/" target="_blank" rel="noopener noreferrer">NocoBase</a>）。引き換えは中央の狭さと、並べ替えたときの反発です。Retool が 2023 年に部品の一覧を右から左へ移したときは、理由がわからない、押す場所と回数が変わった、という声がコミュニティに並びました（<a href="https://community.retool.com/t/what-has-happened-to-the-development-screens-for-retool/24474" target="_blank" rel="noopener noreferrer">Retool community</a>）。</p>
+<h3 id="h10">選択に追従する右パネルと、何も選んでいないときの中身</h3>
+<p>右の面は、選んだものの詳細を出し、選択が変わると自動で差し替わります。Apple は inspector をそういうものと定義しています（<a href="https://developer.apple.com/design/human-interface-guidelines/panels" target="_blank" rel="noopener noreferrer">Apple HIG: Panels</a>）。問題は、何も選んでいないときに何を出すかです。Retool は <strong>「選択したときだけ Inspector を出す」案を試し、唐突に感じる（&quot;felt jarring&quot;）として退け</strong>、無選択のときはアプリ全体の設定を出す App Inspector にしました（<a href="https://retool.com/blog/reimagining-the-retool-ide" target="_blank" rel="noopener noreferrer">Retool blog</a>、<a href="https://docs.retool.com/apps/concepts/ide" target="_blank" rel="noopener noreferrer">Retool docs</a>）。UI Bakery も無選択のときはページの設定を出します（<a href="https://docs.uibakery.io/starter-guide/interface" target="_blank" rel="noopener noreferrer">UI Bakery</a>）。反対に Figma の Minimize UI は、左右を畳んでおき、選択している間だけ右パネルを開きます（<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">Figma blog</a>）。Figma のほうは利用者が自分で選ぶ省スペースの状態であって、既定ではありません。</p>
+<h3 id="h11">固定して幅を変えられるパネル（浮かせる案の巻き戻し）</h3>
+<p>中央を広く見せる手として、パネルをキャンバスの上に浮かせる案があります。Figma は 2024 年 6 月の UI3 ベータでこれを採り、<strong>同年 10 月に、固定して幅を変えられる形へ戻しました</strong>。1 日の長い時間を Figma で過ごす人の妨げになった、というのが Figma 自身の説明です。窮屈に見え、隙間からデザインがのぞき、ルーラーも使いにくくなりました（<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">Figma blog</a>、<a href="https://forum.figma.com/suggest-a-feature-11/launched-fixed-panels-are-back-23789" target="_blank" rel="noopener noreferrer">Figma Forum</a>）。同じ時期に、ラベルを削って軽く見せる案もアクセシビリティを損なうとして捨て、ラベルの表示は利用者が選ぶ設定になりました（<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">Figma blog</a>）。Bubble も、ドラッグできるポップアップだった property editor を画面の右に固定しています（<a href="https://manual.bubble.io/help-guides/getting-started/navigating-the-bubble-editor/tabs-and-sections/property-editor-beta/property-editor" target="_blank" rel="noopener noreferrer">Bubble manual</a>）。</p>
+<h3 id="h12">アイコン列で左の面を切り替える</h3>
+<p>道具が増えたとき、左の面を 1 枚のまま、縦のアイコン列で中身を差し替えるやり方です。VS Code の Activity Bar が代表で、選んでいる項目をもう一度押すと面が閉じ、ホバーで名前とショートカットが出ます（<a href="https://code.visualstudio.com/api/ux-guidelines/activity-bar" target="_blank" rel="noopener noreferrer">VS Code UX Guidelines</a>）。Appsmith は 2023 年 11 月の v1.9.47 で、移動用の Sidebar を足し（<a href="https://github.com/appsmithorg/appsmith/releases/tag/v1.9.47" target="_blank" rel="noopener noreferrer">Appsmith v1.9.47</a>）、Webstudio は 1 文字のキーで各パネルを開けます（<a href="https://docs.webstudio.is/university/foundations/anatomy-of-the-webstudio-builder.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。JetBrains の stripe は少し違い、スロットごとに独立した開閉ボタンなので、木とインスペクタと横長の一覧を同時に出せます（<a href="https://www.jetbrains.com/help/idea/new-ui.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。</p>
+<p>不満は 2 つに集中します。1 つは横幅で、Figma が 2026 年初めに展開した navigation bar には「常に約 60px を奪う」という投稿が付き、<strong>2026 年 7 月の時点でも隠す手段はありません</strong>（<a href="https://forum.figma.com/share-your-feedback-26/figma-your-new-left-hand-menu-panel-is-a-disaster-7th-jan-2026-49352" target="_blank" rel="noopener noreferrer">Forum 2026-01</a>、<a href="https://forum.figma.com/report-a-problem-6/how-do-you-hide-the-new-leftmost-sidebar-55802" target="_blank" rel="noopener noreferrer">Forum 2026-07</a>）。もう 1 つは名前の無いアイコンです。JetBrains は new UI で最大の論争になったのが tool window のボタンのアイコンだったと認め、名前を出す設定を足しました〔要約〕（<a href="https://blog.jetbrains.com/idea/2024/10/bridging-the-gap-between-the-classic-and-new-uis/" target="_blank" rel="noopener noreferrer">JetBrains blog</a>）。</p>
+<h3 id="h13">下のパネルと Status Bar</h3>
+<p>横に長いもの、たまに見るものを下に置き、いちばん下の 1 行を状態の定位置にします。VS Code の指針は、Panel には横幅が役立つ補助的な view を置き、<strong>常に見えている必要があるものは置かない</strong>（利用者はよく畳むから）としています（<a href="https://code.visualstudio.com/api/ux-guidelines/panel" target="_blank" rel="noopener noreferrer">UX Guidelines: Panel</a>）。Status Bar は、<strong>左がワークスペース全体に関わるもの（状態、問題、同期）、右が今のファイルなど文脈のもの</strong>という割り方で、件数を押せば問題の一覧が開く入口も兼ねます（<a href="https://code.visualstudio.com/api/ux-guidelines/status-bar" target="_blank" rel="noopener noreferrer">UX Guidelines: Status Bar</a>）。JetBrains の指針も、縦長の面は木に、横長の面は表や一覧と詳細の組に向くとしています（<a href="https://plugins.jetbrains.com/docs/intellij/tool-window.html" target="_blank" rel="noopener noreferrer">IntelliJ Platform UI Guidelines</a>）。ローコードでは、Appsmith の下の Debugger が Linter・Response・Headers・Logs・State のタブを持ち（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）、Retool も Canvas・Navbar・Left panel・Inspector と並ぶ領域として Status bar を置いています（<a href="https://docs.retool.com/apps/concepts/ide" target="_blank" rel="noopener noreferrer">Retool docs</a>）。</p>
+<h3 id="h14">コードと画面の並置</h3>
+<p>1 つの面に全部を詰めると、ロジックと見た目を往復するたびに文脈が切れます。Retool は 2023 年 8 月に、Appsmith は 2024 年に、タブと左右分割を入れました。理由は両社とも文脈の切り替えを減らすことで、Retool は以前のエディタが手に負えなくなっていた（&quot;increasingly unwieldy&quot;）と書いています（<a href="https://retool.com/blog/reimagining-the-retool-ide" target="_blank" rel="noopener noreferrer">Retool blog</a>、<a href="https://www.appsmith.com/blog/deploy-announcements" target="_blank" rel="noopener noreferrer">Appsmith blog</a>）。並べると次の不足が見えてきます。Appsmith には、右パネルとも並べたい、ワイド画面では 3〜4 列ほしい、という要望が残っています（<a href="https://github.com/appsmithorg/appsmith/issues/36351" target="_blank" rel="noopener noreferrer">Issue #36351</a>）。</p>
+<h3 id="h15">自由なドッキングと、既定へ戻す操作</h3>
+<p>道具が数十あり、作業によって要る組み合わせが変わる製品の解です。Visual Studio の tool window はどの辺にも IDE の外にも置け、<strong>配置に名前を付けて 10 個まで保存でき</strong>、Reset Window Layout で既定へ戻せます（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/customizing-window-layouts-in-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。JetBrains は左・右・下の決まったスロットに絞り、消せない Default layout を残しました（<a href="https://www.jetbrains.com/help/idea/tool-window-layouts.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。VS Code で動かせるのは view と editor だけで、ドラッグには必ずコマンドとメニューの代わりがあり、Reset Location と対になっています（<a href="https://code.visualstudio.com/docs/configure/custom-layout" target="_blank" rel="noopener noreferrer">VS Code</a>）。Node-RED も 2026 年 6 月の 5.0 で、サイドバーを左右・上下の区画へ動かせるようにしました。以前の右サイドバーは、何でも入れる場所になり、しかも 1 度に 1 つしか見られなかったからです（<a href="https://nodered.org/blog/2026/06/09/version-5-0-released" target="_blank" rel="noopener noreferrer">Node-RED 5.0</a>、<a href="https://nodered.org/blog/2025/12/03/node-red-roadmap-to-5" target="_blank" rel="noopener noreferrer">roadmap</a>）。引き換えは、配置が崩れること自体が新しい困りごとになる点です。Visual Studio では、複数モニター用の配置を 1 画面で開くと、浮かせた窓が本体の後ろに隠れます（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/customizing-window-layouts-in-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。</p>
+<h3 id="h16">配置の記憶と、周辺を隠すモード</h3>
+<p>閉じたときと同じ状態で開けば、利用者は配置を作り直さずに済みます。VS Code は保存の操作なしで覚え、ソースを読むと、何が見えているかは作業フォルダごと、幅や高さは利用者のプロファイルごとに分けています（<a href="https://github.com/microsoft/vscode/blob/c4648a5720ccc97447ee1d12966883571e9cb047/src/vs/workbench/browser/layout.ts#L3988-L4042" target="_blank" rel="noopener noreferrer">layout.ts</a>）。一時的に中央だけにする操作も定番です。VS Code の Zen Mode（抜けるのは Esc 2 回）、Webstudio の Hide UI、Stately の focus mode がそれにあたります（<a href="https://code.visualstudio.com/docs/editing/getting-started/userinterface" target="_blank" rel="noopener noreferrer">VS Code</a>、<a href="https://docs.webstudio.is/university/foundations/anatomy-of-the-webstudio-builder.md" target="_blank" rel="noopener noreferrer">Webstudio</a>、<a href="https://stately.ai/docs/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Stately</a>）。逆に、モードで配置ごと切り替える設計は評判が良くありません。Visual Studio は編集・デバッグ・全画面などで別々に配置を覚えていましたが、2010 年の公式記事のコメント欄には、デバッグのたびに配置が変わる、直しても失われる、という声が残っています〔第三者〕（<a href="https://learn.microsoft.com/en-us/archive/blogs/zainnab/window-layouts-the-four-modes" target="_blank" rel="noopener noreferrer">Microsoft Archive</a>）。</p>
+<h2 id="h17">移動とコマンド：名前で引く 1 つの入口と、いつでも戻れる道を用意する</h2>
+<p>機能と対象が増えると、メニューと木をたどるだけでは届かなくなります。系統を問わず普及した答えは、名前を打って引く入口を 1 つ置くことです。ただし入口だけでは足りず、今どこにいるかを示す表示と、飛んだ先から戻る操作がそろって初めて移動が速くなります。</p>
+<h3 id="h18">コマンドパレット</h3>
+<p>解決するのは、「機能の名前は言えるが、どのメニューにあるかは覚えていない」状態です。VS Code の Command Palette は、<strong>各行にショートカットを併記し、あいまい一致で引け、最近使った順に並べます</strong>。初心者向けによく使うコマンドを先に出し、見つからないときは似たコマンドも提案します（<a href="https://code.visualstudio.com/api/ux-guidelines/command-palette" target="_blank" rel="noopener noreferrer">UX Guidelines</a>、<a href="https://code.visualstudio.com/updates/v1_83" target="_blank" rel="noopener noreferrer">1.83</a>）。ブラウザで動く製品では ⌘/Ctrl+K がほぼ定番で、調べたデザインツール 10 製品のうち <strong>Figma・Webflow・Framer・Builder.io・Webstudio・FlutterFlow の 6 製品</strong>が持ちます（<a href="https://help.figma.com/hc/en-us/articles/23570416033943-Use-the-actions-menu-in-Figma-Design" target="_blank" rel="noopener noreferrer">Figma</a>、<a href="https://webflow.com/updates/quick-find" target="_blank" rel="noopener noreferrer">Webflow</a>、<a href="https://www.framer.com/updates/quick-actions" target="_blank" rel="noopener noreferrer">Framer</a>、<a href="https://www.builder.io/c/docs/command-palette" target="_blank" rel="noopener noreferrer">Builder.io</a>、<a href="https://docs.webstudio.is/university/foundations/commands-and-search.md" target="_blank" rel="noopener noreferrer">Webstudio</a>、<a href="https://docs.flutterflow.io/flutterflow-ui/toolbar.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。フローの n8n と Stately、表の NocoDB・Baserow・Prisma Studio・Supabase・Airtable も同じキーです（<a href="https://docs.n8n.io/keyboard-shortcuts/" target="_blank" rel="noopener noreferrer">n8n</a>、<a href="https://stately.ai/docs/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Stately</a>、<a href="https://nocodb.com/docs/product-docs/getting-started/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">NocoDB</a>、<a href="https://www.prisma.io/docs/studio/getting-started" target="_blank" rel="noopener noreferrer">Prisma Studio</a>）。ER 図の道具で確認できたのは dbdiagram だけで、キーは F1 でした（<a href="https://docs.dbdiagram.io/basic-editing-experience" target="_blank" rel="noopener noreferrer">dbdiagram</a>）。</p>
+<p>中身は検索にとどまりません。Retool は今いる文脈でコマンドを絞り、部品を選んでいれば「プロパティへ移動」「state を見る」を出します（<a href="https://docs.retool.com/classic-apps/concepts/command-palette" target="_blank" rel="noopener noreferrer">Retool</a>）。Budibase は画面・データソース・自動化の検索に加えて、プレビューと公開もここから実行できます（<a href="https://docs.budibase.com/docs/command-palette" target="_blank" rel="noopener noreferrer">Budibase</a>）。引き換えは 2 つです。⌘/Ctrl+K は Visual Studio では連続キーの 1 打目、Word や Jira ではリンクの挿入に使われ、既存の割り当てとぶつかります（<a href="https://digitalseams.com/blog/why-do-sublime-text-and-vs-code-use-ctrl-shift-p-for-the-command-bar" target="_blank" rel="noopener noreferrer">Digital Seams</a>）。また、あくまで近道なので、<strong>ショートカットを通常の移動手段の代わりにしてはいけません</strong>（<a href="https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/" target="_blank" rel="noopener noreferrer">APG: Keyboard Interface</a>）。実装は combobox と listbox の組み合わせが標準で、DOM のフォーカスを入力欄に置いたまま候補を動かします（<a href="https://www.w3.org/WAI/ARIA/apg/patterns/combobox/" target="_blank" rel="noopener noreferrer">APG: Combobox</a>）。</p>
+<h3 id="h19">対象と操作を 1 つの窓で引く</h3>
+<p>「ファイルを探す窓」と「機能を探す窓」が分かれていると、どちらで引くかを先に考えることになります。JetBrains の Search Everywhere は Shift 2 回で開き、ファイル・シンボル・操作・設定を 1 つの窓で扱います（<a href="https://www.jetbrains.com/help/idea/searching-everywhere.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。Visual Studio も、探す方法が散らばって分かりにくいことを理由に、<strong>2023 年 1 月に All-In-One Search へまとめると発表し、17.6 で標準にしました</strong>。既存のショートカットは変えていません（<a href="https://devblogs.microsoft.com/visualstudio/new-better-search-in-visual-studio/" target="_blank" rel="noopener noreferrer">Visual Studio blog</a>、<a href="https://learn.microsoft.com/en-us/visualstudio/ide/visual-studio-search?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio Search</a>）。VS Code は 1 つの入力欄を接頭辞で切り替え、何も付けなければファイル、<code>&gt;</code> はコマンド、<code>@</code> はファイル内のシンボルです（<a href="https://code.visualstudio.com/api/ux-guidelines/quick-picks" target="_blank" rel="noopener noreferrer">UX Guidelines: Quick Picks</a>）。共通の工夫は、何も打たないうちに最近開いたものを出すことです。弱点は名前を知らない機能で、Visual Studio は &quot;prettify file&quot; のような言い換えに弱い点を Ask Copilot で補っています（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/visual-studio-search?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio Search</a>）。</p>
+<h3 id="h20">横断検索と、使われている所の逆引き</h3>
+<p>ローコードの式やイベントの設定は、部品ごとのプロパティの奥に散ります。名前を変えたり消したりする前に、影響を一覧できないと怖くて触れません。Retool は 2023 年 11 月に Code search を入れ、JavaScript・クエリ・イベント・プロパティ・CSS を正規表現つきで横断検索できるようにしました（<a href="https://docs.retool.com/changelog/tags/ide" target="_blank" rel="noopener noreferrer">Retool changelog</a>）。Node-RED の検索はノードの全プロパティが対象で、<code>is:invalid</code> や <code>is:unused</code>、<code>uses:</code> の絞り込みが使えます（<a href="https://nodered.org/docs/user-guide/editor/workspace/search" target="_blank" rel="noopener noreferrer">Node-RED</a>）。FlutterFlow は、パレットで見つけた項目の上で右矢印を押すと「どこで使われているか」を出します（<a href="https://docs.flutterflow.io/flutterflow-ui/toolbar.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。Budibase では、<strong>データの側の &quot;Screens&quot; ボタンから、そのデータを使っている画面が分かります</strong>。State のタブは、ある変数を更新する部品と読む部品を並べ、押せばその設定が開きます（<a href="https://docs.budibase.com/docs/views" target="_blank" rel="noopener noreferrer">Budibase: Views</a>、<a href="https://docs.budibase.com/docs/state-explorer-interface" target="_blank" rel="noopener noreferrer">State explorer</a>）。データと画面を別の面で扱う構成ほど、この逆引きが効きます〔推論〕。</p>
+<h3 id="h21">パンくず</h3>
+<p>木を見ていなくても、今の選択がどの入れ物の中にあるかが分かり、親へ 1 回で上がれます。Webflow はキャンバスの下に、<strong>いちばん左を最上位、右端を選択中の要素とする祖先の列</strong>を出します（<a href="https://university.webflow.com/glossary/element-breadcrumbs" target="_blank" rel="noopener noreferrer">Webflow University</a>）。子や兄弟は出ないので上方向の片道で、子の階層も出してほしいという要望があります〔要約〕（<a href="https://discourse.webflow.com/t/add-child-levels-to-breadcrumb-layer-navigation-at-bottom-of-designer/35710" target="_blank" rel="noopener noreferrer">Webflow Forum</a>）。VS Code はこれを補い、各段を押すと同じ階層の兄弟が一覧で出ます（<a href="https://code.visualstudio.com/docs/editing/editingevolved" target="_blank" rel="noopener noreferrer">VS Code</a>）。JetBrains は new UI でパンくずを上端から下端の状態バーへ移しました（<a href="https://www.jetbrains.com/help/idea/new-ui.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。ローコードのアプリビルダーでは、公式文書にパンくずの記述を見つけられませんでした。</p>
+<h3 id="h22">位置の履歴（戻る・進む）</h3>
+<p>検索や問題の一覧から飛んだあと、元の場所へ戻る操作です。編集の取り消しとは別の履歴として持つ点が要で、VS Code は「ファイルと編集位置の間を移動する」と説明し（<a href="https://code.visualstudio.com/docs/editing/editingevolved" target="_blank" rel="noopener noreferrer">VS Code</a>）、<strong>Visual Studio は直近 20 か所のカーソル位置を覚えます</strong>（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/navigating-code?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。JetBrains にも Back と Forward があり、さらに最近見た場所をコードの断片つきで一覧できます（<a href="https://www.jetbrains.com/help/idea/recent-files-and-changes.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。</p>
+<h3 id="h23">タブと、仮に開くタブ</h3>
+<p>行き来する対象が多いとき、開いたものを並べて残します。Appsmith は、最近使ったクエリや JS をデスクトップの IDE のように扱うためにタブを入れました（<a href="https://www.appsmith.com/blog/deploy-announcements" target="_blank" rel="noopener noreferrer">Appsmith blog</a>）。増えすぎを抑えるのが VS Code の preview タブです。<strong>1 回押しただけのファイルは斜体の見出しで仮に開き、次に開くものと入れ替わり、編集するかダブルクリックすると固定されます</strong>（<a href="https://code.visualstudio.com/docs/editing/getting-started/userinterface" target="_blank" rel="noopener noreferrer">VS Code</a>）。Supabase の表の画面も同じ方式です（<a href="https://supabase.com/blog/tabs-dashboard-updates" target="_blank" rel="noopener noreferrer">Supabase</a>）。仮のタブは「開いたはずのものが消える」と受け取られやすく、止め方を説明する第三者の記事が何年も書かれ続けています〔第三者・題名だけ確認〕（<a href="https://til.cybertec-postgresql.com/post/2019-09-14-Disable-preview-mode-in-VS-Code/" target="_blank" rel="noopener noreferrer">Cybertec</a>）。</p>
+<h3 id="h24">ショートカットの見せ方と、右クリックの範囲</h3>
+<p>ショートカットは、知らない人には無いのと同じです。JetBrains の指針は「操作や設定にショートカットがあるなら必ず示す」、アイコンだけのボタンには必ず tooltip を付けるとしています（<a href="https://plugins.jetbrains.com/docs/intellij/tooltip.html" target="_blank" rel="noopener noreferrer">JetBrains: Tooltip</a>）。一覧を出すキーは製品により、Penpot と Stately が <code>?</code>、Webstudio が ⌘+/ です（<a href="https://help.penpot.app/user-guide/workspace-basics/" target="_blank" rel="noopener noreferrer">Penpot</a>、<a href="https://stately.ai/docs/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Stately</a>、<a href="https://docs.webstudio.is/university/foundations/shortcuts.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。ブラウザや OS に横取りされるキーがあることは、drawDB が一覧に注記しています（<a href="https://github.com/drawdb-io/docs/blob/main/docs/shortcuts.mdx" target="_blank" rel="noopener noreferrer">drawDB</a>）。</p>
+<p>画面に常に出すものは絞ります。JetBrains の指針では、<strong>ツールバーに載せてよいのは、その機能を使う人の 5% 超が使う項目だけ</strong>です（<a href="https://plugins.jetbrains.com/docs/intellij/toolbar.html" target="_blank" rel="noopener noreferrer">JetBrains: Toolbar</a>）。右クリックには、その場所でしか意味を持たない操作を置きます（<a href="https://code.visualstudio.com/api/ux-guidelines/context-menus" target="_blank" rel="noopener noreferrer">VS Code: Context Menus</a>）。ただしそこにしか無い操作を作らず、主な画面からも届くようにする、というのが Apple の指針です（<a href="https://developer.apple.com/design/human-interface-guidelines/context-menus" target="_blank" rel="noopener noreferrer">Apple HIG</a>）。文脈に合わないコマンドは、Visual Studio ではメインメニューだけが隠し、ほかの場所では無効の表示にします（<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/menus-and-commands-for-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio UX Guidelines</a>）。</p>
+<h2 id="h25">構造の編集と部品の追加：木を、選ぶ場所から組み替える場所にする</h2>
+<p>どの製品もキャンバスの隣に部品の木を置き、両方の選択を同期させています。差が出るのは、木の上でどこまで組み替えられるかです。ドラッグだけに頼った製品は、あとからメニューとキーを足すことになりました。</p>
+<h3 id="h26">部品の木（選択の同期と、見えない部品の選択）</h3>
+<p>キャンバスでつかめない部品、つまり非表示のもの、ダイアログの中、重なりの下にあるものを確実に選ぶための、もう 1 つの選択手段です。Retool の Component tree は、タブ切り替えの中に隠れた部品も選べ、選ぶとその部品を表示します（<a href="https://docs.retool.com/apps/concepts/ide" target="_blank" rel="noopener noreferrer">Retool</a>）。専用の木を持たない ToolJet は、Inspector の &quot;Go to component&quot; で代え、閉じた Modal の中にあるときは先に何を開けばよいかを案内します（<a href="https://docs.tooljet.com/docs/app-builder/debugging/inspector/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。Figma は木の行にポインタを載せるとキャンバス上の位置を光らせ（<a href="https://help.figma.com/hc/en-us/articles/360040449873-Select-layers-and-objects" target="_blank" rel="noopener noreferrer">Figma</a>）、Builder.io はブロックと行を相互に強調します（<a href="https://www.builder.io/c/docs/layers-tab" target="_blank" rel="noopener noreferrer">Builder.io</a>）。</p>
+<p>木は索引にもなります。Builder.io はデータの結び付けや action を持つ行に目印を付け（<a href="https://www.builder.io/c/docs/layers-tab" target="_blank" rel="noopener noreferrer">Builder.io</a>）、FlutterFlow はエラーや警告のあるページに赤や琥珀の印を出します（<a href="https://docs.flutterflow.io/flutterflow-ui/builder.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。引き換えは規模です。Figma は数万レイヤーのファイルで木がエディタ全体を遅くし、<strong>表示範囲の行だけ詳細を計算する方式に作り直して、行の開閉をほぼ 30〜50% 速くしました</strong>（<a href="https://www.figma.com/blog/improving-performance-in-the-layers-panel/" target="_blank" rel="noopener noreferrer">Figma blog</a>）。もう 1 つの落とし穴は「隠す」の意味です。Webstudio の非表示はエディタの中だけで、公開サイトには出ます（<a href="https://docs.webstudio.is/university/foundations/navigator.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。一時的に隠す操作と、条件で出さない設定は、別のアイコンと言葉に分けるのが安全です〔推論〕。</p>
+<h3 id="h27">木のキー操作</h3>
+<p>マウスを往復させずに組み替えるための操作です。選択の移動は 4 つに集約されています。<strong>Figma と Penpot は Enter で子へ、Shift+Enter で親へ、Tab で次の兄弟へ、Shift+Tab で前の兄弟へ</strong>移ります（<a href="https://help.figma.com/hc/en-us/articles/360040449873-Select-layers-and-objects" target="_blank" rel="noopener noreferrer">Figma</a>、<a href="https://help.penpot.app/user-guide/workspace-basics/" target="_blank" rel="noopener noreferrer">Penpot</a>）。GrapesJS も同じ 4 操作を標準のコマンドとして持っています（<a href="https://grapesjs.com/docs/modules/Commands.html" target="_blank" rel="noopener noreferrer">GrapesJS</a>）。組み替えのほうは Budibase が分かりやすく、<strong>⌘+↑/↓ で上下に動かし、←/→ で畳んで開き、⌘+D で複製、⌘+X/C/V で切り貼り</strong>します（<a href="https://docs.budibase.com/docs/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Budibase</a>）。Webstudio はさらに、Ctrl+← で親の外へ、Ctrl+→ で直前の兄弟の中へ入れられます（<a href="https://docs.webstudio.is/university/foundations/shortcuts.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。</p>
+<p>注意したいのは流儀が 2 つあることです。Enter と Tab で移る作法はデザインツールのもので、WAI-ARIA の木の作法では、→ が開くか最初の子へ、← が閉じるか親へ、Enter は既定の動作です（<a href="https://www.w3.org/WAI/ARIA/apg/patterns/treeview/" target="_blank" rel="noopener noreferrer">APG: Tree View</a>）。読み上げに対応した木を作るなら後者を土台にし、前者は足すとしても補助に留めるのが無難です〔推論〕。</p>
+<h3 id="h28">ドラッグの着地点の表示と、意図しない入れ子</h3>
+<p>ドラッグは「どの親の、どの位置に入るか」が落とすまで分からないと失敗します。Webflow は色を分け、<strong>オレンジが入る親、青が親の中での位置</strong>を示します〔要約〕（<a href="https://help.webflow.com/hc/en-us/articles/33961270096659" target="_blank" rel="noopener noreferrer">Webflow Help</a>）。Qt Widgets Designer は青いカーソルで挿入点を出します（<a href="https://doc.qt.io/qt-6/designer-layouts.html" target="_blank" rel="noopener noreferrer">Qt</a>）。それでも木の上のドラッグは難物です。Webflow の Navigator には、畳んだ項目の下へ落としたつもりが中に入った、親へ動かす操作が分かりにくい、上下のボタンがほしい、という投稿が続いてきました〔要約〕（<a href="https://discourse.webflow.com/t/navigator-hierarchy-drag-and-drop-issues/105892" target="_blank" rel="noopener noreferrer">Webflow Forum</a>）。<strong>Webflow は 2023 年 10 月に右クリックの Move と Wrap を、2026 年 9 月に要素の間を飛ぶホットキーを足しています</strong>（<a href="https://webflow.com/updates/right-click-nav-support" target="_blank" rel="noopener noreferrer">Webflow 2023-10</a>、<a href="https://webflow.com/blog/2026-conf-paper-cuts-room" target="_blank" rel="noopener noreferrer">Webflow 2026-09</a>）。ドラッグを先に作り、メニューとキーで埋め合わせた順番です。</p>
+<h3 id="h29">包む・外す・変換する</h3>
+<p>入れ子を後から作る操作です。部品を並べてから「この 2 つを横並びにしたい」と気づくのは普通のことで、作り直しを避けるには、選んだものを入れ物で包む操作が要ります。Visual Studio の XAML デザイナーは複数選択から Group Into と Ungroup（<a href="https://learn.microsoft.com/en-us/visualstudio/xaml-tools/working-with-elements-in-xaml-designer?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）、Webstudio はパレットから Wrap In と Unwrap と Convert To を実行できます（<a href="https://docs.webstudio.is/university/foundations/commands-and-search.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。自由配置のデザイナーを持たない Flutter にも、コード上の &quot;Wrap with new widget&quot; が残りました（<a href="https://docs.flutter.dev/tools/android-studio" target="_blank" rel="noopener noreferrer">Flutter</a>）。設計の方式が変わっても消えない、木の基本操作だと言えます〔推論〕。</p>
+<h3 id="h30">部品を足す入口</h3>
+<p>置けるものの一覧と、置く操作を 1 つにします。分類と検索のついた一覧は共通で、左に置く製品（Appsmith、Retool、UI Bakery）と右に置く製品（ToolJet、Lowcoder）に割れ、決め手はありません。ドラッグを使わずに置く経路のほうが重要です。Budibase は一覧で検索し、<strong>Enter を押すと強調中の部品を追加します</strong>（<a href="https://docs.budibase.com/docs/components" target="_blank" rel="noopener noreferrer">Budibase</a>）。Visual Studio の XAML デザイナーの Toolbox は、ダブルクリックか、選んで Enter で既定の位置に入ります（<a href="https://learn.microsoft.com/en-us/visualstudio/xaml-tools/working-with-elements-in-xaml-designer?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。Framer は 2022 年から、⌘K で部品名を打って Enter で挿入できます（<a href="https://framer.com/updates/quick-insert" target="_blank" rel="noopener noreferrer">Framer</a>）。Plasmic は挿入パネルを分類・見本・先行入力の検索で作り直し、新しい利用者に近づきやすくすることを狙いに挙げました（<a href="https://plasmic.substack.com/p/new-insert-panel-simpler-dragdrop" target="_blank" rel="noopener noreferrer">Plasmic</a>）。</p>
+<p>引き換えは、追加した部品がどこに入るかが見えにくいことです。Webflow のクリックでの追加は、先に既存の要素を選んでおく必要があります〔要約〕（<a href="https://help.webflow.com/hc/en-us/articles/33961270096659" target="_blank" rel="noopener noreferrer">Webflow Help</a>）。Webstudio の文書には、クリックで足した部品が選択に対してどこへ入るかが書かれていません。</p>
+<h3 id="h31">入れられる場所の制約を、部品の側に持たせる</h3>
+<p>壊れた構造を作らせないために、どこに入れられるかを部品の定義に書きます。GrapesJS は <code>draggable: 'form, form *'</code> や <code>droppable: false</code> のように部品ごとに宣言し（<a href="https://grapesjs.com/docs/modules/Components.html" target="_blank" rel="noopener noreferrer">GrapesJS</a>）、Budibase は親になれる部品を Data Provider、Repeater、Form、Container、Modal などに限っています（<a href="https://docs.budibase.com/docs/components" target="_blank" rel="noopener noreferrer">Budibase</a>）。落とせない場所では、Visual Studio の指針が禁止のカーソルを出すよう定めています（<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/application-patterns-for-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio UX Guidelines</a>）。無効な操作に何の反応も返さないと、利用者に残るのは不満だけだ、と NN/g も書いています（<a href="https://www.nngroup.com/articles/direct-manipulation/" target="_blank" rel="noopener noreferrer">NN/g: Direct Manipulation</a>）。</p>
+<h3 id="h32">まとめて置く塊と、まとめて直す選択</h3>
+<p>1 つずつ置くのが遅い場面への答えが 2 つあります。1 つは、定型の部品群を 1 つの塊として置き、細かく直したくなったら分解する Budibase の Blocks と Eject です（<a href="https://docs.budibase.com/docs/quickstart" target="_blank" rel="noopener noreferrer">Budibase</a>）。自分で保存できる塊がほしいという要望も出ています（<a href="https://github.com/Budibase/budibase/issues/18727" target="_blank" rel="noopener noreferrer">Issue #18727</a>）。もう 1 つは複数選択の一括編集で、Retool は 2025 年 3 月に、<strong>選んだ全部に共通の設定だけを出し、値が違うものは &quot;Mixed&quot; と表示する</strong>形を入れました（<a href="https://docs.retool.com/changelog/tags/ide" target="_blank" rel="noopener noreferrer">Retool changelog</a>）。</p>
+<h3 id="h33">配置の決め方（自由配置・固定グリッド・構造まかせ）</h3>
+<p>位置を人が決めるか、構造が決めるかの選択です。Appsmith は 64 列、Retool は 12 列の固定グリッドにドラッグで置きます（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/constants/WidgetConstants.tsx" target="_blank" rel="noopener noreferrer">Appsmith</a>、<a href="https://docs.retool.com/apps/concepts/ide" target="_blank" rel="noopener noreferrer">Retool</a>）。Budibase は 2024 年 8 月に Grid を既定にしましたが、<strong>モバイルでは自動で組み替わらず手で調整が要る</strong>と自ら注意し、モバイル重視なら Flex Box を勧めています（<a href="https://budibase.com/blog/updates/2024/grid-layout/" target="_blank" rel="noopener noreferrer">Budibase blog</a>）。Retool の従来型は、デスクトップとモバイルで部品の位置を別々に持ちます（<a href="https://docs.retool.com/classic-apps/guides/layout-structure/mobile-layouts" target="_blank" rel="noopener noreferrer">Retool</a>）。自由度は上がりますが、直すたびに 2 か所の面倒を見ることになります〔推論〕。</p>
+<p>IDE の側は、新しい UI フレームワーク向けに自由配置の面を作らなくなりました。Microsoft は、XAML Designer が WinUI 3 のプロジェクトに対応していないと明記し、実行時のツールを代わりに挙げています（<a href="https://learn.microsoft.com/en-us/windows/apps/develop/ui/xaml-runtime-design-tools" target="_blank" rel="noopener noreferrer">Microsoft</a>）。.NET MAUI についても「ドラッグ＆ドロップの UI デザイナーは方向性に含まれない」と述べたと報じられました〔第三者〕（<a href="https://www.devclass.com/development/2026/01/07/microsoft-open-sources-xaml-studio-amid-developer-discontent-with-visual-studio-designers/4079573" target="_blank" rel="noopener noreferrer">DevClass</a>）。Jetpack Compose・SwiftUI・Flutter の公式文書にも、部品をドラッグして置く面の記述は見当たらず、定義とプレビューの組み合わせです（<a href="https://developer.android.com/develop/ui/compose/tooling/previews" target="_blank" rel="noopener noreferrer">Compose Preview</a>、<a href="https://docs.flutter.dev/tools/widget-previewer" target="_blank" rel="noopener noreferrer">Flutter</a>）。歓迎されたわけではありません。WinForms の代わりになりたいならデザイナーこそ最優先だ、という声が WinUI 3 の議論に残っています（<a href="https://github.com/microsoft/WindowsAppSDK/discussions/4710" target="_blank" rel="noopener noreferrer">GitHub #4710</a>）。業務アプリの開発者にとって、置いて見える面の価値は今も高いということです。</p>
+<h2 id="h34">プロパティと式の編集：値の出どころと、式の結果をその場で見せる</h2>
+<p>右のパネルは、欄を並べるだけならどの製品も同じです。差が出るのは、その値がどこから来たのか、式を評価したら何になるのか、イベントがどの順に動くのか、を欄の近くで答えられるかどうかです。ローコードの難所が結線にあることを考えると（「なぜ効くか」の節）、ここがいちばん手をかける価値のある領域です。</p>
+<h3 id="h35">区分けと段階的開示</h3>
+<p>何十もある設定から、いま要るものを探す負担を減らします。ローコードは Appsmith の Content と Style（<a href="https://docs.appsmith.com/reference/widgets/table" target="_blank" rel="noopener noreferrer">Appsmith</a>）のように 2〜3 の区分が標準です。Android Studio は分け方が違い、<strong>そのファイルで実際に指定した Declared Attributes を先頭に</strong>、次に Common、いちばん下に All を置きます（<a href="https://developer.android.com/studio/views/layout-editor" target="_blank" rel="noopener noreferrer">Android Studio</a>）。設定済みのものが先に見えるので、「なぜこう見えるのか」の答えがすぐ見つかります〔推論〕。</p>
+<p>隠しすぎると反発が来ます。Figma は UI3 で、Blend mode をアイコンの奥に、Clip content をドロップダウンに入れましたが、<strong>現在の値がすぐ読めず、余分な 1 クリックが作業を遅くする</strong>として戻しました（<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">Figma blog</a>）。Bubble は 2025 年 12 月のベータで、行き来の無駄を減らすために、一緒に使う設定が同じタブに入るよう組み直し、最初は必須の項目だけを開くようにしています（<a href="https://bubble.io/blog/property-editor-redesign/" target="_blank" rel="noopener noreferrer">Bubble blog</a>）。見出しの先まで畳むと 3 段になるので、NN/g の言う 2 段が上限の目安です（<a href="https://www.nngroup.com/articles/progressive-disclosure/" target="_blank" rel="noopener noreferrer">NN/g</a>）。</p>
+<h3 id="h36">値の出どころの印と「既定に戻す」</h3>
+<p>既定のままの値と、自分が決めた値と、よそから来た値を見分けるための印です。Qt Widgets Designer は<strong>変更した項目を太字にし、矢印のボタンで既定へ戻せます</strong>（<a href="https://doc.qt.io/qt-6/designer-widget-mode.html" target="_blank" rel="noopener noreferrer">Qt</a>）。Visual Studio の XAML は値の右の箱の色で、白が既定、黒がローカルのリソース、オレンジがデータバインディングを表し、押すと結び付けの画面が開きます（<a href="https://learn.microsoft.com/en-us/visualstudio/xaml-tools/creating-a-ui-by-using-xaml-designer-in-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。Webstudio は青・オレンジ・灰・赤の 4 色で出どころを示し、供給元へ飛べるうえ、Alt+クリックで戻せます（<a href="https://docs.webstudio.is/university/foundations/style-panel.md" target="_blank" rel="noopener noreferrer">Style panel</a>、<a href="https://docs.webstudio.is/university/foundations/shortcuts.md" target="_blank" rel="noopener noreferrer">Shortcuts</a>）。Webflow もラベルの色分けと Alt/Option+クリックでの解除を持ちます〔要約〕（<a href="https://help.webflow.com/hc/en-us/articles/33961332425875-Style-labels" target="_blank" rel="noopener noreferrer">Webflow Help</a>）。</p>
+<p>引き換えは覚える色の数です。3〜4 色が並ぶのは、継承の層が 2 つ以上ある製品に限られます。既定と指定の 2 層しかない部品なら、印は 1 種類で足ります〔推論〕。</p>
+<h3 id="h37">値と式を切り替える欄</h3>
+<p>同じ欄に、固定の値も式も入れられるようにします。Appsmith は JS、ToolJet は fx のボタンで切り替えます（<a href="https://docs.appsmith.com/reference/widgets/table" target="_blank" rel="noopener noreferrer">Appsmith</a>、<a href="https://docs.tooljet.com/docs/app-builder/custom-code/fx-dynamic-behaviour/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。<strong>Appsmith は式が入っている間は元の入力に戻せず、欄を空にするよう求めます</strong>。切り替えたとたんに式が消える事故を防ぐ作りだと読めます〔推論〕。Plasmic は入口を 3 段にしました。右クリックの Use dynamic value、データの一覧から選ぶ data picker、そしてコードです。コードに切り替えると、選んでいたデータが自動で式に変わります（<a href="https://docs.plasmic.app/learn/dynamic-values/" target="_blank" rel="noopener noreferrer">Plasmic</a>）。Retool の AI ビルダーには別の割り切りがあり、値がコードで動的に決まる箇所は GUI で触れないとし、その理由を表示します（<a href="https://docs.retool.com/build/apps/guides/create/visual-edits" target="_blank" rel="noopener noreferrer">Retool</a>）。</p>
+<h3 id="h38">評価した結果を、欄のそばに出す</h3>
+<p>式は、書けたかどうかより、何になったかが分からないのが難しいところです。いちばん情報が多いのは Appsmith で、式の欄に付くポップアップに、<strong>期待する構造、その例、実際に評価した値、誤りへのリンク、発生元へ飛ぶ View source</strong> をまとめます（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/components/editorComponents/CodeEditor/EvaluatedValuePopup.tsx" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。2026 年 9 月の v2.4 では、畳んだ小さな表示を保てるようにしました（<a href="https://github.com/appsmithorg/appsmith/releases/tag/v2.4" target="_blank" rel="noopener noreferrer">v2.4</a>）。Lowcoder はエディタの下の枠に結果を出し（<a href="https://docs.lowcoder.cloud/lowcoder-documentation/build-applications/app-editor/data-selection-and-javascript" target="_blank" rel="noopener noreferrer">Lowcoder</a>）、Webstudio は結果の欄に現在の値か誤りを表示します（<a href="https://docs.webstudio.is/university/foundations/expression-editor.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。引き換えは場所で、欄にかぶさるポップアップは隣の欄を隠します。Appsmith が配置の改善と縮めた表示を足したのは、そのためでしょう〔推論〕。</p>
+<h3 id="h39">候補から組む（ピッカー、ドラッグ、パスのコピー）</h3>
+<p>参照の書き方を覚えなくても、実際のデータを見ながら式を作れるようにします。n8n は、入力データの項目を設定の欄へドラッグすると式を作り、空の欄で <code>=</code> を打つと式の入力に変わります（<a href="https://docs.n8n.io/build/work-with-data/reference-data/use-the-ui-mapper.md" target="_blank" rel="noopener noreferrer">n8n</a>）。Node-RED はデバッグの値にポインタを載せると、<code>payload.Phone[2].type</code> のような経路をコピーできます（<a href="https://nodered.org/docs/user-guide/messages" target="_blank" rel="noopener noreferrer">Node-RED</a>）。ToolJet の Inspector にも Copy path と Copy value があります（<a href="https://docs.tooljet.com/docs/app-builder/debugging/inspector/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。Webstudio は三項演算子や安全なメソッドなどに限って許し、祖先と同じ名前の変数を作ると警告します（<a href="https://docs.webstudio.is/university/foundations/expression-editor.md" target="_blank" rel="noopener noreferrer">Webstudio</a>）。結び付けの実体を 2 か所から編集できるようにすると、ずれが出ます。Builder.io では、Style タブと Data タブの結び付けが同期しないという報告がありました〔第三者・要約〕（<a href="https://forum.builder.io/t/style-and-other-data-binding-bugginess/2752" target="_blank" rel="noopener noreferrer">Builder.io Forum</a>）。</p>
+<h3 id="h40">イベントの動作をフォームで組む</h3>
+<p>「押したら何が起きるか」を、コードを書かずに組み立てます。作りはどこも似ていて、イベントの横の＋から動作の種類を選び、種類ごとの欄を埋めます。Appsmith は画面移動・モーダルの開閉・クエリの実行など（<a href="https://docs.appsmith.com/core-concepts/writing-code/ui-actions" target="_blank" rel="noopener noreferrer">Appsmith</a>）、Retool は「この条件のときだけ実行」や連打の抑制を詳細に置きます（<a href="https://docs.retool.com/classic-apps/guides/interaction-navigation/event-handlers" target="_blank" rel="noopener noreferrer">Retool</a>）。</p>
+<p>分かれ目は 2 つあります。1 つは実行の順番です。Appsmith・Retool・Lowcoder は同じイベントに並べた動作を並列に、<strong>Budibase は上から順に動かし、途中で失敗するとそこで止めます</strong>（<a href="https://docs.budibase.com/docs/chaining-actions" target="_blank" rel="noopener noreferrer">Budibase</a>）。どちらを選ぶにせよ、順番が画面から読み取れなければなりません。もう 1 つは、フォームで扱う深さの上限です。<strong>Appsmith は成功時の続きを 2 階層まで</strong>とし、それより先や条件分岐はコードに任せます（<a href="https://docs.appsmith.com/core-concepts/writing-code/ui-actions" target="_blank" rel="noopener noreferrer">Appsmith</a>）。<strong>Qt Design Studio も、選んで組めるのは 1 段の if-else まで</strong>で、その先は JavaScript を直接書きます（<a href="https://doc.qt.io/qtdesignstudio/quick-signals.html" target="_blank" rel="noopener noreferrer">Qt</a>）。上限を決めてコードへの出口を用意するのが、系統を越えた共通の答えです。連鎖を図で見せるローコード製品は、今回の範囲では見つかりませんでした。</p>
+<h3 id="h41">条件で変える設定と、消さずに止めるスイッチ</h3>
+<p>表示の条件や見た目の切り替えを、専用の区分で組みます。Budibase の Conditions は、条件ごとに表示・非表示・設定の変更を選び、<strong>それぞれに、消さずに無効にするスイッチを付けています</strong>（<a href="https://docs.budibase.com/docs/conditions" target="_blank" rel="noopener noreferrer">Budibase</a>）。ToolJet のイベントにも同じスイッチがあります（<a href="https://docs.tooljet.com/docs/app-builder/events/event-triggers/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。原因を切り分けるとき、消して作り直さずに済みます。不満は見えにくさで、条件が付いた部品に目印がほしい（<a href="https://github.com/Budibase/budibase/issues/16794" target="_blank" rel="noopener noreferrer">Issue #16794</a>）、条件を「すべて」「いずれか」でまとめたい（<a href="https://github.com/Budibase/budibase/issues/17968" target="_blank" rel="noopener noreferrer">Issue #17968</a>）という要望が出ています。</p>
+<h3 id="h42">欄の検索と、フォームと JSON の行き来</h3>
+<p>設定が増えたときの最後の砦が検索です。Retool は Inspector の中を Shift+Cmd+K で検索でき（<a href="https://docs.retool.com/classic-apps/reference/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Retool</a>）、Flutter の Property Editor は名前だけでなく現在の値や型でも絞れます（<a href="https://docs.flutter.dev/tools/property-editor" target="_blank" rel="noopener noreferrer">Flutter</a>）。フォームの完成形として参考になるのは VS Code の Settings editor です。<strong>保存ボタンは無く即時に効き、変更した項目の左に色の帯が付き、項目ごとの歯車から既定に戻せ</strong>、<code>@modified</code> で変更済みだけに絞れます（<a href="https://code.visualstudio.com/docs/configure/settings" target="_blank" rel="noopener noreferrer">VS Code</a>）。同じ中身を JSON としても開けるので、フォームで足りない場面の逃げ道が最初からあります。1.129 では、テキストとの切り替えボタンをエディタのツールバーに出しました（<a href="https://code.visualstudio.com/updates/v1_129" target="_blank" rel="noopener noreferrer">1.129</a>）。</p>
+<h2 id="h43">フィードバックと検証：同じ問題を複数の場所に出し、どこからでも発生源へ飛ばす</h2>
+<p>検証の画面に求められるのは「気づく、飛ぶ、読む、直す」の 4 段です。件数の表示だけ、一覧だけ、赤い枠だけ、と 1 段しか用意しない製品では、残りの段を利用者が自力で埋めることになります。</p>
+<h3 id="h44">1 つの問題を、近さの違う複数の場所に出す</h3>
+<p>見ている場所によって気づき方が変わるので、同じ問題を重ねて出します。VS Code は 4 か所です。<strong>Status Bar に全体の件数、Problems に一覧、本文にその場の波線、スクロールバー脇の目盛り（overview ruler）に位置</strong>。F8 を押せば、ファイルをまたいで次の問題へ進みます（<a href="https://code.visualstudio.com/docs/editing/editingevolved" target="_blank" rel="noopener noreferrer">VS Code</a>）。JetBrains は、エディタの右上隅に今のファイルの件数を出し、押すと一覧が開きます（<a href="https://www.jetbrains.com/help/idea/file-and-project-wide-analysis.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。画面を組む道具では、木の行が波線の代わりになります。Android Studio は Component Tree の行に赤い丸かオレンジの三角を付け、押すと詳しい説明が出ます（<a href="https://developer.android.com/studio/views/layout-editor" target="_blank" rel="noopener noreferrer">Android Studio</a>）。引き換えは、印が多すぎると背景に溶けることです。NN/g は、受け身の目印と、対処が要る検証と、操作と関係なく起きた通知とを使い分け、目印の出しすぎを避けるよう求めています（<a href="https://www.nngroup.com/articles/indicators-validations-notifications/" target="_blank" rel="noopener noreferrer">NN/g</a>）。</p>
+<h3 id="h45">問題の一覧から発生源へ飛ぶ</h3>
+<p>一覧は読むためではなく、飛ぶための面です。Visual Studio の Error List は、範囲（ソリューション全体、開いている文書、今の文書）と出どころで絞れ、ダブルクリックでその行が開きます（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/error-list-window?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。FlutterFlow の Project Issues も、選べば該当箇所へ移ります（<a href="https://docs.flutterflow.io/flutterflow-ui/toolbar.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。Appsmith は、誤りの発生元を押すとその部品やクエリが開き（<a href="https://www.appsmith.com/blog/debugging-your-app-in-appsmith-with-the-appsmith-debugger-part-1" target="_blank" rel="noopener noreferrer">Appsmith blog</a>）、Retool は Linting の行から該当のコードへ、Console の呼び出し履歴の各段からもそれぞれの部品へ飛べます（<a href="https://docs.retool.com/classic-apps/concepts/debug-tools" target="_blank" rel="noopener noreferrer">Retool</a>）。Node-RED は専用の一覧を持たず、<code>is:invalid</code> という検索に流し込みます。問題が少ないうちは安く済む作りです〔推論〕（<a href="https://nodered.org/docs/user-guide/editor/workspace/search" target="_blank" rel="noopener noreferrer">Node-RED</a>）。</p>
+<h3 id="h46">実行の記録を集める下のパネル</h3>
+<p>書いた時点では分からない、動かして初めて出る失敗を追うための面です。<strong>Retool の Debug Tools は Console・Timeline・State・Linting・Performance を持ち、status bar に環境・版・誤りの件数を出します</strong>（<a href="https://docs.retool.com/classic-apps/concepts/debug-tools" target="_blank" rel="noopener noreferrer">Retool</a>）。Appsmith の Debugger は Linter・Logs・State に、クエリの Response と Headers が加わります（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。ToolJet は、前に開いてから増えた誤りの数をアイコンに載せます（<a href="https://docs.tooljet.com/docs/app-builder/debugging/understanding-logs/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。同じ ToolJet には、画面を止めない工夫もあります。型に合わない値を受け取ると、与えられた値と代わりに使った値の両方を記録して、表示は続けます（<a href="https://docs.tooljet.com/docs/app-builder/debugging/understanding-logs/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。</p>
+<h3 id="h47">何が来て、何を期待したかを書く文面</h3>
+<p>飛んだ先で直せるかどうかは、文面で決まります。Appsmith は 2023 年に、自社のデバッグ画面が役に立っていなかったと公に認めて作り直しました。<strong>1 つの誤りを 1 行にし、検証の誤りには「渡された構造」と「期待する構造」を並べる</strong>形です。以前は、利用者が自力で直せず、サポートに問い合わせていました（<a href="https://www.appsmith.com/blog/how-we-screwed-up-debugging" target="_blank" rel="noopener noreferrer">Appsmith blog</a>）。Budibase は、列を消したり改名したりして壊れた絞り込みに、「この項目は削除または改名された可能性があります」という趣旨の文を出し、直すまで行が返らないことも伝えます（<a href="https://docs.budibase.com/docs/views" target="_blank" rel="noopener noreferrer">Budibase</a>）。JetBrains の指針は、語を &quot;Invalid&quot; から &quot;Incorrect&quot; へ言い換え、直し方を命令形で書くよう求めています（<a href="https://plugins.jetbrains.com/docs/intellij/validation-errors.html" target="_blank" rel="noopener noreferrer">JetBrains</a>）。</p>
+<h3 id="h48">その場で直す（修正の候補）</h3>
+<p>直し方が決まっている問題なら、移動もさせずに片づけます。VS Code は波線の上で電球を出し、Ctrl+. で候補を開きます（<a href="https://code.visualstudio.com/docs/editing/refactoring" target="_blank" rel="noopener noreferrer">VS Code</a>）。JetBrains は Alt+Enter で改善と修正を同じ一覧に並べ、選ぶ前に結果を見せます（<a href="https://www.jetbrains.com/help/idea/intention-actions.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。GUI のデザイナーでは Xcode の Interface Builder が、解決策を示し、どの範囲に当てるかを選ばせてから適用します（<a href="https://help.apple.com/xcode/mac/current/en.lproj/devc276f21a7.html" target="_blank" rel="noopener noreferrer">Xcode Help</a>）。2025 年以降は、誤りを AI に渡すボタンが加わりました。Retool の AI ビルダーの &quot;Fix&quot; と &quot;Fix all&quot;、ToolJet 3.16 の &quot;Fix with AI&quot; がそれです（<a href="https://docs.retool.com/build/apps/concepts/debug" target="_blank" rel="noopener noreferrer">Retool</a>、<a href="https://blog.tooljet.com/tooljet-summer-release/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。</p>
+<h3 id="h49">いつ検証するか</h3>
+<p>早すぎる赤字は敵対的に映り、遅すぎると直す場所を忘れます。JetBrains の指針は、<strong>許されない文字は打っている間に、打ち終えないと判断できない値はフォーカスが外れたときか送信のときに</strong>確かめるとし、プロパティの欄では Enter かフォーカスが外れたときとしています（<a href="https://plugins.jetbrains.com/docs/intellij/validation-errors.html" target="_blank" rel="noopener noreferrer">JetBrains</a>）。Microsoft も JetBrains も、欄のそばに出し、操作を止めるメッセージボックスにはしない点で一致しています（<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/notifications-and-progress-for-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio UX Guidelines</a>、<a href="https://plugins.jetbrains.com/docs/intellij/validation-errors.html" target="_blank" rel="noopener noreferrer">JetBrains</a>）。</p>
+<h3 id="h50">「正しくない」と「まだ反映していない」を分ける</h3>
+<p>2 つは直し方が違うので、1 つの印にまとめると判断を誤らせます。Node-RED は、<strong>未反映の変更に青い丸、設定の誤りに赤い三角</strong>を付けます（<a href="https://nodered.org/docs/user-guide/editor/workspace/nodes" target="_blank" rel="noopener noreferrer">Node-RED</a>）。反映のときに未設定のノードがあれば一覧にして確かめますが、止めはしません（<a href="https://github.com/node-red/node-red/blob/master/packages/node_modules/@node-red/editor-client/locales/en-US/editor.json" target="_blank" rel="noopener noreferrer">Node-RED のソース</a>）。n8n は保存と公開を分けた結果、Publish ボタンが「公開済みで最新」「公開済みで変更あり」「誤りがあり公開できない」など 9 つの状態を持つことになりました（<a href="https://docs.n8n.io/build/understand-workflows/save-and-publish-workflows/" target="_blank" rel="noopener noreferrer">n8n</a>）。壊れていても試せる操作は止めず、本番へ出す操作は止める、という使い分けが両者の違いを説明します〔推論〕。</p>
+<h3 id="h51">割り込む強さを段階で選ぶ</h3>
+<p>通知は、見逃されることも、邪魔になることもあります。VS Code の指針は「本当に必要なときだけ」とし、今すぐ入力が要るならモーダル、優先度の低い進捗は Status Bar、進捗の通知は最後の手段としています（<a href="https://code.visualstudio.com/api/ux-guidelines/notifications" target="_blank" rel="noopener noreferrer">UX Guidelines</a>）。JetBrains の決め方もほぼ同じで、<strong>今すぐ対応が要ればダイアログ、特定の場所に結び付くならその面の上端の帯、それ以外は隅の通知</strong>です（<a href="https://plugins.jetbrains.com/docs/intellij/notification-types.html" target="_blank" rel="noopener noreferrer">JetBrains</a>）。時間で消えるトーストは誤りの表示に向きません。NN/g は、気づかずに 5 分待った利用者の例を挙げています（<a href="https://www.nngroup.com/articles/indicators-validations-notifications/" target="_blank" rel="noopener noreferrer">NN/g</a>）。</p>
+<h2 id="h52">プレビューと実行：別の場所で開くか、同じ面で「選ぶ」と「動かす」を切り替えるか</h2>
+<p>プレビューの設計は 2 つの問いに分かれます。編集の画面とどう行き来するか、そして、どの条件（端末の幅、データ、利用者の役割、途中の state）で見るかです。前者は製品ごとに割れ、後者は「元の定義を変えずに条件だけ変える」で一致しています。</p>
+<h3 id="h53">編集とプレビューの置き方</h3>
+<p>置き方は 4 通りありました。<strong>Appsmith と Retool の従来型は同じ画面のモードとして切り替え、ToolJet は新しいタブ、Budibase はモーダルで開き</strong>、Retool の AI ビルダーは中央を常に動くプレビューにしています（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/pages/Editor/GlobalHotKeys/GlobalHotKeys.tsx" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>、<a href="https://docs.retool.com/classic-apps/reference/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Retool</a>、<a href="https://docs.tooljet.com/docs/app-builder/building-ui/canvas/" target="_blank" rel="noopener noreferrer">ToolJet</a>、<a href="https://docs.budibase.com/docs/quickstart" target="_blank" rel="noopener noreferrer">Budibase</a>、<a href="https://docs.retool.com/build/apps/concepts/app-builder" target="_blank" rel="noopener noreferrer">Retool AI</a>）。別の場所で開けば本番に近い広さで見られますが、直すには戻る必要があります。同じ場所で動かせば往復は消えますが、クリックが選択なのか操作なのかがあいまいになります。次の切り替えは、そのあいまいさへの答えです。</p>
+<h3 id="h54">同じ面で「選ぶ」と「動かす」を切り替える</h3>
+<p>Xcode の SwiftUI のキャンバスは <strong>Live（ボタンや入力が動く。新しいプレビューの既定）と Selectable（押すと対応するコードが選ばれる）を切り替えます</strong>（<a href="https://developer.apple.com/documentation/xcode/interacting-with-previews-in-the-canvas" target="_blank" rel="noopener noreferrer">Apple</a>）。Compose Preview の Interactive mode も、隔離された環境の中で実際に押したり打ったりできます（<a href="https://developer.android.com/develop/ui/compose/tooling/previews" target="_blank" rel="noopener noreferrer">Android</a>）。対象のエディタにいちばん近いのは Plasmic です。1 つの画面だけを映す focus mode に interactive の切り替えがあり、<strong>動かして変わった状態を、切ったあとも保ったまま編集できます</strong>（<a href="https://docs.plasmic.app/learn/focus-mode" target="_blank" rel="noopener noreferrer">Plasmic</a>）。エラー表示や開いたダイアログのように、操作しないと現れない状態を、現れたまま直せるのが利点です。Plasmic が画面を 1 つに絞ったのは、動きと条件が増えると、状態ごとに画面を並べるほうがかえって混乱するからでした（<a href="https://plasmic.substack.com/p/introducing-new-simplified-canvas" target="_blank" rel="noopener noreferrer">Plasmic</a>）。</p>
+<h3 id="h55">今のモードを、2 つ以上の合図で示す</h3>
+<p>モードを持つなら、今どちらかを見落とさせないことが条件です。NN/g は 2 種類以上の表示を重ねるよう勧めています（<a href="https://www.nngroup.com/articles/modes/" target="_blank" rel="noopener noreferrer">NN/g</a>）。<strong>Visual Studio は Status Bar の背景色を、通常・ビルド中・デバッグ中・読み込み中で別々に定義し</strong>、デバッグ中はエディタの中の黄色い矢印と専用のツールバーも出します（<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/theme-color-token-reference?view=visualstudio" target="_blank" rel="noopener noreferrer">theme color tokens</a>、<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/menus-and-commands-for-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Menus and Commands</a>）。色の切り替わる時機は実機で確かめていません。VS Code も、デバッグ中は Status Bar の色を変えます（<a href="https://code.visualstudio.com/api/ux-guidelines/status-bar" target="_blank" rel="noopener noreferrer">UX Guidelines</a>）。</p>
+<h3 id="h56">条件だけを変えて見る</h3>
+<p>端末の幅、明るい配色と暗い配色、文字の大きさ、言語は、定義を変えずにプレビューの側で変えます。Android Studio の Layout Editor、SwiftUI のキャンバスの Device Settings、FlutterFlow の端末の選択がそうです（<a href="https://developer.android.com/studio/views/layout-editor" target="_blank" rel="noopener noreferrer">Android Studio</a>、<a href="https://developer.apple.com/documentation/xcode/interacting-with-previews-in-the-canvas" target="_blank" rel="noopener noreferrer">Apple</a>、<a href="https://docs.flutterflow.io/flutterflow-ui/canvas.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。業務アプリでは役割も条件の 1 つで、Budibase の &quot;View as&quot; は別の役割の利用者として開けます（<a href="https://docs.budibase.com/docs/quickstart" target="_blank" rel="noopener noreferrer">Budibase</a>）。引き換えは、試しに変えたのか定義を変えたのかが紛れることです。Qt Design Studio の幅と高さの上書きや、Visual Studio の Live Property Explorer での変更は保存されません（<a href="https://doc.qt.io/qtdesignstudio/qtquick-properties-view.html" target="_blank" rel="noopener noreferrer">Qt</a>、<a href="https://learn.microsoft.com/en-us/visualstudio/xaml-tools/inspect-xaml-properties-while-debugging?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。残らない変更だと、画面の上で分かるようにしておく必要があります〔推論〕。</p>
+<h3 id="h57">複数の条件を並べて比べる</h3>
+<p>1 つずつ切り替えると、どこで崩れたかを頭で覚えておくことになります。Webflow は 2026 年 9 月に全ブレークポイントを横に並べるキャンバスを足し、1 つに集中する表示と切り替えられるようにしました。AI が加えた変更を端末をまたいで確かめることも、理由に挙げています（<a href="https://webflow.com/updates/see-every-breakpoint-while-you-edit" target="_blank" rel="noopener noreferrer">Webflow</a>）。Compose は注釈 1 つで画面サイズや明暗の組を並べ（<a href="https://developer.android.com/develop/ui/compose/tooling/previews" target="_blank" rel="noopener noreferrer">Android</a>）、UI Check が自動で問題を見つけて一覧に出します（<a href="https://developer.android.com/develop/ui/compose/tooling/debug" target="_blank" rel="noopener noreferrer">Android</a>）。並べるほど 1 つは小さくなるので、Plasmic も Webflow も両方の表示を残しました。</p>
+<h3 id="h58">設計用のサンプルデータ</h3>
+<p>空の画面では、長い名前や 0 件のときの崩れが見えません。Android Studio は <code>tools:</code> という属性で、氏名や都市名の見本を画面に流し込みます（<a href="https://developer.android.com/studio/views/tool-attributes-views" target="_blank" rel="noopener noreferrer">Android</a>）。Visual Studio の XAML は <code>d:</code> で始まる値を設計時だけ表示し（<a href="https://learn.microsoft.com/en-us/visualstudio/xaml-tools/xaml-designtime-data?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）、Compose はデータの要素ごとにプレビューを 1 つずつ作れます（<a href="https://developer.android.com/develop/ui/compose/tooling/previews" target="_blank" rel="noopener noreferrer">Android</a>）。どれも本番のビルドには入りません。IDE のデザイナーがあとから足した仕組みを、サンプルデータの表を持つエディタは最初から持っていることになります。</p>
+<h3 id="h59">表示に失敗したときの戻り道</h3>
+<p>プレビューは利用者の定義を実際に動かすので、必ず壊れる日が来ます。WinForms のデザイナーは画面の代わりに、ファイル・行・説明と該当箇所へのリンクを並べた誤りのページを出します（<a href="https://learn.microsoft.com/en-us/dotnet/desktop/winforms/controls-design/designer-errors" target="_blank" rel="noopener noreferrer">Microsoft</a>）。Visual Studio の XAML は、利用者のコードを止めて描き直す選択肢を示します（<a href="https://learn.microsoft.com/en-us/visualstudio/xaml-tools/debugging-or-disabling-project-code-in-xaml-designer?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。白い画面で終わらせず、どこが原因で、どうすれば戻れるかをその場に書くのが要点です。</p>
+<h3 id="h60">プレビューから定義へ飛ぶ</h3>
+<p>見えているものから、それを決めている場所へ最短で移る操作です。Compose Preview は部品の輪郭を押すと定義へ、Android の Layout Inspector はダブルクリックでコードへ移ります（<a href="https://developer.android.com/develop/ui/compose/tooling/previews" target="_blank" rel="noopener noreferrer">Android</a>、<a href="https://developer.android.com/studio/debug/layout-inspector" target="_blank" rel="noopener noreferrer">Layout Inspector</a>）。木・キャンバス・プロパティの同期が、動いている画面にまで届いた形だと言えます。</p>
+<h2 id="h61">履歴と保存：保存を意識させないなら、戻る手段を厚くする</h2>
+<p>保存のしかたは Visual Studio の明示的な保存と JetBrains の自動保存が両極にあり、近年は Visual Studio の側も「失わない」ほうへ近づいています。自動で保存するほど、何がいつ変わったのかを見せ、そこへ戻す手段が要ります。</p>
+<h3 id="h62">自動保存と、その状態の表示</h3>
+<p>「保存し忘れて失う」を無くす代わりに、「今の状態は保存されたのか」という別の不安が生まれます。Appsmith はヘッダーに Saving・Saved・Save failed を出し、<strong>⌘/Ctrl+S を押した人には「保存は任せてください」という趣旨のトーストで応えます</strong>（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。UI Bakery は最後に保存した時刻を見せます（<a href="https://docs.uibakery.io/starter-guide/interface" target="_blank" rel="noopener noreferrer">UI Bakery</a>）。JetBrains は自動保存が既定で、未保存の印は既定では出しません（<a href="https://www.jetbrains.com/help/idea/saving-and-reverting-changes.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。明示的な保存を守ってきた Visual Studio も、2026 年版の 18.11 で、未保存の変更と undo の履歴とタブの配置を残したまま閉じられる Hot Exit を、設定で選べるようにしました（<a href="https://learn.microsoft.com/en-us/visualstudio/ide/autorecover-environment-options-dialog-box?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio</a>）。</p>
+<p>引き換えは、試行錯誤まで確定してしまうことです。n8n が 2026 年 1 月の 2.4.0 で保存ボタンを無くすと、自動保存を切る選択肢がほしいという要望が上がりました（<a href="https://community.n8n.io/t/announcing-autosave/246161" target="_blank" rel="noopener noreferrer">n8n の告知</a>、<a href="https://community.n8n.io/c/feature-requests/5/l/top?period=yearly" target="_blank" rel="noopener noreferrer">要望の一覧</a>）。保存に失敗したときの態度も決めておく必要があります。Penpot は、失敗したら成功するまで編集を止めます（<a href="https://help.penpot.app/user-guide/workspace-basics/" target="_blank" rel="noopener noreferrer">Penpot</a>）。</p>
+<h3 id="h63">確かめるより、元に戻せるようにする</h3>
+<p>確認のダイアログは、繰り返すほど読まれなくなります。NN/g は、<strong>確認は取り消せない重大な操作に限り、できる限り undo を用意する</strong>よう勧めています（<a href="https://www.nngroup.com/articles/confirmation-dialog/" target="_blank" rel="noopener noreferrer">NN/g</a>）。Microsoft の指針も、取り消せる操作なら簡単な undo でたいてい足りるとします（<a href="https://learn.microsoft.com/en-us/windows/apps/design/basics/commanding-basics" target="_blank" rel="noopener noreferrer">Microsoft</a>）。</p>
+<p>undo には見せ方の作法があります。Apple は、<strong>何が戻るか分かるラベルを付け、戻した結果を見せ、画面の外ならそこまでスクロールする</strong>よう求めています。結果が見えないと、効いていないと思って何度も押されるからです（<a href="https://developer.apple.com/design/human-interface-guidelines/undo-and-redo" target="_blank" rel="noopener noreferrer">Apple HIG</a>）。Appsmith は、取り消すと「〜を削除しました」「〜を戻しました」にあたるトーストを、部品の名前つきで出します（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。FlutterFlow は undo の矢印を右クリックすると変更の一覧が開きます（<a href="https://docs.flutterflow.io/flutterflow-ui/toolbar.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。限界は、直線の履歴では途中の 1 つだけを戻せないことです。途中だけを取り消す研究はありますが、あとの編集との衝突と画面の作りが大きな課題とされています（<a href="https://kilthub.cmu.edu/articles/journal_contribution/Supporting_Selective_Undo_in_a_Code_Editor/6470474" target="_blank" rel="noopener noreferrer">Yoon &amp; Myers 2015</a>）。</p>
+<h3 id="h64">文章つきの履歴点と復元</h3>
+<p>undo を何十回も押す代わりに、「あの変更の前」を探して戻ります。ToolJet の App History は、<strong>保存のたびに「Home に ordersTable を追加」のような要約を自動で付け</strong>、直近 100 件を日付ごとに並べます。復元も新しい項目として積まれるので、復元そのものを取り消せます（<a href="https://docs.tooljet.com/docs/app-builder/app-history/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。Retool も全変更を自動で保存し、説明・作者・日時つきで並べ、戻した事実も記録します（<a href="https://docs.retool.com/classic-apps/guides/app-management/releases-history" target="_blank" rel="noopener noreferrer">Retool</a>）。Penpot は版の一覧と操作の一覧を 2 つのタブに分けました（<a href="https://help.penpot.app/user-guide/workspace-basics/" target="_blank" rel="noopener noreferrer">Penpot</a>）。手元の履歴には寿命があります。JetBrains の Local History は既定で直近 5 稼働日までで、他の人と共有できず、新しい版を入れると消えます（<a href="https://www.jetbrains.com/help/idea/local-history.html" target="_blank" rel="noopener noreferrer">IntelliJ IDEA</a>）。VS Code は 1 ファイルあたり 50 件が既定です（<a href="https://code.visualstudio.com/docs/editing/getting-started/userinterface" target="_blank" rel="noopener noreferrer">VS Code</a>）。</p>
+<h3 id="h65">変更を差分で見せ、確かめてから当てる</h3>
+<p>自分以外が変えたとき、何が変わったのかを読み解く手間を減らします。AI が編集に加わった 2025〜2026 年に、各社が競って足した領域です。<strong>DrawSQL は AI エージェントに図を直接編集させず、提案として受け取ります</strong>。追加は緑の破線、変更はオレンジ、削除は赤の枠で図に重ね、関係の無い表は薄くします。当てる前の版は自動で保存されます（<a href="https://drawsql.app/docs/review-proposed-changes" target="_blank" rel="noopener noreferrer">DrawSQL</a>）。<strong>n8n は 2026 年 3 月の 2.13 で、2 つの版をキャンバスに並べ、変わったノードを強調する Compare changes</strong> を入れました（<a href="https://docs.n8n.io/build/manage-workflows/view-change-history.md" target="_blank" rel="noopener noreferrer">n8n</a>、<a href="https://docs.n8n.io/changelog/" target="_blank" rel="noopener noreferrer">changelog</a>）。ToolJet 4.0 はスライダーで画面を見比べられます（<a href="https://blog.tooljet.com/introducing-tooljet-4-0/" target="_blank" rel="noopener noreferrer">ToolJet blog</a>）。逆に、差分を見る画面が無いまま出た Retool の AI ビルダーには、何が公開されるのか分からないという不満が集まりました（<a href="https://community.retool.com/t/new-app-builder-first-impressions/66338" target="_blank" rel="noopener noreferrer">Retool community</a>）。</p>
+<p>差分の落とし穴は名前です。pgModeler は改名を検出できず、古い名前のものを削除する SQL を作ると、公式文書で警告しています（<a href="https://pgmodeler.io/docs/2.0.0/chapter-5-export-import-and-diff/compare-model-and-database/" target="_blank" rel="noopener noreferrer">pgModeler</a>）。安定した ID で突き合わせれば避けられます〔推論〕。</p>
+<h2 id="h66">導入と空の状態：説明を読ませるより、空の面に次の一手を置く</h2>
+<p>複雑な道具の利用者は、説明を読むより先に使い始めたがります。NN/g は、作業を失わずに試しながら覚えられることを、複雑なアプリの第 1 の指針に挙げています（<a href="https://www.nngroup.com/articles/complex-application-design/" target="_blank" rel="noopener noreferrer">NN/g</a>）。各社の工夫も、順番に見せるツアーより、空の面の文言と、最初から入っている中身に集まっています。</p>
+<h3 id="h67">空の面に、理由と次の一手を書く</h3>
+<p>「まだ無い」のか「読み込み中」なのか「失敗した」のかが分からない空白は、不安と誤解を生みます。NN/g は、状態を伝える、学ぶ手がかりにする、主な作業への入口を置く、の 3 つを求めています（<a href="https://www.nngroup.com/articles/empty-state-interface-design/" target="_blank" rel="noopener noreferrer">NN/g</a>）。よい例は <strong>drawDB の「ドラッグして列をつなぎ、リレーションを作ろう」という文言</strong>で、機能の名前ではなく手の動きを教えています（<a href="https://github.com/drawdb-io/drawdb/blob/main/src/i18n/locales/en.js" target="_blank" rel="noopener noreferrer">drawDB のソース</a>）。n8n の空のワークフローに出る操作は &quot;Add first step&quot; の 1 つだけです（<a href="https://docs.n8n.io/workflows/components/nodes/" target="_blank" rel="noopener noreferrer">n8n</a>）。Supabase は同じ空の図でも、読み取り専用だから、権限が無いから、ただ表が無いから、で説明を変えます（<a href="https://github.com/supabase/supabase/blob/master/apps/studio/components/interfaces/Database/Schemas/SchemaGraph.tsx" target="_blank" rel="noopener noreferrer">Supabase のソース</a>）。JetBrains の指針は、操作は 1〜2 個までとし、3 個以上は選びにくくなるとしています（<a href="https://plugins.jetbrains.com/docs/intellij/empty-state.html" target="_blank" rel="noopener noreferrer">JetBrains</a>）。Visual Studio の指針は、空のデザイン面に始め方を示す透かしを置くよう求め、対象が無くて使えない道具の窓も、消さずに透かしを出す例に挙げています（<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/application-patterns-for-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio UX Guidelines</a>）。</p>
+<h3 id="h68">始め方の選択肢と、最初から入っている中身</h3>
+<p>白紙から始める負担を、選択肢と既定の中身で下げます。Appsmith は「白紙から」「データから」「テンプレートから」の 3 択です（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。Budibase は最初のウィザードで見本のデータを選べます（<a href="https://docs.budibase.com/docs/quickstart" target="_blank" rel="noopener noreferrer">Budibase</a>）。<strong>DrawSQL と Supabase では、新しい表に初めから <code>id</code> が入っています</strong>（<a href="https://drawsql.app/docs/tables" target="_blank" rel="noopener noreferrer">DrawSQL</a>、<a href="https://supabase.com/docs/guides/database/tables" target="_blank" rel="noopener noreferrer">Supabase</a>）。主キーが無くて直後のリレーション作りでつまずく、ということがありません〔推論〕。</p>
+<h3 id="h69">データの定義から画面を生やす</h3>
+<p>一覧・詳細・編集の画面は、形がほぼ決まっています。Budibase はテーブルを選ぶだけで、一覧と登録と編集がそろった画面を作り、これを最も速い作り方だと説明します（<a href="https://docs.budibase.com/docs/screens" target="_blank" rel="noopener noreferrer">Budibase</a>）。2024 年の 3.0 でこの方向を強めた理由は、<strong>利用者は画面を設計するときより、データとロジックを設定するときに最も生産的だ</strong>という認識でした（<a href="https://budibase.com/blog/updates/v3/recap/" target="_blank" rel="noopener noreferrer">Budibase blog</a>）。Appsmith にも同じ生成があり、値を結び付けた直後に「表のデータを設定しておきました」と、裏で行ったことをその場で伝えます（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/ce/constants/messages.ts" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。生成したものを手で崩していけることが前提で、生成し直したときに手直しがどうなるかは、別に決めておく必要があります〔推論〕。</p>
+<h3 id="h70">その場で教える（ヒント、チェックリスト、ツアー）</h3>
+<p>先回りの説明は、作業を中断させ、しかも忘れられます。<strong>NN/g は、手順を追うチュートリアルよりも、必要になった時点で出す手がかりを勧めています</strong>（<a href="https://www.nngroup.com/articles/onboarding-tutorials/" target="_blank" rel="noopener noreferrer">NN/g</a>）。Apple も、1 本の流れより文脈に応じたヒントで教えるよう書いています（<a href="https://developer.apple.com/design/human-interface-guidelines/onboarding" target="_blank" rel="noopener noreferrer">Apple HIG</a>）。やるなら軽く、が各社の線引きです。JetBrains の Got It tooltip は 1 回だけ、作業の対象を覆わずに出します（<a href="https://plugins.jetbrains.com/docs/intellij/got-it-tooltip.html" target="_blank" rel="noopener noreferrer">JetBrains</a>）。VS Code の Walkthrough は、進み具合を覚えるチェックリストで、手順を増やしすぎないこと、各手順に実行のボタンを付けることが条件です（<a href="https://code.visualstudio.com/api/ux-guidelines/walkthroughs" target="_blank" rel="noopener noreferrer">UX Guidelines</a>）。どれくらい完走されているかの公式な数値は見つかりませんでした。</p>
+<h3 id="h71">未完成のまま置ける場所</h3>
+<p>全体の流れを先に描き、中身をあとで埋める作り方を支えます。Android Studio の Navigation Editor では、<strong>まだ画面の無い行き先を placeholder として図に置けます</strong>。コンパイルは通り、実際に移動すると例外になります（<a href="https://developer.android.com/guide/navigation/design/editor" target="_blank" rel="noopener noreferrer">Android</a>）。未完成を許すなら、どこが未完成かを問題の一覧に出すのが組になります〔推論〕。</p>
+<h3 id="h72">AI との対話を入口にする</h3>
+<p>2025 年以降、白紙の代わりに文章で頼む入口が加わりました。Retool の AI ビルダーは対話を主な開発の画面とし（<a href="https://docs.retool.com/build/apps/concepts/app-builder" target="_blank" rel="noopener noreferrer">Retool</a>）、ToolJet は質問に選択肢で答えながらデータ・画面・確認の順に作ります（<a href="https://docs.tooljet.com/docs/build-with-ai/generate-applications/" target="_blank" rel="noopener noreferrer">ToolJet</a>）。置き場所は、左の常設の対話欄か、選んだ部品に付く小さな入力欄かに分かれます。Figma は両方を持ちます（<a href="https://help.figma.com/hc/en-us/articles/37998629035799" target="_blank" rel="noopener noreferrer">Figma</a>）。対話だけにしたときに何が失われるかは、「2023〜2026 年の変化」の節で扱います。</p>
+<h2 id="h73">図とデータのビュー：図を隠さずに直し、手で整えた配置を壊さない</h2>
+<p>フロー・ER・表の道具について集めた不満は、4 つに整理できます。<strong>自動の整列や保存が手作業を壊す、線が重なる、検証が無いか黙って失敗する、詳細を開くと図が隠れる</strong>、です〔推論〕。以下のパターンは、ほぼこの 4 つへの答えとして読めます。</p>
+<h3 id="h74">図を見せたまま直す設定の面</h3>
+<p>ノードをダブルクリックして全画面の設定を開くと、いま直しているものが流れのどこにあるかを見失います。Android Studio の Navigation Editor は行き先の一覧・図・Attributes の 3 面で、選ぶだけで右に設定が出ます（<a href="https://developer.android.com/guide/navigation/design/editor" target="_blank" rel="noopener noreferrer">Android</a>）。全画面のモーダルが標準の n8n も、図を見たまま編集できるよう、右側の focus panel を 2025 年 10 月に実験として加えました。ただし画面が複雑になる、閉じるボタンが無く Esc でも閉じない、という声が同じ告知の場に寄せられています（<a href="https://community.n8n.io/t/help-us-test-some-canvas-improvements/201703" target="_blank" rel="noopener noreferrer">n8n community</a>）。側面の面には、明示的に閉じる操作が要ります〔推論〕。</p>
+<h3 id="h75">ノードを足す 3 つの入口</h3>
+<p>置けるものを知らない人と、知っている人では、速い手が違います。常設のパレットは発見に強く（Node-RED）、ノードの右端の＋は接続と追加を 1 度に済ませ（n8n）、ポインタの位置で開く一覧は熟練者向けです（Node-RED の Quick-Add、Unreal Engine の Blueprints）（<a href="https://nodered.org/docs/user-guide/editor/workspace/nodes" target="_blank" rel="noopener noreferrer">Node-RED</a>、<a href="https://docs.n8n.io/workflows/components/nodes/" target="_blank" rel="noopener noreferrer">n8n</a>、<a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/placing-nodes-in-unreal-engine" target="_blank" rel="noopener noreferrer">Blueprints</a>）。どの製品も 2 つ以上を持っていました。Stately は <code>S</code> で state、<code>T</code> で transition のように 1 文字のキーでも足せますが（<a href="https://stately.ai/docs/editor-states-and-transitions" target="_blank" rel="noopener noreferrer">Stately</a>）、この方式は入力欄にフォーカスがあるときに暴発しないよう、図にフォーカスがある間だけ有効にします〔推論〕。</p>
+<h3 id="h76">線を結ぶ 2 つの手（ドラッグと、順に押す）</h3>
+<p>ER では流儀が分かれます。Web の道具はドラッグで、<strong>drawDB は外部キーの列から参照先の列へ、dbdiagram は主キーから外部キーへ</strong>引きます（<a href="https://github.com/drawdb-io/docs/blob/main/docs/create-diagram.mdx" target="_blank" rel="noopener noreferrer">drawDB</a>、<a href="https://docs.dbdiagram.io/basic-editing-experience" target="_blank" rel="noopener noreferrer">dbdiagram</a>）。デスクトップの道具は順に選ぶ形で、<strong>MySQL Workbench は「多」の側の表を先に押し、pgModeler は「1」の側を先に選びます</strong>（<a href="https://dev.mysql.com/doc/workbench/en/wb-relationship-tools.html" target="_blank" rel="noopener noreferrer">MySQL Workbench</a>、<a href="https://pgmodeler.io/docs/2.0.0/getting-started/your-first-model/" target="_blank" rel="noopener noreferrer">pgModeler</a>）。順番の決まりが製品で逆なうえ画面に手がかりも無いので、順に押す形を採るなら、いま何を待っているかを表示する必要があります〔推論〕。とはいえ、長いドラッグが難しいトラックパッドやタッチ操作では、2 回押すほうが楽です〔推論〕。React Flow は、端子を 2 つ続けて押しても結べる connectOnClick を既定で有効にしています（<a href="https://reactflow.dev/api-reference/react-flow" target="_blank" rel="noopener noreferrer">React Flow</a>）。</p>
+<p>結べないときは理由を出します。Blueprints は、合う端子に緑のチェック、合わない端子に接続できない理由を表示します（<a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/connecting-nodes-in-unreal-engine" target="_blank" rel="noopener noreferrer">Blueprints</a>）。種類を後から尋ねない工夫もあり、drawDB は主キーや一意の制約から多重度を推定し、あとで直せるようにしています（<a href="https://github.com/drawdb-io/docs/blob/main/docs/create-diagram.mdx" target="_blank" rel="noopener noreferrer">drawDB</a>）。</p>
+<h3 id="h77">線の上に要約を出す</h3>
+<p>線は引けても、何で起きて、どんな条件で分かれるのかは、線を選ばないと分からないのが普通です。Stately は条件を線の上に書き、<strong>判定する順の番号と「if」「else if」を付けます</strong>（<a href="https://stately.ai/docs/editor-states-and-transitions" target="_blank" rel="noopener noreferrer">Stately</a>）。Android Studio は矢印を押すと種類・ID・行き先が属性の面に出ます（<a href="https://developer.android.com/guide/navigation/design/editor" target="_blank" rel="noopener noreferrer">Android</a>）。引き換えは混み合いで、drawDB には線が重なって読めないという要望が出ています（<a href="https://github.com/drawdb-io/drawdb/issues/328" target="_blank" rel="noopener noreferrer">drawdb #328</a>）。Node-RED の開発チームは、線に現れない暗黙のつながりが図から読めないことを、自ら課題に挙げました（<a href="https://nodered.org/blog/2025/12/03/node-red-roadmap-to-5" target="_blank" rel="noopener noreferrer">Node-RED</a>）。</p>
+<h3 id="h78">整列と、手で整えた配置の保護</h3>
+<p>自動の整列は、初めの 1 回は便利で、2 回目からは怖い機能です。Supabase は、<strong>全ノードを並べ直し、取り消せないことを確かめてから</strong>実行します（<a href="https://github.com/supabase/supabase/blob/master/apps/studio/components/interfaces/Database/Schemas/SchemaGraph.tsx" target="_blank" rel="noopener noreferrer">Supabase のソース</a>）。Stately は <code>L</code> が今見ている範囲、<code>Shift+L</code> が全体と、効く範囲を分けました（<a href="https://stately.ai/docs/keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Stately</a>）。Node-RED にあるのは選んだノードの整列と等間隔だけで、全体の自動配置は文書に見当たりません（<a href="https://nodered.org/docs/user-guide/editor/workspace/arrange" target="_blank" rel="noopener noreferrer">Node-RED</a>）。手で動かした位置をどこに覚えるかも決めておきます。DBeaver は Keep layout を選ばないと、開き直すたびに配置が元へ戻ります（<a href="https://dbeaver.com/docs/dbeaver/ER-Diagrams/" target="_blank" rel="noopener noreferrer">DBeaver</a>）。</p>
+<h3 id="h79">大きな図を見渡す</h3>
+<p>縮小図、表示の詳しさ、切り出しの 3 つが使われます。縮小図は、Node-RED では端に行って見失ったノードを探す道具にもなっています（<a href="https://nodered.org/docs/user-guide/editor/workspace/" target="_blank" rel="noopener noreferrer">Node-RED</a>）。dbdiagram は<strong>表の名前だけ・キーだけ・全部の 3 段</strong>で詳しさを変えられます（<a href="https://docs.dbdiagram.io/diagram-detail-levels" target="_blank" rel="noopener noreferrer">dbdiagram</a>）。同じ dbdiagram は 2025 年 9 月に、見せる相手ごとに表の絞り込みと配置を持てる Diagram Views を足しました（<a href="https://docs.dbdiagram.io/diagram-views" target="_blank" rel="noopener noreferrer">dbdiagram</a>）。主キーや NULL 可の記号は製品ごとにばらばらなので、Supabase のように凡例を常に出しておくと迷いません（<a href="https://github.com/supabase/supabase/blob/master/apps/studio/components/interfaces/Database/Schemas/SchemaGraph.tsx" target="_blank" rel="noopener noreferrer">Supabase のソース</a>）。縮小図は全員に歓迎されるわけではなく、n8n では消したいという声がありました（<a href="https://community.n8n.io/t/help-us-test-the-new-n8n-canvas-beta/60070" target="_blank" rel="noopener noreferrer">n8n community</a>）。</p>
+<h3 id="h80">動いている状態を図に重ねる</h3>
+<p>設計図と実行を別々に見ていると、いまどこにいて次に何ができるかを頭の中で対応づけることになります。画面遷移図にいちばん近い手本は Stately の Simulate です。<strong>今の状態を枠で示し、送れるイベントを強調し</strong>、履歴を前後にたどれます（<a href="https://stately.ai/docs/simulate-mode" target="_blank" rel="noopener noreferrer">Stately</a>）。n8n は成功したノードに緑のチェックを付け（<a href="https://docs.n8n.io/workflows/executions/manual-partial-and-production-executions/" target="_blank" rel="noopener noreferrer">n8n</a>）、入力が変わって結果が古くなったノードは黄色で示し、理由を添えます（<a href="https://docs.n8n.io/build/understand-workflows/understand-executions/understand-dirty-nodes.md" target="_blank" rel="noopener noreferrer">n8n</a>）。</p>
+<h3 id="h81">図の検証</h3>
+<p>drawDB は、名前の無い表、名前の重複、型の空欄、主キーの欠落、循環依存などを常に調べ、Issues の面に並べます。作りかけの間は strict mode を切って一覧を黙らせられ、<strong>切っているときは「問題なし」ではなく「切ってあるので表示しない」と出します</strong>（<a href="https://github.com/drawdb-io/drawdb/blob/main/src/utils/issues.js" target="_blank" rel="noopener noreferrer">drawDB のソース: issues.js</a>、<a href="https://github.com/drawdb-io/drawdb/blob/main/src/i18n/locales/en.js" target="_blank" rel="noopener noreferrer">文言</a>）。pgModeler は押したときだけ検証し、直せる誤りには Apply fixes を用意します（<a href="https://pgmodeler.io/docs/2.0.0/chapter-6-advanced-tools/quality-and-safety/model-validation/" target="_blank" rel="noopener noreferrer">pgModeler</a>）。</p>
+<h3 id="h82">表のセルのキー操作</h3>
+<p>表は、覚えたキーがどの製品でも通じる領域です。<strong>Enter か F2 で編集を始め、Esc で取り消し、Tab で右へ移ります</strong>（<a href="https://support.airtable.com/docs/airtable-keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Airtable</a>、<a href="https://baserow.io/user-docs/baserow-keyboard-shortcuts" target="_blank" rel="noopener noreferrer">Baserow</a>、<a href="https://www.prisma.io/docs/studio/getting-started" target="_blank" rel="noopener noreferrer">Prisma Studio</a>）。NocoDB は Enter かダブルクリックで、F2 の記載は確認できませんでした（<a href="https://nocodb.com/docs/product/tables/records/actions-on-record" target="_blank" rel="noopener noreferrer">NocoDB</a>）。Airtable と Baserow は、Space で行をフォームとして開きます。独自の割り当てを作る理由はありません〔推論〕。</p>
+<h3 id="h83">変更をいつ確定するか</h3>
+<p>Baserow と NocoDB のグリッドはセルを離れたら保存し、<strong>Prisma Studio は変更をためて「Save 2 rows」のようなボタンでまとめて書きます</strong>（<a href="https://nocodb.com/docs/product/tables/records/actions-on-record" target="_blank" rel="noopener noreferrer">NocoDB</a>、<a href="https://www.prisma.io/docs/studio/getting-started" target="_blank" rel="noopener noreferrer">Prisma Studio</a>）。Supabase も 2026 年 2 月に、ためた変更を差分で見てから一括で保存する方式を試験的に入れました（<a href="https://supabase.com/changelog/42460-queue-table-inserts-edits-and-deletes-on-the-table-editor" target="_blank" rel="noopener noreferrer">Supabase</a>）。本番のデータを触る道具ほど、ためて見せてから書く側へ寄っています。失っても害の小さい見本のデータなら、即時の保存と undo の組み合わせが軽くて済みます〔推論〕。</p>
+<h3 id="h84">空のセルのラベルと、黙って失敗しない検証</h3>
+<p>空のセルは「まだ入れていない」のか「空でよい」のかが分かりません。<strong>Prisma Studio は新しい行の空のセルに <code>(required)</code>・<code>(default) now()</code>・<code>(auto-increment)</code>・<code>NULL</code> を薄く出します</strong>（<a href="https://www.prisma.io/docs/studio/getting-started" target="_blank" rel="noopener noreferrer">Prisma Studio</a>）。参照の列は、セルの中に参照先をチップで見せ、押すと検索つきの一覧で選ぶ形が共通です（<a href="https://support.airtable.com/articles/3370222027-linking-records-in-airtable" target="_blank" rel="noopener noreferrer">Airtable</a>、<a href="https://nocodb.com/docs/product/tables/fields/field-types/links-based/link-to-another-record" target="_blank" rel="noopener noreferrer">NocoDB</a>）。</p>
+<p>検証は、どの製品も弱い領域です。Baserow では、貼り付けた値の型が合わないと、誤りを出さずにセルを空のままにします（<a href="https://baserow.io/user-docs/paste-data-into-baserow-table" target="_blank" rel="noopener noreferrer">Baserow</a>）。Airtable の利用者は、表の全体に検証が無いと訴えています〔第三者〕（<a href="https://community.airtable.com/base-design-9/airtable-doesn-t-fully-support-required-data-fields-e-g-explicit-or-conditional-31493" target="_blank" rel="noopener noreferrer">Airtable community</a>）。セルを離れたときに検証し、違反したセルに印を付けて一覧にも載せれば、既存の製品より良くできる余地があります〔推論〕。</p>
+<h3 id="h85">図と表を行き来する入口</h3>
+<p>ER の定義と実際の値は、並べて初めて意味がつながります。dbdiagram は 2026 年 3 月に、表の見出しから見本のレコードを開ける Data Sample を足し、値を列の型と照らし合わせます（<a href="https://docs.dbdiagram.io/data-sample" target="_blank" rel="noopener noreferrer">dbdiagram</a>）。Supabase の図のノードには、表の編集画面を開くメニューがあります（<a href="https://github.com/supabase/supabase/blob/master/apps/studio/components/interfaces/Database/Schemas/SchemaGraph.tsx" target="_blank" rel="noopener noreferrer">Supabase のソース</a>）。</p>
+<h2 id="h86">2023〜2026 年の変化：作業面を削った刷新は押し戻され、「戻す設定」が定着した</h2>
+<p>4 年間に、調べた製品の多くが画面を作り直しました。並べると、反発を受けた変更と受けなかった変更の差ははっきりしています。<strong>作業面と密度を削った変更、見慣れた名前や境目を消した変更は押し戻され、面の置き場所を整理しただけの変更は残りました</strong>〔推論〕。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="表"><table><thead><tr><th>時期</th><th>製品</th><th>変えたこと</th><th>反応と、その後</th></tr></thead><tbody>
+<tr><td>2023 年 5〜11 月</td><td>Visual Studio</td><td>Fluent に合わせた UI refresh。余白を広げ、表示できる行が 33.25 行から 32.5 行に減る案</td><td>コードの領域が減るという反応を受け、33 行へ戻した（<a href="https://devblogs.microsoft.com/visualstudio/visual-studio-ui-refresh/" target="_blank" rel="noopener noreferrer">5 月</a>、<a href="https://devblogs.microsoft.com/visualstudio/the-visual-studio-ui-refresh-preview-is-here/" target="_blank" rel="noopener noreferrer">11 月</a>）</td></tr>
+<tr><td>2023 年 8 月</td><td>Retool</td><td>左の Sidebar と、コードのタブ・分割を備えた新しい IDE</td><td>ベータで State タブを外すと旧版へ戻る人が出た（<a href="https://retool.com/blog/reimagining-the-retool-ide" target="_blank" rel="noopener noreferrer">Retool</a>）。公開後も &quot;change for the sake of change&quot; という声（<a href="https://community.retool.com/t/what-has-happened-to-the-development-screens-for-retool/24474" target="_blank" rel="noopener noreferrer">community</a>）</td></tr>
+<tr><td>2023 年 10 月〜2024 年 2 月</td><td>Webflow</td><td>配色を簡素にし、Style Manager を左へ移す再設計</td><td>読みにくさの指摘で文字の大きさとコントラストを直し、Appearance Settings を足した（<a href="https://webflow.com/updates/webflow-redesign" target="_blank" rel="noopener noreferrer">発表</a>、<a href="https://webflow.com/blog/designing-a-product-for-pros" target="_blank" rel="noopener noreferrer">振り返り</a>）</td></tr>
+<tr><td>2024 年 6〜10 月</td><td>Figma</td><td>UI3。パネルをキャンバスの上に浮かせ、ツールバーを下へ</td><td>1 日に何時間も使う人の妨げになると分かり、固定して幅を変えられる形へ戻した（<a href="https://www.figma.com/blog/behind-our-redesign-ui3/" target="_blank" rel="noopener noreferrer">発表</a>、<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">巻き戻し</a>）</td></tr>
+<tr><td>2024 年</td><td>JetBrains</td><td>2024.2 で new UI を既定に。道具の帯をアイコンだけに</td><td>最大の争点はアイコンだけの帯〔要約〕（<a href="https://blog.jetbrains.com/idea/2024/10/bridging-the-gap-between-the-classic-and-new-uis/" target="_blank" rel="noopener noreferrer">JetBrains blog</a>）。名前を出す設定、Compact Mode、Classic UI の plugin を残した（<a href="https://www.jetbrains.com/help/idea/new-ui.html" target="_blank" rel="noopener noreferrer">ヘルプ</a>）</td></tr>
+<tr><td>2025 年 12 月〜</td><td>Bubble</td><td>property editor をタブで組み直し</td><td>新旧を切り替えられるようにし、移動先を示す手引きを付けた（<a href="https://bubble.io/blog/property-editor-redesign/" target="_blank" rel="noopener noreferrer">Bubble</a>）。25% の利用者から広げ、2026 年に既定にした〔要約〕（<a href="https://forum.bubble.io/t/redesigned-property-editor-now-on-by-default/398077" target="_blank" rel="noopener noreferrer">Bubble Forum</a>）</td></tr>
+<tr><td>2026 年 1 月〜</td><td>Figma</td><td>左端に navigation bar を追加</td><td>幅を取る、隠せないという投稿が続き〔第三者〕、サポートは 2026 年 7 月に、常に隠す手段は無いと答えた（<a href="https://forum.figma.com/report-a-problem-6/how-do-you-hide-the-new-leftmost-sidebar-55802" target="_blank" rel="noopener noreferrer">Figma Forum</a>）</td></tr>
+<tr><td>2026 年 5 月〜</td><td>Retool</td><td>対話が主役の AI app builder。従来の型は &quot;classic apps&quot; に改称</td><td>直接の操作が無いことに強い不満（下の節）</td></tr>
+<tr><td>2026 年 7〜10 月</td><td>VS Code</td><td>Modern UI。角丸のカードと余白</td><td>表示できる量が減り、公式の意見募集に否定の反応が集まった（下の節）</td></tr>
+<tr><td>2026 年 11 月</td><td>ToolJet</td><td>4.0。React Builder を足し、従来の Visual Builder は残す</td><td>Visual Builder にも差分の表示とレビューを加えた（<a href="https://blog.tooljet.com/introducing-tooljet-4-0/" target="_blank" rel="noopener noreferrer">ToolJet</a>）</td></tr>
+</tbody></table></div>
+<h3 id="h87">見た目の刷新への不満は、密度・識別・コントラストの 3 つに集まる</h3>
+<p>VS Code の例がいちばんよく記録されています。<strong>公式のブログは、刷新した画面が 1920×1080 で横に約 20px、縦に 12〜18px を余分に使うと認めました</strong>（<a href="https://code.visualstudio.com/blogs/2026/10/15/modern-ui" target="_blank" rel="noopener noreferrer">VS Code</a>）。意見を募った issue の反応は、2027 年 1 月 2 日の時点で賛成 27 に対して反対 102 と、約 4 倍でした〔要約〕（<a href="https://github.com/microsoft/vscode/issues/334285" target="_blank" rel="noopener noreferrer">#334285</a>）。Microsoft は引き返しませんでした。以前の画面へ戻す選択肢を残したまま既定にし（<a href="https://code.visualstudio.com/blogs/2026/10/15/modern-ui" target="_blank" rel="noopener noreferrer">VS Code</a>）、余白を詰める Compact の密度（<a href="https://code.visualstudio.com/updates/v1_136" target="_blank" rel="noopener noreferrer">1.136</a>）と、つながった形のタブ（<a href="https://code.visualstudio.com/updates/v1_141" target="_blank" rel="noopener noreferrer">1.141</a>）を足しています。</p>
+<p>同じ 3 つの不満は、ほかの 2 社にも出ています。JetBrains ではアイコンだけになって<strong>識別</strong>しにくいこと、Visual Studio では 2023 年に<strong>密度</strong>、2026 年には<strong>コントラスト</strong>の不足が言われました。後者は第三者の報道の検索要約だけが根拠です〔第三者〕〔要約〕（<a href="https://theregister.com/2026/04/16/visual_studio_185" target="_blank" rel="noopener noreferrer">The Register</a>）。境目の弱さは新しい話ではなく、2012 年版の Visual Studio で出た同じ声を受けて、2013 年版がコントラストと境界線を強めています（<a href="https://devblogs.microsoft.com/visualstudio/designing-the-visual-studio-2013-user-experience/" target="_blank" rel="noopener noreferrer">Visual Studio blog</a>）。JetBrains も 2025.3 で、作業の領域どうしの区切りをはっきりさせた Islands theme を既定にしました（<a href="https://www.jetbrains.com/idea/whatsnew/2025-3/" target="_blank" rel="noopener noreferrer">IntelliJ IDEA 2025.3</a>）。<strong>見た目を変えるなら、密度・名前・色の 3 つの「戻す設定」を先に用意しておく</strong>、というのがこの 4 年の実務的な教訓です〔推論〕。</p>
+<h3 id="h88">「AI を主、手の編集を従」にしたとき、失われたもの</h3>
+<p>Retool は 2026 年 5 月、対話で React のアプリを作らせる builder を公開ベータにし、こちらを推奨の作り方にしました（<a href="https://docs.retool.com/changelog/app-builder" target="_blank" rel="noopener noreferrer">changelog</a>、<a href="https://docs.retool.com/classic-apps/concepts/ai" target="_blank" rel="noopener noreferrer">docs</a>）。同社は、独自の抽象のせいで LLM がうまく働けなかったと理由を説明しています（<a href="https://retool.com/blog/retool-launches-react-ai-app-builder" target="_blank" rel="noopener noreferrer">Retool blog</a>）。公式の community に集まった不満は具体的です。<strong>ドラッグ＆ドロップも、押して直す編集も無い。押せば部品に何ができるか分かった「生きた説明書」が消えた。何が変わったのかの差分が見えない。小さな修正のたびに費用がかかる</strong>〔第三者〕（<a href="https://community.retool.com/t/new-app-builder-first-impressions/66338" target="_blank" rel="noopener noreferrer">Retool community</a>）。一方で、1 つの指示で何か所も直せることや、従来は作れなかった見た目が作れることは評価されています。Retool は同じ場で、ドラッグでの配置は戻さないが、LLM を使わずに押して直すエディタを計画していると答えました。</p>
+<p>不満の中身は、従来のビルダーが何を提供していたかの一覧としても読めます。操作の手がかり、毎回同じ結果になる小さな直し、変更の見通し、費用の予測です。ToolJet 4.0 が従来の Visual Builder を残して差分とレビューを足したのは、同じ問題への逆の側からの答えに見えます〔推論〕。</p>
+<p>なお、正式版の時期は Retool の資料の中で食い違っています。2026 年 6 月 17 日のブログは「ベータを終えた」と書き（<a href="https://retool.com/blog/retool-launches-react-ai-app-builder" target="_blank" rel="noopener noreferrer">blog</a>）、community の告知は 10 月 28 日です（<a href="https://community.retool.com/t/general-availability-of-app-builder/67694" target="_blank" rel="noopener noreferrer">community</a>）。</p>
+<h3 id="h89">視覚デザイナーは、新しい UI フレームワークには付かなくなった</h3>
+<p>IDE の側では、刷新より静かで大きな変化が起きています。Microsoft の XAML Designer は WinUI 3 に対応していません（<a href="https://learn.microsoft.com/en-us/windows/apps/develop/ui/xaml-runtime-design-tools" target="_blank" rel="noopener noreferrer">Microsoft Learn</a>）。.NET MAUI についても、ドラッグで置くデザイナーは方針に無いと述べたと報じられています〔第三者〕（<a href="https://www.devclass.com/development/2026/01/07/microsoft-open-sources-xaml-studio-amid-developer-discontent-with-visual-studio-designers/4079573" target="_blank" rel="noopener noreferrer">DevClass</a>）。Compose・SwiftUI・Flutter も、ドラッグで置く面ではなくコードとプレビューの組み合わせを中心に据えています（「構造の編集と部品の追加」の節）。WinUI 3 の利用者は、デザイナーを求める声を上げ続けています〔第三者〕（<a href="https://github.com/microsoft/WindowsAppSDK/discussions/4710" target="_blank" rel="noopener noreferrer">GitHub</a>）。座標を持たない部品の木とプレビューという組み合わせは、後退ではなく、この流れの行き先にあたります〔推論〕。</p>
+<h3 id="h90">反発を抑えた進め方</h3>
+<p>配り方には共通の型がありました。<strong>既存の利用者には選ばせ、新しい利用者から既定にする</strong>、です〔推論〕。Figma はベータの間、旧 UI へ戻れるようにし（<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">Figma</a>）、FlutterFlow は 2 つの画面を併存させて、2026 年 10 月 27 日以降に作られたアカウントだけを新しい画面で始めます（<a href="https://docs.flutterflow.io/flutterflow-ui/builder.md" target="_blank" rel="noopener noreferrer">FlutterFlow</a>）。VS Code は 2022 年に、新しい面を足す代わりに下のパネルを横へ動かす機能を無くそうとし、大事な使い方を壊したと認めて 2 か月で戻しました（<a href="https://code.visualstudio.com/updates/v1_64" target="_blank" rel="noopener noreferrer">1.64</a>、<a href="https://code.visualstudio.com/updates/v1_66" target="_blank" rel="noopener noreferrer">1.66</a>）。足すときに、別のものを引き換えに消さない、という教訓です〔推論〕。Retool の設計チームは、ベータから旧版へ戻した人に理由を聞き、好みの問題か共通の主題かを仕分けたと書いています（<a href="https://retool.com/blog/reimagining-the-retool-ide" target="_blank" rel="noopener noreferrer">Retool</a>）。</p>
+<h2 id="h91">なぜ効くか：根拠が厚いのは「状態を見せること」と「結線の難しさ」</h2>
+<p>根拠の強さはそろっていません。研究が比較的はっきり示しているのは、状態を見せることの効き目と、ローコードの難所がどこにあるかです。画面の割り付けそのものやコマンドパレットについては、実務の一致した経験則はあっても、効果を測った対照実験は今回の調査では見つかりませんでした。</p>
+<h3 id="h92">状態を見せると、操作と結果の隔たりが縮む</h3>
+<p>Donald Norman は、目標と操作手段の隔たり（gulf of execution）と、結果を読み取って意図どおりか判断する労力（gulf of evaluation）を区別しました。できることと今の状態が見え、操作と効果の対応が明確で、フィードバックが続けば、両方が狭まります（<a href="https://en.wikipedia.org/wiki/Gulf_of_execution" target="_blank" rel="noopener noreferrer">Wikipedia: Gulf of execution</a>）。ただし、すぐ更新されるだけでは足りません。Bret Victor は「即時に動くコーディングだけでは、とくに役に立つわけではない」と書き、流れと状態とデータを見えるようにすることを求めました（<a href="https://worrydream.com/LearnableProgramming/" target="_blank" rel="noopener noreferrer">Learnable Programming</a>）。プレビューの隣に、式の値と今の state を並べる根拠はここにあります。</p>
+<p>Visual Basic.NET を学ぶ非プログラマー 40 人を観察した Ko らの 2004 年の研究は、学習の壁を 6 つに分けました。UI ビルダーで効くのは、部品どうしをつなぐ見えない規則を扱う coordination と、外から見える挙動を解釈する understanding だと読めます〔推論〕（<a href="https://faculty.washington.edu/ajko/papers/Ko2004LearningBarriers.pdf" target="_blank" rel="noopener noreferrer">Ko ほか 2004</a>）。</p>
+<h3 id="h93">難所は配置ではなく、イベントとデータの結線にある</h3>
+<p>Al Alamin らの 2021 年の研究は、ローコードの主要 9 プラットフォームについて、Stack Overflow の投稿（質問と採択された回答）約 5,000 件を分析しました。<strong>質問の 40% 超がカスタマイズに関するもので、最も難しい話題は動的なイベントの扱い（Dynamic Event Handling）、その質問の 75.9% に採択された回答がありません</strong>（<a href="https://arxiv.org/abs/2103.11429" target="_blank" rel="noopener noreferrer">Al Alamin ほか 2021</a>）。Luo らの 2021 年の研究では、投稿での言及が「開発が速い」65 件、「学びやすい」52 件に対し、「学習曲線が高い」も 21 件ありました（<a href="https://ar5iv.labs.arxiv.org/html/2107.07482" target="_blank" rel="noopener noreferrer">Luo ほか 2021</a>）。入口の配置は易しく、その先のデータモデルと式とイベントに急な段差がある、という読み方が両方の数字に合います〔推論〕。どちらも商用プラットフォームの利用者の投稿が対象なので、用途を絞った社内向けのエディタにそのまま当てはまるとは限りません。</p>
+<h3 id="h94">選んでから命じる形は、モードを増やさない</h3>
+<p>右のインスペクタと、切り取り・貼り付けのような共通コマンドは、1980 年代の Xerox Star で既に組になっていました。<strong>先に対象を選び、次に命令を選ぶ順なら、システムはモードに入らない</strong>、というのが設計者の説明です（<a href="https://guidebookgallery.org/articles/thexeroxstararetrospective" target="_blank" rel="noopener noreferrer">The Xerox Star: A Retrospective</a>）。同じ入力が状態によって違う結果になるモードは誤操作のもとなので、避けられないときは、NN/g は背景とカーソルのように 2 種類以上の合図で示すよう勧めています（<a href="https://www.nngroup.com/articles/modes/" target="_blank" rel="noopener noreferrer">NN/g: Modes</a>）。選択をコマンドの有効条件として 1 か所で持てば、ツールバー・右クリック・パレット・ショートカットを同じ定義から出せます〔推論〕。</p>
+<h3 id="h95">隠すのは 2 段まで、場所は動かさない</h3>
+<p>NN/g は、最初に見せる少数と要求されて見せる残りに分ける段階的開示を勧める一方で、<strong>2 段を超えると迷う</strong>としています（<a href="https://www.nngroup.com/articles/progressive-disclosure/" target="_blank" rel="noopener noreferrer">NN/g: Progressive Disclosure</a>）。多くの利用者の習熟は中核の機能を覚えたところで止まるので、重要な機能を奥に入れると、ずっと見つかりません（<a href="https://www.nngroup.com/articles/stagnating-expertise/" target="_blank" rel="noopener noreferrer">NN/g: Stagnating Expertise</a>）。位置の記憶は、安定した配置と反復で育ちます（<a href="https://www.nngroup.com/articles/spatial-memory/" target="_blank" rel="noopener noreferrer">NN/g: Spatial Memory</a>）。使い方に応じて並びを変える適応型の UI を、Microsoft は Visual Studio の指針で「勧めない」と明記しました。規則は必ずどこかの場面で間違う、という理由です（<a href="https://learn.microsoft.com/en-us/visualstudio/extensibility/ux-guidelines/application-patterns-for-visual-studio?view=visualstudio" target="_blank" rel="noopener noreferrer">Visual Studio UX Guidelines</a>）。</p>
+<h3 id="h96">キーボードと読み上げには、従うべき規約がある</h3>
+<p>WAI-ARIA の作法（APG）は、<strong>Tab は部品と部品の間、矢印キーは部品の中</strong>という原則を置きます。フォーカスは、roving tabindex か aria-activedescendant のどちらかで管理します（<a href="https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/" target="_blank" rel="noopener noreferrer">APG: Keyboard Interface</a>）。木は → で開くか最初の子へ、← で閉じるか親へ移り（<a href="https://www.w3.org/WAI/ARIA/apg/patterns/treeview/" target="_blank" rel="noopener noreferrer">APG: Tree View</a>）、モーダルは中でフォーカスを循環させ、Escape で閉じます（<a href="https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/" target="_blank" rel="noopener noreferrer">APG: Dialog</a>）。仕切りは矢印で幅を変え、Enter で畳みます。この仕切りの規約だけは実装例が未完成で、専門部会のレビューも終わっていません（<a href="https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/" target="_blank" rel="noopener noreferrer">APG: Window Splitter</a>）。</p>
+<h3 id="h97">根拠が薄いところ</h3>
+<p>コマンドパレットは、Sublime Text が 2011 年 6 月に入れたのが始まりとされます（<a href="https://digitalseams.com/blog/why-do-sublime-text-and-vs-code-use-ctrl-shift-p-for-the-command-bar" target="_blank" rel="noopener noreferrer">Digital Seams</a>）。利点の説明は、メニューを探すより打つほうが好まれる、次に使うショートカットを覚えられる、と実務家の間で一致していますが、対照実験は示されていません（<a href="https://blog.superhuman.com/how-to-build-a-remarkable-command-palette/" target="_blank" rel="noopener noreferrer">Superhuman</a>）。インスペクタの位置や、木とキャンバスの併置を比べた査読論文も見つかりませんでした。NN/g の記事も多くは定性的な観察で、効果の大きさは語れません。</p>
+<h2 id="h98">対象エディタへの採否：三分割と木と式の評価値を採り、ドッキングと自由配置は採らない</h2>
+<p>前提は、React 製で座標を持たない部品の木、ER 図、見本のデータの表、画面遷移図、プレビューです。検証の一覧から該当の欄へ移る、木を矢印で動く、部品を Box で包む、undo に操作名を出す、といった土台はすでに入っています。ここでは足すものに絞ります。表の判断はすべて筆者の推論で、根拠は各領域の節にあります。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="表"><table><thead><tr><th>領域</th><th>採る</th><th>後回し</th><th>採らない</th></tr></thead><tbody>
+<tr><td>外枠とレイアウト</td><td>左に一覧と木、右に選んだものの設定、下に問題と実行の記録、最下段に件数。幅と開閉を覚える</td><td>左の面を切り替えるアイコン列</td><td>自由なドッキング、浮くパネル、実行すると配置が変わるモード</td></tr>
+<tr><td>移動とコマンド</td><td>対象と操作を 1 つの窓で引くパレット、パンくず、使われている所の逆引き</td><td>位置の履歴、画面のタブ</td><td>名前の無いアイコンだけの入口</td></tr>
+<tr><td>構造の編集と部品の追加</td><td>親・子・兄弟へのキー移動、右クリックの「包む・外す・複製・変換」、検索して Enter で追加</td><td>木の中のドラッグ（キーとメニューの後）</td><td>自由配置、固定グリッド、端末ごとに位置を二重に持つ作り</td></tr>
+<tr><td>プロパティと式の編集</td><td>欄の下に評価した値と期待する型、設定済みの印と既定へ戻す操作</td><td>設定の検索、1 段までの条件のフォーム</td><td>何段にも畳むこと</td></tr>
+<tr><td>フィードバックと検証</td><td>1 件 1 行の一覧、期待する形と実際の値、直す操作</td><td>修正の候補の自動適用</td><td>誤りを数秒で消える通知で出すこと</td></tr>
+<tr><td>プレビューと実行</td><td>同じ面で「選ぶ」と「動かす」を切り替え、2 つ以上の合図で示す。画面幅の切り替え</td><td>複数の幅を並べる表示</td><td>実行している間の編集の停止</td></tr>
+<tr><td>履歴と保存</td><td>保存の状態の常時表示、操作名つきの履歴の一覧</td><td>外からの変更の差分表示</td><td>取り消せる操作にまで確認を出すこと</td></tr>
+<tr><td>導入と空の状態</td><td>空の面に次の一手を 1〜2 個、データからの画面生成</td><td>手順の案内</td><td>長い一本道のチュートリアル</td></tr>
+<tr><td>図とデータのビュー</td><td>図を見せたまま直す右の面、結べない理由、2 回押して結べることの案内（操作はもう動く）、遷移図に押せる遷移、空のセルの <code>(required)</code></td><td>縮小図、表示の詳しさ</td><td>図を覆う全画面の設定</td></tr>
+</tbody></table></div>
+<h3 id="h99">手をつける順は、根拠の厚さと今の作りへの近さで決める</h3>
+<p><strong>最初は、式の欄の下に評価した値を出すことです。</strong> 今のエディタは、見本のレコードで式を評価し、誤りがあれば欄の下に出しています。うまく評価できたときの値を同じ場所に出すのは小さな一歩で、ローコードで最も難しいと報告された結線の段差（<a href="https://arxiv.org/abs/2103.11429" target="_blank" rel="noopener noreferrer">Al Alamin ほか 2021</a>）にいちばん直接に効きます。Appsmith が出すのは、期待する型、例、実際の値、誤りの発生元です（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/components/editorComponents/CodeEditor/EvaluatedValuePopup.tsx" target="_blank" rel="noopener noreferrer">Appsmith のソース</a>）。</p>
+<p>次が、操作の登録簿と、それを読むコマンドパレットと右クリックです。4 つのビューをまたいで対象と操作を引けるようになり、部品の複製や「外す」のような、今は無い操作の置き場所にもなります。その次が木の操作と、使われている所の逆引きです。参照先を消すときの影響はすでに示しているので、<strong>同じ調べ方を、消すとき以外にも引けるようにする</strong>のが近道です。画面遷移図の実行表示は、プレビューの現在地をすでに図に映しているので、次に押せる遷移の強調を足せば Stately の形になります（<a href="https://stately.ai/docs/simulate-mode" target="_blank" rel="noopener noreferrer">Stately</a>）。</p>
+<h3 id="h100">採らない判断の、強い根拠</h3>
+<p>自由なドッキングは、道具が数十ある製品の解です。Figma は浮くパネルを実地で試して戻し（<a href="https://www.figma.com/blog/our-approach-to-designing-ui3/" target="_blank" rel="noopener noreferrer">Figma</a>）、dockview のような部品は gzip で約 105 kB を足します（<a href="https://github.com/dockview/dockview" target="_blank" rel="noopener noreferrer">dockview</a>）。自由配置と固定グリッドを採らない理由は、構造で配置が決まるなら要らないことに加えて、端末ごとに位置を持つ製品で二重の手直しが生まれることです（「構造の編集と部品の追加」の節）。<strong>ただし「ドラッグで置きたい」という声は消えていません</strong>。WinUI 3 の利用者はデザイナーを求め続け（<a href="https://github.com/microsoft/WindowsAppSDK/discussions/4710" target="_blank" rel="noopener noreferrer">GitHub</a>）、Retool の AI ビルダーにも、ドラッグ操作が無いことへの不満が集まりました（<a href="https://community.retool.com/t/new-app-builder-first-impressions/66338" target="_blank" rel="noopener noreferrer">Retool community</a>）。木の中の並べ替えと、プレビューで押して選ぶ操作が、その受け皿になります〔推論〕。</p>
+<h3 id="h101">判断が割れるところ</h3>
+<p>何も選んでいないときの右の面は、製品によって答えが違います。Retool は「選んだときだけ出す」案を唐突だとして退け、アプリ全体の設定を出すことにしました（<a href="https://retool.com/blog/reimagining-the-retool-ide" target="_blank" rel="noopener noreferrer">Retool</a>）。<strong>畳む場合は、利用者が自分で選ぶ省スペースの状態にとどめ、既定では画面の設定を出す</strong>ほうが、この経験に沿います〔推論〕。</p>
+<p>もう 1 つは AI の置き場所です。調べた範囲では、編集の主役を対話に譲った製品が強い反発を受けました。入れるなら、木とプロパティによる毎回同じ結果になる編集を主に残し、AI の変更は差分として見せてから当てるのが安全です〔推論〕。DrawSQL は、エージェントが図を直接は書き換えられず、提案として色分けの差分で見せる作りです（<a href="https://drawsql.app/docs/review-proposed-changes" target="_blank" rel="noopener noreferrer">DrawSQL</a>）。MCP サーバーから編集できる今のエディタにも、そのまま当てはまる論点です〔推論〕。</p>
+<h2 id="h102">使える React の部品：足りないのはメニュー・ショートカット・式の入力・ドラッグの 4 層</h2>
+<p>対象のエディタの土台（zustand、immer、@xyflow/react、dagre）は、公開されているアプリビルダーの定番と一致しています。ToolJet と Lowcoder は zustand と immer を、Supabase Studio は @xyflow/react と dagre を使います（<a href="https://raw.githubusercontent.com/ToolJet/ToolJet/develop/frontend/package.json" target="_blank" rel="noopener noreferrer">ToolJet</a>、<a href="https://raw.githubusercontent.com/lowcoder-org/lowcoder/main/client/packages/lowcoder/package.json" target="_blank" rel="noopener noreferrer">Lowcoder</a>、<a href="https://raw.githubusercontent.com/supabase/supabase/master/apps/studio/package.json" target="_blank" rel="noopener noreferrer">Supabase Studio</a>）。<strong>入れ替えるものは無く、足すものを選ぶ段階です</strong>〔推論〕。版と日付は 2027 年 1 月 2 日に npm で確かめた値です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="表"><table><thead><tr><th>用途</th><th>第一候補</th><th>代わり</th><th>選ぶときの注意</th></tr></thead><tbody>
+<tr><td>コマンドパレット</td><td><a href="https://github.com/dip/cmdk" target="_blank" rel="noopener noreferrer">cmdk</a> 1.1.1。読み上げを試験済み</td><td><a href="https://github.com/timc1/kbar" target="_blank" rel="noopener noreferrer">kbar</a> 1.1.0。2026 年 8 月に 1.0。操作ごとの undo を持つ</td><td>cmdk は 2025 年 3 月から新しい版が無い。本体は部品より、操作の登録簿のほう</td></tr>
+<tr><td>ショートカット</td><td><a href="https://www.npmjs.com/package/react-hotkeys-hook" target="_blank" rel="noopener noreferrer">react-hotkeys-hook</a> 5.4.0。gzip で約 3 kB</td><td><a href="https://github.com/TanStack/hotkeys" target="_blank" rel="noopener noreferrer">@tanstack/react-hotkeys</a> 1.1.0。一覧表の画面を作る道具つき</td><td>入力欄の中で効くかどうかを、操作ごとに決める</td></tr>
+<tr><td>メニュー・吹き出し・ダイアログ</td><td><a href="https://base-ui.com/react/overview/about" target="_blank" rel="noopener noreferrer">Base UI</a> 1.10.0</td><td><a href="https://www.radix-ui.com/primitives/docs/overview/accessibility" target="_blank" rel="noopener noreferrer">Radix</a> 1.10.1、<a href="https://www.npmjs.com/package/react-aria-components" target="_blank" rel="noopener noreferrer">React Aria Components</a> 1.23.0</td><td>見た目は付かない。ラベルを付けるのは使う側の責任</td></tr>
+<tr><td>式の入力</td><td><a href="https://codemirror.net/examples/autocompletion/" target="_blank" rel="noopener noreferrer">CodeMirror 6 の autocomplete</a></td><td><a href="https://www.npmjs.com/package/monaco-editor" target="_blank" rel="noopener noreferrer">monaco-editor</a>。展開後は約 80 MB</td><td>評価値の吹き出しは既製品が無い。Appsmith も ToolJet も自作</td></tr>
+<tr><td>木の中のドラッグ</td><td><a href="https://github.com/atlassian/pragmatic-drag-and-drop" target="_blank" rel="noopener noreferrer">pragmatic-drag-and-drop</a> 4.0.2。中核は約 4.7 kB</td><td><a href="https://dndkit.com/" target="_blank" rel="noopener noreferrer">@dnd-kit/react</a> 0.5.4。キーボード操作と読み上げを内蔵</td><td>前者は読み上げを自分で足す。後者は 1.0 未満。旧 @dnd-kit/core は 2024 年 12 月で止まっている</td></tr>
+<tr><td>木そのもの</td><td>今の実装を続ける</td><td><a href="https://github.com/jameskerr/react-arborist" target="_blank" rel="noopener noreferrer">react-arborist</a> 5.3.4、<a href="https://headless-tree.lukasbach.com/" target="_blank" rel="noopener noreferrer">Headless Tree</a> 1.8.1、<a href="https://react-aria.adobe.com/Tree" target="_blank" rel="noopener noreferrer">React Aria の Tree</a></td><td>react-arborist は 2026 年 10〜11 月に大きな版上げが 2 回。ドラッグの案内はポインタ向けだけ</td></tr>
+<tr><td>仕切り</td><td>今の実装を続ける</td><td><a href="https://github.com/bvaughn/react-resizable-panels" target="_blank" rel="noopener noreferrer">react-resizable-panels</a> 4.28.3。折りたたみと読み上げの属性つき</td><td>ドッキングの部品（dockview など）は、置き場所が決まっているなら要らない</td></tr>
+<tr><td>データの表</td><td><a href="https://github.com/TanStack/table/blob/main/docs/overview.md" target="_blank" rel="noopener noreferrer">TanStack Table</a> 9 と <a href="https://www.npmjs.com/package/@tanstack/react-virtual" target="_blank" rel="noopener noreferrer">TanStack Virtual</a> 3</td><td><a href="https://github.com/Comcast/react-data-grid" target="_blank" rel="noopener noreferrer">react-data-grid</a> 7。React 19.2 以上で、版は長くベータのまま</td><td><a href="https://www.ag-grid.com/license-pricing/" target="_blank" rel="noopener noreferrer">AG Grid</a> の範囲選択と貼り付けは有償版だけ</td></tr>
+<tr><td>図</td><td><a href="https://reactflow.dev/whats-new" target="_blank" rel="noopener noreferrer">@xyflow/react</a> を 12 のまま</td><td>13（2026 年 11 月）</td><td>13 は store の API に破壊的な変更。整列の補助線は<a href="https://reactflow.dev/examples/interaction/helper-lines" target="_blank" rel="noopener noreferrer">有料の見本</a></td></tr>
+<tr><td>図の部品</td><td><a href="https://reactflow.dev/ui" target="_blank" rel="noopener noreferrer">React Flow UI</a> の Node Search・Zoom Select ほか</td><td>—</td><td>shadcn の仕組みでコードごと取り込む</td></tr>
+<tr><td>通知</td><td><a href="https://github.com/emilkowalski/sonner" target="_blank" rel="noopener noreferrer">sonner</a> 2.0.8</td><td><a href="https://www.npmjs.com/package/react-hot-toast" target="_blank" rel="noopener noreferrer">react-hot-toast</a> 2.6.1</td><td>誤りの通知には使わない</td></tr>
+<tr><td>取り消し</td><td>今の immer のパッチを続け、ラベルを付ける</td><td><a href="https://github.com/charkour/zundo" target="_blank" rel="noopener noreferrer">zundo</a> 2.3.0。1 kB 未満</td><td>zundo は状態を丸ごと積む方式で、2024 年 11 月から新しい版が無い</td></tr>
+<tr><td>手順の案内</td><td>入れない</td><td><a href="https://github.com/nilbuild/driver.js" target="_blank" rel="noopener noreferrer">driver.js</a> 1.14.0、<a href="https://github.com/gilbarbara/react-joyride" target="_blank" rel="noopener noreferrer">react-joyride</a> 3.2.0。どちらも MIT</td><td><a href="https://github.com/shipshapecode/shepherd" target="_blank" rel="noopener noreferrer">shepherd.js</a> と <a href="https://github.com/usablica/intro.js" target="_blank" rel="noopener noreferrer">intro.js</a> は AGPL か商用の二択</td></tr>
+</tbody></table></div>
+<h3 id="h103">部品より先に、操作の登録簿を作る</h3>
+<p>コマンドパレット、右クリックのメニュー、ツールバー、ショートカットの一覧は、同じ操作を別の場所に見せているだけです。<strong>操作の名前・キー・使える条件・実行の中身を 1 か所に登録し、4 つの入口がそれを読む形にすれば</strong>、パレットの部品を後から差し替えても困りません〔推論〕。kbar は操作ごとにショートカットと undo を登録でき（<a href="https://github.com/timc1/kbar" target="_blank" rel="noopener noreferrer">kbar</a>）、tldraw は操作とショートカットを追加・上書きできる形で公開しています（<a href="https://github.com/tldraw/tldraw/blob/main/apps/docs/content/docs/user-interface.mdx" target="_blank" rel="noopener noreferrer">tldraw</a>）。</p>
+<h3 id="h104">式の入力は、いちばん手がかかり、いちばん返ってくる</h3>
+<p>CodeMirror 6 の補完は、候補を返す関数を 1 つ渡せば動き、あいまい一致の順位づけも付いています（<a href="https://codemirror.net/examples/autocompletion/" target="_blank" rel="noopener noreferrer">CodeMirror</a>）。難しいのは、何を候補に出すかと、評価した値をどう見せるかで、ここは各製品とも自作でした。Appsmith の吹き出しは期待する型と評価した値を出し（<a href="https://github.com/appsmithorg/appsmith/blob/release/app/client/src/components/editorComponents/CodeEditor/EvaluatedValuePopup.tsx" target="_blank" rel="noopener noreferrer">EvaluatedValuePopup.tsx</a>）、ToolJet は参照の解決と型の変換の結果を小さな枠に出します（<a href="https://github.com/ToolJet/ToolJet/blob/develop/frontend/src/AppBuilder/CodeEditor/PreviewBox.jsx" target="_blank" rel="noopener noreferrer">PreviewBox.jsx</a>）。対象のエディタは式を実際に評価する仕組みをすでに持つので、表示の側を足すだけで届きます〔推論〕。</p>
+<h3 id="h105">丸ごと採れる参照実装は無いが、分け方の手本はある</h3>
+<p>画面の組み立てだけなら、<strong>Puck（MIT）が最も近い手本です</strong>。部品の一覧・アウトライン・プレビュー・欄の 4 つを独立した部品として公開し、並べ替えられます（<a href="https://puckeditor.com/docs/editor/customize/composition" target="_blank" rel="noopener noreferrer">Puck</a>）。ER や画面遷移は扱わないので、採用するのではなく、欄の定義の形と、分け方を見るのに向きます〔推論〕。図の側は、@xyflow/react と dagre で同じ構成を組んだ Supabase の Schema Visualizer が読めます（<a href="https://github.com/supabase/supabase/blob/master/apps/studio/components/interfaces/Database/Schemas/SchemaGraph.tsx" target="_blank" rel="noopener noreferrer">Supabase のソース</a>）。tldraw は本番で使うのにライセンスキーが要り（<a href="https://tldraw.dev/community/license" target="_blank" rel="noopener noreferrer">tldraw</a>）、Craft.js は 2025 年 2 月から動きがありません（<a href="https://github.com/prevwong/craft.js" target="_blank" rel="noopener noreferrer">Craft.js</a>）。</p>
+<h2 id="h106">確度と、調べきれなかったこと</h2>
+<p>この調査は文書とソースと公開の投稿を読んだもので、製品を実際に動かしてはいません。操作の細部、とくに閉じた製品の最新の挙動は、採り入れる前に触って確かめてください。「見当たらない」と書いたものは、機能が無いという意味ではなく、読んだ範囲に記載が無かったという意味です。</p>
+<p>原文を直接読めなかった出典もあります。Webflow のヘルプ、JetBrains のブログ、The Register の記事は取得を拒まれたため、検索結果の要約で確かめました。Webflow の値の色分けや、JetBrains の new UI の採用率はこれにあたります。JetBrains の製品ヘルプと、Qt・Flutter・Xcode の文書の一部は、取得の道具が要約を返したため、英語の引用の言い回しは一字一句の保証がありません。</p>
+<p>利用者の声の規模は分かりません。フォーラムや issue に書くのは自分から声を上げた人で、反対の割合を全利用者に広げて読むことはできません。VS Code の賛否の数も、2027 年 1 月 2 日の時点で 1 つの issue に付いた反応にすぎません。研究の裏づけが比較的あるのは、結線の難しさと、状態を見せることの大切さまでです。画面の割り付けやコマンドパレットの効果を測った対照実験は見つからず、経験則と実務の一致を根拠にしています。</p>
+<p>日付や状態が確かでないものもあります。VS Code の新しい見た目が全員の既定になった版は、公式の資料どうしで記述が食い違い、特定できませんでした。Xcode の各版の公開年月、Bubble の新しい property editor が既定になった日も、確かな資料がありません。React の部品は版・日付・ライセンスを npm と公式の文書で確かめましたが、対象のエディタに入れて動かしてはいません。読み上げの実際の動作、共同編集、大きなデータでの速さの実測は、調べていません。</p>
+<h2 id="h107">結論</h2>
+<p>5 つの系統が同じ画面に寄ったということは、割り付けで迷う時間はもう要らない、ということでもあります。見慣れた配置をそのまま使い、浮いた手間を、利用者が一人で抜け出せない所に回せます。式がなぜその値になるのか、押したら何が起きるのか、消したら何が壊れるのか。対象のエディタは、定義を 1 つの木として持ち、見本のデータで実際に動かせるので、この 3 つの問いに画面の上で答えられる、有利な位置にいます。足りないのは仕組みではなく、答えを見せる場所です。</p>
+<p>この勧めを変えるとしたら、次の 3 つの動きです。1 つ目は、Retool が計画中の「LLM を使わずに押して直す」編集がどんな形で出るかです。AI と直接の編集の分担について、いちばん大きな実地の試験になります。2 つ目は、部品の木が数百行を超えて、並べ替えと検索の道具が足りなくなることです。3 つ目は、外のエージェントからの変更が日常になることで、そのときは差分を見せて確かめさせる画面が、コマンドパレットより先に要ります。どれも起きていない今は、小さく足して、使う人が式の誤りを自力で直せるようになったかを見るのがよい進め方です。</p>
+</div>
+</article>
+</main>
+</div>
+<footer class="site-foot">2027 年 1 月 2 日に作成。調査は公開されている文書に基づきます（出典は調査レポートの本文のリンク）。</footer>
+<script>
+(() => {
+  const links = [...document.querySelectorAll(".toc a[href^='#']")];
+  if (!links.length) return;
+  const byId = new Map(links.map((a) => [decodeURIComponent(a.getAttribute("href").slice(1)), a]));
+  const heads = [...byId.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  if (!heads.length) return;
+  let current = null;
+  const toc = links[0].closest(".toc");
+  const items = [...toc.querySelectorAll("li")];
+  if (items.length > 45) toc.classList.add("is-long");
+  const box = toc.querySelector("details");
+  const wide = matchMedia("(min-width: 1120px)");
+  const fold = () => { box.open = wide.matches; box.querySelector("summary").tabIndex = wide.matches ? -1 : 0; };
+  wide.addEventListener("change", fold);
+  fold();
+  const openGroup = (a) => {
+    let i = items.indexOf(a.closest("li"));
+    while (i > 0 && !items[i].classList.contains("lv2")) i--;
+    items.forEach((li) => li.classList.remove("is-open"));
+    for (let j = i + 1; j < items.length && !items[j].classList.contains("lv2"); j++) items[j].classList.add("is-open");
+  };
+  const mark = () => {
+    // 画面の上から 120px の線を越えた、いちばん下の見出しを「今の節」にする
+    let at = heads[0];
+    for (const h of heads) if (h.getBoundingClientRect().top <= 120) at = h;
+    // ページの末尾まで送ったら、最後の見出しにする（短い最後の節は上まで届かない）
+    if (scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2) at = heads[heads.length - 1];
+    if (at === current) return;
+    current = at;
+    for (const a of links) a.classList.remove("is-current");
+    const a = byId.get(at.id);
+    if (!a) return;
+    a.classList.add("is-current");
+    openGroup(a);
+    const top = a.offsetTop - toc.scrollTop;
+    if (toc.scrollHeight > toc.clientHeight && (top < 24 || top > toc.clientHeight - 56)) {
+      toc.scrollTop = Math.max(0, a.offsetTop - toc.clientHeight / 2);
+    }
+  };
+  let queued = false;
+  const onScroll = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; mark(); });
+  };
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("resize", onScroll);
+  mark();
+})();
+</script>
+</body>
+</html>
