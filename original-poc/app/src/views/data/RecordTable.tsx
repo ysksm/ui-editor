@@ -16,10 +16,11 @@ import {
   type JsonValue,
   type Project,
 } from "@ui-editor/poc-model";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { CommitInput } from "../../components/form/CommitInput";
 import { useEditor, useEditorStore } from "../../state/store";
-import { applyDataResult, dataIssueMap, describeChanges } from "./data-edit";
+import { applyDataResult, dataIssueMap, describeChanges, recordRowKeys } from "./data-edit";
 
 const PAGE_SIZE = 100;
 
@@ -48,14 +49,25 @@ export function RecordTable({
   const pages = Math.max(1, Math.ceil(locations.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const shown = locations.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const idOf = (loc: Location) => String(loc.record[entity.primaryKey] ?? "");
+  const rowKeys = recordRowKeys(shown.map(idOf));
+  const body = useRef<HTMLTableSectionElement>(null);
 
-  const remove = (loc: Location) => {
+  /** 行を消す。`at` は表示中の何行目か。 */
+  const remove = (loc: Location, at: number) => {
     const id = String(loc.record[entity.primaryKey]);
     const result = deleteRecords(project, project.data, entity.id, { [entity.primaryKey]: id });
     const text = result.ok ? describeChanges(project, result.changes) : "";
-    if (applyDataResult(store, "レコードを削除", result) && result.ok) {
-      store.getState().setNotice({ kind: "info", text: `${text}を削除しました` });
+    // 行は主キーで見分けるので、消すと押した「削除」ごとフォーカスが無くなる。その場で描き直して、
+    // 同じ位置に来た行の「削除」へ移す（キーボードで続けて消せるように）。後ろに行が無いとき
+    // （表の最後の行。ページに 1 行だけで前のページへ戻るときも）は移さない
+    const focused = body.current?.rows[at]?.contains(document.activeElement) ?? false;
+    if (!flushSync(() => applyDataResult(store, "レコードを削除", result)) || !result.ok) return;
+    const left = indexData(project, result.data).byEntity.get(entity.id)?.length ?? 0;
+    if (focused && current * PAGE_SIZE + at < left) {
+      body.current?.rows[at]?.querySelector<HTMLElement>("td:last-child button")?.focus();
     }
+    store.getState().setNotice({ kind: "info", text: `${text}を削除しました` });
   };
 
   return (
@@ -77,14 +89,11 @@ export function RecordTable({
               <th aria-label="操作" />
             </tr>
           </thead>
-          <tbody>
-            {shown.map((loc) => {
-              const id = String(loc.record[entity.primaryKey] ?? "");
+          <tbody ref={body}>
+            {shown.map((loc, i) => {
+              const id = idOf(loc);
               return (
-                <tr
-                  key={formatPath(loc.path)}
-                  className={highlight === id ? "highlight" : undefined}
-                >
+                <tr key={rowKeys[i]} className={highlight === id ? "highlight" : undefined}>
                   {parentEntity && (
                     <td className="muted">
                       {loc.parent ? describeRecord(parentEntity, loc.parent.record) : "?"}
@@ -105,7 +114,7 @@ export function RecordTable({
                     <button
                       className="link"
                       aria-label={`${id} を削除`}
-                      onClick={() => remove(loc)}
+                      onClick={() => remove(loc, i)}
                     >
                       削除
                     </button>

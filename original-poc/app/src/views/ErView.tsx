@@ -12,13 +12,14 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useNodesState,
-  useReactFlow,
   type Connection,
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useState } from "react";
+import { FIT_VIEW } from "../layout/diagram-view";
+import { useDiagramView } from "../layout/useDiagramView";
 import { useEditor } from "../state/store";
 import { EntityNode, type EntityFlowNode } from "./er/EntityNode";
 import { EntityPanel } from "./er/EntityPanel";
@@ -46,7 +47,8 @@ function ErCanvas() {
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const requestConfirm = useEditor((s) => s.requestConfirm);
-  const { fitView } = useReactFlow();
+  // 図の幅が変わったら全体を合わせ直す
+  const view = useDiagramView();
   const [pending, setPending] = useState<{ from: string; to: string } | null>(null);
 
   const graph = useMemo(() => erGraph(project, issues), [project, issues]);
@@ -121,9 +123,7 @@ function ErCanvas() {
         <button
           onClick={() => {
             if (edit("ER 図を整列", (d) => setErPositions(d, erAutoPositions(project))))
-              requestAnimationFrame(
-                () => void fitView({ padding: 0.2, maxZoom: 1, duration: 200 }),
-              );
+              view.fitAll();
           }}
           disabled={project.entities.length === 0}
         >
@@ -158,14 +158,15 @@ function ErCanvas() {
               c.source !== c.target &&
               setPending({ from: c.source, to: c.target })
             }
+            {...view.flowProps}
             fitView
-            fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+            fitViewOptions={FIT_VIEW}
             minZoom={0.2}
             deleteKeyCode={null}
             proOptions={{ hideAttribution: true }}
           >
             <Background gap={16} size={1} />
-            <Controls showInteractive={false} />
+            <Controls showInteractive={false} {...view.controlsProps} />
           </ReactFlow>
           {project.entities.length === 0 && (
             <p className="canvas-empty muted">「＋ エンティティ」でエンティティを作ってください</p>

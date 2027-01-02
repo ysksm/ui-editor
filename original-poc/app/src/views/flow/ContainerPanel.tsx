@@ -11,6 +11,8 @@ import {
   type Project,
 } from "@ui-editor/poc-model";
 import { CommitInput } from "../../components/form/CommitInput";
+import { defaultSample, sampleParams, sampleRecords } from "../../preview/sample-record";
+import { useStartPreviewAt } from "../../preview/start-here";
 import { useEditor } from "../../state/store";
 import { triggerLabel } from "./graph";
 
@@ -19,6 +21,8 @@ export function ContainerPanel({ project, info: r }: { project: Project; info: C
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const requestConfirm = useEditor((s) => s.requestConfirm);
+  const openInScreenView = useEditor((s) => s.openInScreenView);
+  const startHere = useStartPreviewAt();
   const c = r.container;
   const isScreen = r.kind === "screen";
   const entry = project.entry ?? project.screens[0]?.id;
@@ -40,6 +44,24 @@ export function ContainerPanel({ project, info: r }: { project: Project; info: C
       <h3>
         <span className={`kind-badge kind-${r.kind}`}>{kindLabel}</span> {c.name}
       </h3>
+      <p className="panel-actions">
+        <button
+          onClick={() => openInScreenView(c.id)}
+          title={`画面ビューで、この${kindLabel}の中身（部品）を編集する`}
+        >
+          中身を画面ビューで開く
+        </button>
+        {/* 名前に「▶ プレビュー」の並びを入れない（QA は、ヘッダーのボタンをその部分一致で引く） */}
+        <button
+          onClick={(e) => {
+            const sample = sampleRecords(project, c);
+            startHere(e, c.id, sampleParams(sample, defaultSample(sample)));
+          }}
+          title={`右のプレビューを、この${kindLabel}から始める（閉じていれば開く。レコードを受け取る${kindLabel}には、先頭のレコードを渡す）`}
+        >
+          ここからプレビュー
+        </button>
+      </p>
       <label className="row">
         <span>名前</span>
         <CommitInput

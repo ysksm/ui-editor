@@ -47,6 +47,35 @@ describe("flowGraph", () => {
     ).toBe("削除 → confirm を閉じたら（ok）");
   });
 
+  it("同じ遷移先へのボタンが複数あっても、自動配置で落ちない（フローを開くと真っ白になった形）", () => {
+    // 機器一覧の toolbar に、機器詳細・削除の確認へ遷移するボタンを足す（機器一覧 → 機器詳細 が 2 本になる）
+    const p = structuredClone(project);
+    const toolbar = p.screens.find((s) => s.id === "devices")!.root!.children![1]!;
+    toolbar.children!.push(
+      {
+        id: "button1",
+        type: "Button",
+        props: { label: "ボタン" },
+        events: { click: [{ type: "navigate", to: "deviceDetail" }] },
+      },
+      {
+        id: "button2",
+        type: "Button",
+        props: { label: "ボタン" },
+        events: { click: [{ type: "openDialog", dialog: "deviceDelete" }] },
+      },
+    );
+    const g = flowGraph(p, []);
+    expect(
+      g.edges.filter((e) => e.source === "devices" && e.target === "deviceDetail"),
+    ).toHaveLength(2);
+    expect(g.edges).toHaveLength(9);
+    const positions = g.nodes.map((n) => n.position);
+    expect(positions.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))).toBe(true);
+    expect(new Set(positions.map((q) => `${q.x},${q.y}`)).size).toBe(5);
+    expect(flowAutoPositions(p).dashboard!.x).toBeLessThan(flowAutoPositions(p).devices!.x);
+  });
+
   it("位置が無ければ自動配置し、最初の画面が左に来る。新しいノードは下に置く", () => {
     const pos = flowAutoPositions(project);
     expect(pos.dashboard!.x).toBeLessThan(pos.devices!.x);

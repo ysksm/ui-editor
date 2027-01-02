@@ -1,5 +1,4 @@
 import {
-  addContainer,
   addTransition,
   findContainer,
   findTransition,
@@ -13,7 +12,6 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useNodesState,
-  useReactFlow,
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
@@ -21,11 +19,14 @@ import "@xyflow/react/dist/style.css";
 import { currentFrame } from "@ui-editor/poc-runtime";
 import { useEffect, useMemo, useState } from "react";
 import { GenerateDialog } from "../components/GenerateDialog";
+import { FIT_VIEW } from "../layout/diagram-view";
+import { useDiagramView } from "../layout/useDiagramView";
 import { useEditor } from "../state/store";
+import { useAddContainer } from "./flow/add-container";
 import { ContainerList } from "./flow/ContainerList";
 import { ContainerNode, type ContainerFlowNode } from "./flow/ContainerNode";
 import { ContainerPanel } from "./flow/ContainerPanel";
-import { flowAutoPositions, flowGraph, nextContainerPosition } from "./flow/graph";
+import { flowAutoPositions, flowGraph } from "./flow/graph";
 import { TransitionEdge, type TransitionFlowEdge } from "./flow/TransitionEdge";
 import { TransitionPanel } from "./flow/TransitionPanel";
 
@@ -47,7 +48,6 @@ function FlowEditor() {
   const selection = useEditor((s) => s.selection);
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
-  const { fitView } = useReactFlow();
   const [generating, setGenerating] = useState(false);
   const selectedContainer = selection?.kind === "container" ? selection.id : undefined;
   const selectedTransition = selection?.kind === "transition" ? selection.key : undefined;
@@ -69,6 +69,8 @@ function FlowEditor() {
       last: runtime.trail.at(-1)?.key,
     };
   }, [runtime]);
+  // 図の幅が変わったら全体を合わせ直し、現在地が視界の外なら入れる
+  const view = useDiagramView(highlight?.current);
   const derivedNodes = useMemo<ContainerFlowNode[]>(
     () =>
       graph.nodes.map((n) => ({
@@ -101,17 +103,7 @@ function FlowEditor() {
     [graph, selectedTransition, highlight],
   );
 
-  const add = (kind: "screen" | "dialog") => {
-    let id = "";
-    const position = nextContainerPosition(project);
-    if (
-      edit(
-        kind === "screen" ? "画面を追加" : "ダイアログを追加",
-        (d) => void (id = addContainer(d, kind, { position })),
-      )
-    )
-      select({ kind: "container", id });
-  };
+  const add = useAddContainer();
 
   return (
     <div className="flow-view">
@@ -125,9 +117,7 @@ function FlowEditor() {
         <button
           onClick={() => {
             if (edit("フロー図を整列", (d) => setFlowPositions(d, flowAutoPositions(project))))
-              requestAnimationFrame(
-                () => void fitView({ padding: 0.2, maxZoom: 1, duration: 200 }),
-              );
+              view.fitAll();
           }}
           disabled={project.screens.length + project.dialogs.length === 0}
         >
@@ -165,14 +155,15 @@ function FlowEditor() {
               if (edit("遷移を追加", (d) => void (key = addTransition(d, c.source, c.target))))
                 select({ kind: "transition", key });
             }}
+            {...view.flowProps}
             fitView
-            fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+            fitViewOptions={FIT_VIEW}
             minZoom={0.2}
             deleteKeyCode={null}
             proOptions={{ hideAttribution: true }}
           >
             <Background gap={16} size={1} />
-            <Controls showInteractive={false} />
+            <Controls showInteractive={false} {...view.controlsProps} />
           </ReactFlow>
           {project.screens.length + project.dialogs.length === 0 && (
             <p className="canvas-empty muted">「＋ 画面」「＋ ダイアログ」で作ってください</p>

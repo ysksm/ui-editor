@@ -104,35 +104,85 @@ code {
   height: 100%;
 }
 
+/*
+ * 幅が足りなければ折り返す（横には送らない。「▶ プレビュー」と検証の件数をいつも見せる）。
+ * 折り返すかどうかは縮む前の幅で決まるので、伸び縮みするもの（プロジェクト名・ファイル名）は小さい幅から伸ばす。
+ */
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   padding: 8px 12px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
-  overflow-x: auto;
+}
+/*
+ * 2 段になる幅のウィンドウでは、上下と段の間を詰める（2 段目の分だけメインが低くなるのを抑える）。
+ * 1 段に入るのは 1256px から（文字の幅で少し前後する。ずれても、高さが 8〜10px 変わるだけ）。
+ */
+@media (max-width: 1255px) {
+  .header {
+    row-gap: 4px;
+    padding-block: 4px;
+  }
 }
 .brand {
   font-weight: 700;
   color: var(--accent);
 }
+/*
+ * 余りがあれば 200px。1 段に収めるために 140px まで譲る
+ * （幅 1296px で、検証の件数が 3 桁になっても 1 段に入る）。余りはファイル名より先にここへ回す。
+ */
 .project-name {
   font-weight: 600;
-  width: 200px;
-  flex: none;
+  flex: 1000 1 140px;
+  min-width: 0;
+  max-width: 200px;
 }
 .toolbar {
   display: flex;
   gap: 4px;
 }
-.file-name {
-  margin-left: auto;
-  color: var(--muted);
+/* 右の組（ファイル名・未保存の ●・▶ プレビュー・検証の件数）。入らなければ、まとまって次の段の右端へ */
+.header-end {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
   min-width: 0;
+  margin-left: auto;
+}
+/*
+ * ファイル名は、組の「縮む前の幅」に数えない（幅 0 から、余った分だけ伸びる）。省略されるのはここだけ。
+ * 文字が読めないほど狭いときは隠す（「…」だけを見せない）。
+ */
+.file-name {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--muted);
+  container: file-name / inline-size;
+}
+.file-name > span {
+  display: block;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@container file-name (max-width: 3em) {
+  .file-name > span {
+    visibility: hidden;
+  }
+}
+/* 未保存の ● の場所は、いつも取っておく（付いた・消えたで、段の数やファイル名の位置が変わらないように） */
+.dirty-slot {
+  flex: none;
+  width: 1em;
+  margin-left: -4px;
+  text-align: center;
 }
 .dirty {
   color: var(--warn);
@@ -163,6 +213,35 @@ code {
   white-space: pre-wrap;
   flex: 1;
 }
+/*
+ * お知らせの帯の置き場所（NoticeBar）。ふつうは、中の帯の高さのまま（帯が本体を押し下げる）。
+ * 本体をポインタで操作している間は、場所の高さを変えない（notice-slot-held。高さは要素に付ける）:
+ * 帯は場所の上端に重ねて置き、場所より高いぶんは本体の上端に重なる（本体を押し下げない）。
+ * 場所より低い帯は、場所の高さまで伸ばす（min-height を帯に付ける）。
+ */
+.notice-slot {
+  flex: none;
+}
+.notice-slot-held {
+  position: relative;
+  /* 本体の中の重なり（区画の幅のつまみ = 5）より上、モーダル（100）より下 */
+  z-index: 10;
+}
+.notice-slot-held > .notice {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+}
+/*
+ * 消えたお知らせの場所（NoticeBar）。本体をポインタで操作している間は、文だけを消して場所を空けておく
+ * （押している最中に、本体が上へ動かないように）。高さは、消えた帯の高さを要素に付ける。
+ */
+.notice-held {
+  flex: none;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
 
 .body {
   flex: 1;
@@ -190,6 +269,38 @@ code {
 .placeholder h2 {
   margin: 0 0 4px;
   font-size: 16px;
+}
+
+/* ビューが例外を投げたときの案内（ViewErrorBoundary。ヘッダーとビュー切替は残る） */
+.view-error {
+  max-width: 720px;
+  padding: 16px 24px;
+}
+.view-error h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: var(--danger);
+}
+.view-error p {
+  margin: 0 0 6px;
+}
+.view-error-reason {
+  max-height: 30vh;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--danger-soft);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.view-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 /* ---- 検証パネル ---- */
@@ -295,12 +406,14 @@ code {
   color: var(--muted);
 }
 
+/* 右のパネル（ER・フロー）。狭いときの並べ方は、ウィンドウではなくパネルの幅で決める（プレビュー区画を開くと狭くなるため） */
 .inspector {
   border-left: 1px solid var(--line);
   background: var(--paper);
   padding: 12px;
   overflow: auto;
   min-height: 0;
+  container: inspector / inline-size;
 }
 .inspector h3 {
   margin: 0 0 8px;
@@ -313,10 +426,15 @@ code {
 }
 .inspector .row {
   display: grid;
-  grid-template-columns: 56px 1fr;
+  grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
+}
+/* 長い選択肢でもパネルからはみ出さない（パネルに横スクロールを出さない） */
+.inspector select {
+  min-width: 0;
+  max-width: 100%;
 }
 .inspector hr {
   border: none;
@@ -331,12 +449,34 @@ code {
 .commit-input input {
   width: 100%;
 }
+/*
+ * 欄の下の文（誤り・注記）には、利用者の式や例外の文がそのまま入る（「TypeError: record.name.toUpperCase(...).trim(...)…」）。
+ * 空白の無い長い語でも欄の幅で折り返す（折り返さないと、パネルが横に流れて文の途中が切れ、隣のボタンに重なる）。
+ */
 .field-error {
   color: var(--danger);
   font-size: 11px;
+  overflow-wrap: anywhere;
 }
 input[aria-invalid="true"] {
   border-color: var(--danger);
+}
+/* 選ぶ欄の値に誤りがあるとき（部品のパネル。文は欄のすぐ下に出る）。
+   パネルの中だけ: プレビューに描くアプリの Select も、エラーのとき aria-invalid を持つ（アプリの部品の見た目は変えない） */
+.node-panel select[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+/* 欄の下の注記（誤りではない知らせ）。誤り（.field-error）と同じ大きさで、色は控えめ */
+.field-note {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+/* 注記の中のボタン（「直す」）: 文の中に置けるように小さく。押せる高さは 24px を保つ */
+.field-fix {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
 }
 .warn-text {
   color: var(--warn);
@@ -502,6 +642,26 @@ path.er-edge.selected {
 }
 .field-main .field-id input {
   font-family: var(--mono);
+}
+/*
+ * パネルが狭いとき（プレビュー区画を開いた。1 段では名前の欄が 80px に満たない幅）は 2 段にする:
+ * 上に id と名前（半分ずつ）、下に 型・必須・↑ ↓ ×（右）。
+ */
+@container inspector (max-width: 374px) {
+  .field-main {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .field-main > .commit-input {
+    flex: 1 1 40%;
+  }
+  .field-main > select {
+    flex: none;
+    width: 76px;
+  }
+  .field-main > .field-buttons {
+    margin-left: auto;
+  }
 }
 
 .field-buttons {
@@ -871,6 +1031,15 @@ path.flow-edge.selected {
   border: none;
   padding: 4px 8px;
 }
+/* 長い id は 1 行に省略する（全文は title）。一覧に横スクロールを出さない */
+.container-item > * {
+  max-width: 100%;
+}
+.container-item code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .container-dialog .container-name::before {
   content: "◇ ";
   color: var(--muted);
@@ -879,6 +1048,23 @@ path.flow-edge.selected {
 .entry-note {
   color: var(--ok);
   margin-right: 4px;
+}
+/* プレビュー区画が今いる画面・ダイアログの印（フロー図のノードの ● と同じ色。文字ではなく点を描く） */
+.here-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: 1px;
+}
+/* フローの画面・ダイアログのパネルの先頭の操作（中身を画面ビューで開く・ここからプレビュー） */
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
 }
 .kind-badge {
   white-space: nowrap;
@@ -951,6 +1137,46 @@ path.flow-edge.selected {
 .action-buttons {
   display: inline-flex;
   flex: none;
+  gap: 2px;
+}
+/* ↑ ↓ ✎ × は押しやすい大きさにして間を空ける。× は押し間違えないよう離す（どちらも最後の子に置く） */
+.node-buttons button.link,
+.action-buttons button.link {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 4px;
+}
+.node-buttons button.link:hover:not(:disabled),
+.action-buttons button.link:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--ink);
+}
+.node-buttons button.link:last-child,
+.action-buttons button.link:last-child {
+  margin-left: 8px;
+}
+/*
+ * 端まで来た ↑ ↓（aria-disabled）: 押せない見た目にする（button:disabled と同じ薄さ。向けても地を付けない）。
+ * disabled にしないのは、フォーカスを持てるままにするため（NodePanel.tsx の stepNode）。
+ */
+.node-buttons button.link[aria-disabled="true"],
+.node-buttons button.link[aria-disabled="true"]:hover {
+  opacity: 0.45;
+  background: none;
+  color: var(--muted);
+  cursor: default;
+}
+/* フローのパネルが狭いとき（プレビュー区画を開いた）は、↑ ↓ ✎ × を説明の下の段の右へ回す（画面ビューのパネルと同じ） */
+@container inspector (max-width: 319px) {
+  .inspector .action-row {
+    flex-wrap: wrap;
+  }
+  .inspector .action-summary {
+    flex-basis: 100%;
+  }
+  .inspector .action-buttons {
+    margin-left: auto;
+  }
 }
 .action-json textarea {
   width: 100%;
@@ -978,8 +1204,61 @@ path.flow-edge.selected {
 
 /* ---- プレビュー ---- */
 
+/*
+ * 区画の幅は左端の仕切りで変える。App が、決めた幅を今の窓に収めて --preview-width で渡す
+ * （範囲は state/preview-width.ts）。メインは中身の幅で区画を押し出さない（minmax(0, 1fr)）。
+ */
 .body.with-preview {
-  grid-template-columns: 88px 1fr 440px;
+  position: relative;
+  grid-template-columns: 88px minmax(0, 1fr) var(--preview-width, 400px);
+}
+/*
+ * 仕切り（PreviewResizer）。区画の左の線をまたいで置く（つかめる幅 9px。区画の中の余白の上なので、何も隠さない）。
+ * つまみはいつも見せ、触れている間・フォーカス・ドラッグ中は線を強める。
+ */
+.preview-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--preview-width, 400px) - 6px);
+  z-index: 5;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.preview-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+  background: transparent;
+}
+.preview-resizer::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 18px);
+  left: 2px;
+  width: 5px;
+  height: 36px;
+  border-radius: 3px;
+  background: var(--paper);
+  border: 1px solid #98a2b3;
+}
+.preview-resizer:hover::before,
+.preview-resizer:focus-visible::before,
+.preview-resizer.dragging::before {
+  background: var(--accent);
+}
+.preview-resizer:hover::after,
+.preview-resizer:focus-visible::after,
+.preview-resizer.dragging::after {
+  border-color: var(--accent);
+}
+.preview-resizer:focus-visible {
+  outline: none;
 }
 .preview-toggle[aria-pressed="true"] {
   background: var(--ok);
@@ -992,30 +1271,189 @@ path.flow-edge.selected {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  container: preview-pane / inline-size;
 }
+/*
+ * 1 段目は見出し・移動（戻る・最初から）・「部品を選ぶ」・×（折り返さない。区画が狭くても × は右端のまま）、
+ * 2 段目はデータの操作とログ。区画の既定の幅（400px）で 2 段に収めるために、ボタンの左右の余白を詰めてある
+ * （内側 383px に対して 1 段目 323px・2 段目 375px）。
+ */
 .preview-toolbar {
-  display: flex;
-  gap: 4px;
-  align-items: center;
+  flex: none;
   padding: 6px 8px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
 }
-.preview-toolbar .close {
+.preview-toolbar button:not(.close) {
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.preview-toolbar-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.preview-toolbar-nav {
+  display: flex;
+  gap: 4px;
+  margin-left: 4px;
+}
+/* 見出しは、キーボードで開いたときにフォーカスを受ける（pane-focus.ts）。キーボードで操作している間だけ輪を出す */
+.preview-toolbar-head strong:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* × は DOM では見出しのすぐ後（Tab 1 回で届く）。見た目は 1 段目の右端 */
+.preview-toolbar-head .close {
+  order: 1;
   margin-left: auto;
+  min-width: 24px;
+  min-height: 24px;
   font-size: 16px;
 }
+.preview-toolbar-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 4px;
+}
+/* ログの件数が増えても段の数もボタンの幅も変わらないよう、3 桁ぶん（上限の 300 件まで）の幅を先に取る */
+.preview-log-toggle {
+  min-width: 7.5em;
+  font-variant-numeric: tabular-nums;
+}
+/*
+ * 2 段目が 1 行に入る幅（392 = 2 段目 375 + 左右の余白 16 + 区画の左の線 1）では折り返さない。
+ * 字体の違いで入らないときは「サンプルデータにする」を省略して収める（段は増やさない。全文は title）。
+ */
+@container preview-pane (min-width: 392px) {
+  .preview-toolbar-ops {
+    flex-wrap: nowrap;
+  }
+  .preview-save-data {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/*
+ * それより狭い区画では、ボタンを詰める（1 段目が最小の 320px に収まり、359px 以上は 2 段のまま。
+ * 358px 以下は、ログが 3 段目に回る）。
+ */
+@container preview-pane (max-width: 391px) {
+  .preview-toolbar {
+    padding: 5px 8px;
+  }
+  .preview-toolbar button:not(.close) {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+  .preview-toolbar-nav {
+    margin-left: 0;
+  }
+}
+/* ログを閉じている間に失敗が記録されたら、ボタンの右上の余白に点を出す（文字も幅も変えない。ログを開くと消える） */
+.preview-log-toggle.has-unread {
+  position: relative;
+}
+.preview-log-toggle.has-unread::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+/*
+ * 帯（知らせ）: サンプルデータが変わった・アクションが失敗した・別の画面を表示中、を枠の上に 1 行で出す（PreviewBand.tsx）。
+ * 区画ではツールバーと装置の枠の間、「この画面のプレビュー」では見出しと枠の間。どちらも送る箱の外なので、
+ * 中身と一緒に流れず、箱の scroll-padding の規則にも触れない。出ている間だけ枠が低くなる。
+ * 1 本 1 行（高さ 32px 以下。入らない文は省略して全文を title に）。2 本出るときは縦に並べる。
+ */
+.preview-bands {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+/* 下の負の余白: 装置の枠の上の余白（10px）と足して、帯と枠の間を 6px にする */
+.preview-pane > .preview-bands {
+  margin: 6px 10px -4px;
+}
+.sample-preview > .preview-bands {
+  margin-bottom: 6px;
+}
+.preview-band {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 1px 4px 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.preview-band-info {
+  background: var(--accent-soft);
+}
+.preview-band-warn {
+  background: var(--warn-soft);
+}
+.preview-band-failure {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.preview-band-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-band button {
+  flex: none;
+  white-space: nowrap;
+}
+.preview-band button:not(.close) {
+  padding: 1px 8px;
+}
+/* × は押せる大きさ（24px）を取る。帯の高さ（28px）の中に収まる */
+.preview-band .close {
+  min-width: 24px;
+  min-height: 24px;
+  font-size: 16px;
+}
+/*
+ * 装置の枠はスクロールしない。画面は中の層（.preview-scroll）で送り、ダイアログの暗幕は枠いっぱいに重ねる
+ * （下へ送ってからダイアログを開いても、見えている枠の中央に出る）。
+ */
 .preview-device {
   position: relative;
   flex: 1;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   margin: 10px;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow: 0 2px 8px rgb(15 23 42 / 10%);
   min-height: 0;
+}
+/* isolation: 帯の z-index を層の中に閉じる（暗幕の上に抜けないように）。relative: 上に重ねる枠の基準 */
+.preview-scroll {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 .preview-dialog-backdrop {
   position: absolute;
@@ -1025,24 +1463,236 @@ path.flow-edge.selected {
   place-items: center;
   padding: 16px;
 }
+/* 幅は生成したアプリのダイアログと同じ（区画を広げても伸びすぎない）。長いダイアログはこの中で送る。relative: 上に重ねる枠の基準 */
 .preview-dialog {
+  position: relative;
+  isolation: isolate;
   background: var(--paper);
   border-radius: 10px;
   box-shadow: 0 10px 30px rgb(15 23 42 / 30%);
-  width: 100%;
+  width: min(560px, 100%);
   max-height: 100%;
   overflow: auto;
 }
+/* フレームの代わりに箱の直下に出る文（最初の画面がありません・見つかりません）。枠の端に付かないよう余白を取る */
+.preview-scroll > p,
+.preview-dialog > .pv-error,
+.sample-device > .pv-error {
+  margin: 0;
+  padding: 10px 12px;
+}
+/*
+ * 帯は送る箱の上端に貼り付くので、キーボードで移った欄を箱が見せ直すとき（Shift+Tab で上へ戻るとき）に、
+ * 欄とそのラベルが帯の下に入る。帯を持つ 3 つの箱（区画の画面・区画のダイアログ・「この画面のプレビュー」）で、
+ * 見せ直す位置を帯（36.5px）＋ 欄の上のラベル（20px）ぶん下げる。低い箱では半分まで（欄そのものを箱の外へ出さない）。
+ */
+.preview-scroll,
+.preview-dialog,
+.sample-device {
+  scroll-padding-top: min(60px, 50%);
+}
+/*
+ * 帯の中の押せるもの（ダイアログの ×）は、帯ごといつも見えている。そこへフォーカスが入るときまで余白を掛けると、
+ * 箱は × を「余白の内側 = 見えていない」と見て、送ってあった中身を戻してしまう。フォーカスが帯の中にある間は余白を外す
+ * （:has が効かないブラウザでは、この規則が落ちるだけ。× に移ると中身が戻る）。
+ */
+.preview-scroll:has(.pv-frame-title :focus),
+.preview-dialog:has(.pv-frame-title :focus),
+.sample-device:has(.pv-frame-title :focus) {
+  scroll-padding-top: 0;
+}
+/*
+ * フレームの帯（エディタ側の枠。区画と「この画面のプレビュー」の共通）。下へ送っても残す（sticky）。
+ * 1 行に収め、入らない分はパラメータの札 → 警告 → 名前の順に省略する（全文は title）。
+ */
 .pv-frame-title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   gap: 6px;
-  align-items: baseline;
+  align-items: center;
   padding: 8px 12px;
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
+  /* 横へ送っても帯の右が途切れないよう、地と下の線を右へ延ばして描く（描くだけで、送れる範囲は増えない） */
+  border-image: linear-gradient(var(--paper) calc(100% - 1px), var(--line) 0) fill 0 / 0 / 0 100vw 0
+    0;
   font-weight: 600;
+  white-space: nowrap;
+}
+.pv-frame-title .kind-badge {
+  flex: none;
+}
+/*
+ * 縮む順は、札 → 警告 → 名前。札と警告に場所がある間は、名前を 1 文字も欠かさない。
+ * 縮みは割合で配られるので、割合に桁違いの差を付ける（100 倍程度の差では、札が縮むときに名前も 0.3px ほど縮み、
+ * 1 文字が「…」に置き換わる。この差なら、名前の取り分は配置の最小の単位 = 1/64px に満たず 0 になる）。
+ * 札・警告は切れ端（2 文字と「…」ほど）を、名前は 3 文字ぶんを残す（あることが分かり、全文を title で読めるように）。
+ * 種類の札・ボタン（画面ビューで開く・×）は縮めない。
+ */
+.pv-frame-name {
+  flex: 0 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-frame-params {
+  flex: 0 1e12 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: normal;
+}
+.pv-frame-param {
+  margin-right: 4px;
+  background: var(--soft);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+.pv-frame-param:last-child {
+  margin-right: 0;
+}
+/* 必須のパラメータが渡されていない（遷移の「渡す値」の付け忘れに、動かしながら気づけるように） */
+.pv-frame-missing {
+  flex: 0 1e6 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid var(--warn);
+  border-radius: 4px;
+  padding: 0 6px;
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: normal;
+}
+/* ダイアログの ×。帯の高さを変えないよう、押せる大きさ（24px）は外側の余白を削って取る */
+.pv-frame-close {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+  margin: -3px -6px -3px auto;
+  font-size: 16px;
+  line-height: 1;
+}
+/*
+ * 区画の最前面のフレームの帯の「画面ビューで開く」。× と同じく、帯の高さを変えないよう外側の余白を削る。
+ * 帯の右に寄せ、ダイアログでは × の左に並べる（どちらも縮めない）。区画が狭い間は記号だけ（名前は aria-label と title）。
+ */
+.pv-frame-open {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  margin: -3px 0 -3px auto;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1;
+}
+.pv-frame-open:last-child {
+  margin-right: -6px;
+}
+/* ダイアログの帯: 2 つのボタンは間を空けずに並べる（帯の間隔 6px を打ち消す。既定の幅で札が欠けないように） */
+.pv-frame-open + .pv-frame-close {
+  margin-left: -6px;
+}
+@container preview-pane (max-width: 519px) {
+  .pv-frame-open-text {
+    display: none;
+  }
+}
+/*
+ * 区画が最小に近い幅のとき: 画面の帯（最後が「画面ビューで開く」の帯）で、ボタンのぶん（24px）狭くなっても、
+ * 渡し忘れの警告を欠かさない。帯の間隔を詰め、ボタンを右端へ寄せて、13px ぶんを取り戻す
+ * （これより広い区画では、詰めなくても警告が全部入る。ダイアログの帯は変えない）。
+ * :has が効かないブラウザでは間隔が詰まらず、区画 320〜335px で警告の終わりが省略される（全文は title）。
+ */
+@container preview-pane (max-width: 343px) {
+  .pv-frame-title:has(> .pv-frame-open:last-child) {
+    gap: 3px;
+  }
+  .pv-frame-open:last-child {
+    margin-right: -10px;
+  }
+}
+/* 区画の中の ×（区画を閉じる・ダイアログを閉じる）と帯のボタンは、触れると濃くなる */
+.preview-toolbar-head .close:hover,
+.pv-frame-open:hover,
+.pv-frame-close:hover {
+  background: var(--soft);
+  color: var(--ink);
 }
 .pv-frame-body {
   padding: 12px;
+}
+/*
+ * フレームに重ねる層（NodeMarks.tsx）: 木で選んだ部品の枠と、「部品を選ぶ」の間の透明な面。
+ * 層は、送る箱の中身の左上に貼り付く大きさ 0 の基準（中身と一緒に動く）。枠と面は、測った位置へ中から絶対配置する。
+ * 帯（z-index 2）より下なので、帯にかぶらない。層と枠は押せない（下の部品をそのまま押せる）。
+ * 枠線は影で描く（箱の大きさに入らないので、送る箱のスクロールできる範囲を広げない）。
+ */
+.pv-marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.pv-mark {
+  position: absolute;
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px var(--paper),
+    0 0 0 3px var(--accent);
+}
+/* 「部品を選ぶ」の間、ポインタが載っている部品（押すとこれが選ばれる） */
+.pv-mark-hover {
+  background: rgb(47 91 211 / 10%);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+/*
+ * 枠のラベル（種類と id）。DOM の文字にしない（プレビューの中の文字として読まれない・探されない）。
+ * 枠の左上の外に置く。高さ 12px は marks.ts の MARK_LABEL_HEIGHT と同じ（中身の上の余白 12px に収まる）。
+ * 幅の上限（--label-max）は NodeMarks が決める（枠の幅か、フレームの右端まで）。
+ */
+.pv-mark[data-label]::before {
+  content: attr(data-label);
+  position: absolute;
+  bottom: 100%;
+  left: -3px;
+  box-sizing: border-box;
+  max-width: var(--label-max);
+  height: 12px;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+  color: #fff;
+  font: 10px / 12px var(--mono);
+}
+.pv-mark-hover[data-label]::before {
+  left: -1px;
+}
+.pv-mark-label-inside[data-label]::before {
+  top: 0;
+  bottom: auto;
+  left: 0;
+  border-radius: 0 0 2px;
+}
+/* 「部品を選ぶ」の面。フレームの中身に重ねて、押したものを部品に届かせない（フォーカスは受けない） */
+.pv-pick {
+  position: absolute;
+  cursor: crosshair;
+  pointer-events: auto;
+  user-select: none;
 }
 .pv-box {
   display: flex;
@@ -1158,18 +1808,18 @@ path.flow-edge.last {
   stroke-width: 3.5;
 }
 
-/* プレビューを開いているときは、フロー図を広く取る（一覧は図と同じ内容なので隠す） */
-.body.with-preview {
-  grid-template-columns: 88px 1fr 400px;
-}
+/*
+ * プレビューを開いているときは、図を広く取る: フローの一覧は図と同じ内容なので隠し、
+ * 右のパネルはメインの幅に応じて狭める（広い窓では区画なしと同じ 360・420px。狭い窓でも図に 45% は残す）。
+ */
 .body.with-preview .flow-body {
-  grid-template-columns: 1fr 300px;
+  grid-template-columns: minmax(0, 1fr) clamp(min(300px, 55%), 30%, 360px);
 }
 .body.with-preview .flow-body .container-list {
   display: none;
 }
 .body.with-preview .er-body {
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: minmax(0, 1fr) clamp(min(340px, 55%), 35%, 420px);
 }
 
 /* ---- 画面ビュー ---- */
@@ -1186,21 +1836,99 @@ path.flow-edge.last {
 .body.with-preview .screen-body {
   grid-template-columns: 180px 1fr;
 }
+/* 左の列: 一覧は列の中で送り、その下に「＋ 画面」「＋ ダイアログ」を残す（木・パネルの高さは使わない） */
+.screen-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.screen-list .container-list {
+  flex: 1;
+  min-height: 0;
+}
+.container-add {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+.container-add button {
+  padding: 3px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+/*
+ * ビュー全体では流さない。上に設定、下の列（木・部品の編集・この画面のプレビュー）は列ごとにスクロールする。
+ * 列の数はウィンドウではなくこの箱の幅で決める（プレビュー区画を開くと狭くなるため）。
+ */
 .screen-editor {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  overflow: auto;
+  overflow: hidden;
+  container: screen-editor / inline-size;
 }
 .screen-settings {
+  flex: none;
+  /* ふだんは中身の高さ。窓が低くても列が残るよう、超えたらこの中で送る */
+  max-height: 45%;
+  overflow: auto;
+  overflow-wrap: anywhere;
   padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
-.screen-settings h3 {
+/*
+ * 見出しの行: 名前の右に「ここからプレビュー」。ボタンは見出しの 1 行（22.5px）に収める（行を高くしない）。
+ * 編集域が狭い間は記号だけにして、右の余白へ寄せる（見出しの折り返しを増やさないため）。
+ */
+.screen-heading {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
   margin: 0 0 8px;
+}
+.screen-settings h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
   font-size: 15px;
+}
+.start-here {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  margin: -1px 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+/*
+ * 編集域が狭い間は記号だけにして、右の余白（16px）へ寄せる（見出しが使える幅を減らすのは 12px まで。
+ * 見出しが 1 行に収まっていた画面を、なるべく 2 行にしない）。輪郭（フォーカスの輪）ぶんの 2px は残す。
+ */
+@container screen-editor (max-width: 551px) {
+  .screen-heading {
+    gap: 2px;
+  }
+  .start-here {
+    margin-right: -14px;
+    padding: 0;
+  }
+  .start-here-text {
+    display: none;
+  }
 }
 .settings-row {
   display: flex;
@@ -1208,34 +1936,197 @@ path.flow-edge.last {
   align-items: center;
   flex-wrap: wrap;
 }
+.screen-settings select,
+.node-panel select {
+  min-width: 0;
+  max-width: 100%;
+}
 .param-chip {
   margin-right: 6px;
   background: var(--soft);
   border-radius: 4px;
   padding: 1px 6px;
 }
+/*
+ * 木・部品の編集・「この画面のプレビュー」の置き方は、編集域の幅で 4 段に変える
+ * （狭い窓でプレビュー区画を広げると、編集域は 280px まで狭くなる）:
+ *   〜427px  縦に積む（木は上で高さを抑えて自分で送る・パネルは下で幅いっぱい・プレビューはその下）
+ *   428px〜  木とパネルを横に並べる（木 212px 以上・パネル 184px 以上。これより狭いと id と欄が読めない）
+ *   552px〜  木 220px 以上・パネル 300px 以上
+ *   928px〜  プレビューを開いていれば 3 列
+ * 「この画面のプレビュー」は下の行（開いても列の高さの 4 割まで。畳めば見出しだけ）。
+ * 列は内側に 3px の余白を持つ（送る箱の端でフォーカスの輪が切れないように）。その分を引いて、
+ * 列の間が 12px・左右が 16px に見えるようにしてある。
+ */
 .screen-columns {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: 12px;
-  padding: 12px 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  /* 木は中身の高さまで（長ければ半分まで）。残りをパネルに回す */
+  grid-template-rows: fit-content(50%) minmax(0, 1fr) fit-content(40%);
+  gap: 6px;
+  padding: 9px 13px;
 }
-.node-outline h4,
+/* 縦に積んだままプレビューも開いたら、3 つとも見えるように木とプレビューを低くする */
+.screen-columns.sample-open {
+  grid-template-rows: fit-content(30%) minmax(0, 1fr) fit-content(36%);
+}
+.node-outline,
+.node-panel,
 .sample-preview {
   min-width: 0;
+  min-height: 0;
 }
+.sample-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding: 8px 3px 3px;
+}
+/* 縦に積む段: 設定の節を低く抑え、木とパネルの間に線を引く。畳んだプレビューの添え書きは 1 行に収める */
+@container screen-editor (max-width: 427px) {
+  .screen-settings {
+    max-height: 34%;
+  }
+  .screen-columns .node-panel {
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  .sample-preview.collapsed h4 {
+    flex-wrap: nowrap;
+  }
+  .sample-preview.collapsed .sample-toggle {
+    flex: none;
+  }
+  .sample-preview.collapsed .sample-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /*
+   * ヘッダーが 2 段になる幅のウィンドウでは、その分だけ編集域が低い。木の取り分を増やして、
+   * 部品を選んだ後も木に 5 行見えるようにする（1100×700 でプレビュー区画を最大にしたとき）。
+   */
+  @media (max-width: 1255px) {
+    .screen-columns {
+      grid-template-rows: fit-content(54%) minmax(0, 1fr) fit-content(40%);
+    }
+  }
+}
+/*
+ * 428 = 木 212 + パネル 184 + 列の間 6 + 左右の余白 26。余りは下の段と同じ割合で分ける。
+ * パネル 184 = 欄 160 + 余白 6 + スクロールバー 15 + 余り 3。木 212 は、4 段目の NumberInput（いちばん長い種類）でも
+ * id が 6 文字以上見える幅（スクロールバーが幅を取る環境で、字下げを詰めて 8 文字）。
+ */
+@container screen-editor (min-width: 428px) {
+  .screen-columns,
+  .screen-columns.sample-open {
+    grid-template-columns: minmax(212px, 0.9fr) minmax(184px, 1.1fr);
+    grid-template-rows: minmax(0, 1fr) fit-content(40%);
+  }
+}
+/* 552 = 木 220 + パネル 300 + 列の間 6 + 左右の余白 26 */
+@container screen-editor (min-width: 552px) {
+  .screen-columns,
+  .screen-columns.sample-open {
+    grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.1fr);
+  }
+}
+/* 3 列を保てる幅（928 = 220 + 300 + 370 + 12 + 26）で、プレビューを開いているときだけ横に並べる */
+@container screen-editor (min-width: 928px) {
+  .screen-columns.sample-open {
+    /* 3 列目の下限 370 = 枠の中身の最小幅 360 + 枠線 2 + 余白 6 + 余り 2（狭いときに枠の中へ横スクロールを出さない） */
+    grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.1fr) minmax(370px, 1.2fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .screen-columns.sample-open .sample-preview {
+    grid-column: auto;
+    border-top: none;
+    padding-top: 3px;
+  }
+}
+/*
+ * 「この画面のプレビュー」の帯（別の画面を表示中・閉じた・失敗・見本のレコードが無い）のぶんの高さは、区画と同じく
+ * 枠（.sample-device）から取る（木とパネルの高さを変えない）。ただし、枠が低い所では、プレビューの行の上限を上げる:
+ * 枠が低いと、キーボードで移った部品とそのラベルが、フレームの帯（貼り付く 36.5px）の下に入る
+ * （箱の scroll-padding-top は枠の半分まで。枠 100px あたりから下で、帯とラベルのぶんに足りなくなる）。
+ * - 縦に積む段: 行が低い（1100×700 で 143px。うち見出しが 3 行で、枠は 48px）ので、いつも 1 本目から上げる
+ *   （1 本 28 + 間 6 = 34px、2 本目は + 32px）。そのぶんはパネルの段（余りを取る段）が低くなる。木の段は変わらない。
+ * - 下の行に置く段（428〜927px）: 帯を引いた残りの枠が 112px ほどを割る所だけ、割るぶんを上げる。上げるのは帯のぶんまで
+ *   （枠は、帯が無いときより高くはしない）。上限 = max(40%, min(40% + 帯, 見出し・余白 + 帯 + 枠 112px))。
+ *   191 = 見出し 1 行と余白 42〜45 + 帯 34 + 枠 112〜115、223 = 帯 2 本（+ 32）。
+ *   そのぶんは木とパネルの行が低くなる（1100×700 で区画を開いていると、枠は帯が無いときと同じ 85px のまま、
+ *   木とパネルが 1 本で 34px・2 本で 66px 低くなる）。枠に余裕のある所（1100×700 で区画なし: 枠 140 → 112px）では、
+ *   木とパネルは 6px しか動かない。
+ *   見本のレコードを選ぶ画面は、編集域が狭い間は見出しが 2 行になる（選ぶ欄が 2 行目に回る。題材のレコード名で
+ *   602px まで。名前が長いほど広い幅まで）ので、699px までは 2 行ぶん（+ 26px）で見積もる。見出しが 1 行で済んで
+ *   いれば、そのぶん枠を高く保つだけ（帯が無いときより高くはならない）。
+ * どれも、帯が消えれば（戻る・× ・次にうまくいった操作）元の高さに戻る。3 列の段は列の高さに上限が無いので要らない。
+ */
+@container screen-editor (max-width: 427px) {
+  .screen-columns.sample-open:has(> .sample-preview > .preview-bands) {
+    grid-template-rows: fit-content(30%) minmax(0, 1fr) fit-content(calc(36% + 34px));
+  }
+  .screen-columns.sample-open:has(> .sample-preview .preview-band + .preview-band) {
+    grid-template-rows: fit-content(30%) minmax(0, 1fr) fit-content(calc(36% + 66px));
+  }
+}
+@container screen-editor (min-width: 428px) and (max-width: 927px) {
+  .screen-columns.sample-open:has(> .sample-preview > .preview-bands) {
+    grid-template-rows: minmax(0, 1fr) fit-content(max(40%, min(calc(40% + 34px), 191px)));
+  }
+  .screen-columns.sample-open:has(> .sample-preview .preview-band + .preview-band) {
+    grid-template-rows: minmax(0, 1fr) fit-content(max(40%, min(calc(40% + 66px), 223px)));
+  }
+}
+@container screen-editor (min-width: 428px) and (max-width: 699px) {
+  .screen-columns.sample-open:has(> .sample-preview > h4 select):has(
+      > .sample-preview > .preview-bands
+    ) {
+    grid-template-rows: minmax(0, 1fr) fit-content(max(40%, min(calc(40% + 34px), 217px)));
+  }
+  .screen-columns.sample-open:has(> .sample-preview > h4 select):has(
+      > .sample-preview .preview-band + .preview-band
+    ) {
+    grid-template-rows: minmax(0, 1fr) fit-content(max(40%, min(calc(40% + 66px), 249px)));
+  }
+}
+
+/* 木: 見出し（＋ 部品を追加…）は残し、木だけを送る。字下げを列の幅で変えるので、列を基準にする */
+.node-outline {
+  display: flex;
+  flex-direction: column;
+  container: node-outline / inline-size;
+}
+.node-outline h4,
 .sample-preview h4 {
-  margin: 0 0 8px;
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
   align-items: center;
-  white-space: nowrap;
+  margin: 0 0 8px;
 }
+.node-outline h4 {
+  margin: 3px 3px 5px;
+}
+.node-outline h4 select,
 .sample-preview h4 select {
   min-width: 0;
   max-width: 100%;
+}
+/*
+ * 「＋ 部品を追加…」の幅は、閉じた表示が入るだけにする（選ぶ欄は、いちばん長い選択肢の幅になろうとする。
+ * 選択肢の文を「型名（日本語）」にしても、見出しを 2 行にしない）。
+ */
+.node-outline h4 select {
+  width: 135px;
+}
+.node-outline > p {
+  margin: 0 3px;
 }
 .node-outline ul {
   list-style: none;
@@ -1243,42 +2134,165 @@ path.flow-edge.last {
   padding-left: 16px;
   border-left: 1px dashed var(--line);
 }
+/* 木は縦にだけ送る。行は列の幅に収めるので、横には送らせない（全文は title） */
 .node-outline > ul {
-  padding-left: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 3px;
   border-left: none;
 }
+/* 列が狭いときは字下げを詰める（深い行でも id が読めるように） */
+@container node-outline (max-width: 259px) {
+  .node-outline ul ul {
+    padding-left: 8px;
+  }
+}
+/*
+ * 行は 1 行に収める。種類と id を残し、要約を先に省略する（全文は title）。
+ * 要約は「残りの幅」を取る（flex-basis 0）。縮む割合で分けると、要約が残っているのに id が省略される。
+ * id に下限は置かない（深い行で、下限のぶん行が列からはみ出して横に送れてしまうため）。
+ */
 .outline-row {
   display: flex;
   gap: 6px;
   align-items: baseline;
-  padding: 1px 0;
+  min-width: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.outline-row:hover {
+  background: var(--soft);
+}
+/* 選んでいる行: 地色に加えて左に線を引く（線と列の地の比は 5:1 以上。地色だけだと 1.1:1 で見分けにくい） */
+.outline-row.selected {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .outline-row.placeholder .outline-id {
   color: var(--warn);
 }
 .outline-type {
+  flex: none;
   color: var(--accent);
 }
 .outline-id {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--mono);
   font-size: 12px;
 }
 .outline-summary {
-  color: var(--muted);
-  white-space: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 260px;
+  color: var(--muted);
+  container: outline-summary / inline-size;
+}
+/* 残りの幅が 1 文字と「…」にも足りないときは、切れ端を出さずに要約を隠す */
+@container outline-summary (max-width: 2em) {
+  .outline-summary > span {
+    display: none;
+  }
+}
+/* 選択の地色の上では、灰色の文字が薄くなるので濃くする */
+.outline-row.selected .outline-summary {
+  color: var(--ink);
+}
+.outline-row .placeholder-count {
+  flex: none;
+}
+/*
+ * 誤りの印: 検証のエラーか式の誤りがある部品の行に付く（理由は title）。
+ * 記号は ::before で描く（行の文字 = innerText・textContent を変えない）。縮めない。行の高さは変えない（line-height 1）。
+ */
+.outline-issue {
+  flex: none;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1;
+}
+.outline-issue::before {
+  content: "\26A0\FE0E";
+}
+/*
+ * 印が付いて要約の残りの幅が 2em を切った行（印が無ければ要約が出ていた幅）は、要約を消さずに、幅 0 の見えない箱で残す。
+ * 消すと行が 1px 低くなり（行の高さを決めているのは、要約の文字）、印が出入りするたびに下の行が 1px 動く。
+ * 17px = 印の幅 11px（font-size 11px の記号 1 文字）＋ 行の gap 6px。印が無くても隠れる幅（2em − 17px 以下）では、今までどおり消す。
+ */
+@container outline-summary (width > calc(2em - 17px)) and (width <= 2em) {
+  .outline-row:has(> .outline-issue) .outline-summary > span {
+    display: inline-block;
+    width: 0;
+    visibility: hidden;
+  }
 }
 .outline-event {
   padding-left: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
+
+/* この画面のプレビュー: 見出しは残し、枠の中だけを送る */
+.sample-preview h4 {
+  white-space: nowrap;
+}
+.sample-preview.collapsed h4 {
+  margin-bottom: 0;
+}
+.sample-toggle {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+  font-weight: inherit;
+}
+.sample-toggle:hover {
+  color: var(--accent);
+}
+.sample-toggle-mark {
+  color: var(--muted);
+}
+/* 「部品を選ぶ」の切替（見出しの行を高くしない大きさ） */
+.pick-toggle {
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: normal;
+}
+.sample-note {
+  font-weight: normal;
+  white-space: normal;
+}
+/* 中身のはみ出しは枠の中のスクロールに収める（エディタ全体に横スクロールを出さない） */
 .sample-device {
   position: relative;
+  /* 帯（sticky）の z-index を枠の中に閉じる */
+  isolation: isolate;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow: 0 2px 8px rgb(15 23 42 / 8%);
+}
+/* 枠が狭くても、プレビュー区画の既定の幅と同じくらいの幅で折り返す（足りない分は枠の中で横に送る） */
+.sample-device > .pv-frame {
+  min-width: 360px;
+}
+/* 編集中のダイアログを閉じた後の文（開き直すのは、上の帯の「もう一度開く」） */
+.sample-empty {
+  margin: 0;
+  padding: 10px 12px;
 }
 
 .generate-parts {
@@ -1296,24 +2310,18 @@ path.flow-edge.last {
   align-items: flex-start;
 }
 
-.outline-row {
-  cursor: pointer;
-  border-radius: 4px;
-  padding: 1px 4px;
-}
-.outline-row:hover {
-  background: var(--soft);
-}
-.outline-row.selected {
-  background: var(--accent-soft);
-}
+/* 部品の編集: パネルごと送る（部品を選び直すと作り直されるので、先頭から見える） */
 .node-panel {
-  min-width: 0;
+  overflow: auto;
+  padding: 3px 3px 12px;
+  container: node-panel / inline-size;
 }
+/* id の欄は伸びる。↑ ↓・「移す…」・× は右に固定（パネルが狭ければ下の段の右に回る） */
 .node-panel h4 {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  align-items: center;
+  align-items: baseline;
   margin: 0 0 8px;
 }
 .node-panel h5 {
@@ -1328,12 +2336,79 @@ path.flow-edge.last {
   align-items: center;
   margin-bottom: 4px;
 }
+/*
+ * パネルが狭いとき（狭い窓でプレビュー区画を開いた。列の行が 2 段に折り返す幅）は、文字と欄に幅を取る:
+ * ラベルを欄の上に積み、アクションの ↑ ↓ ✎ × を説明の下の段に回し、2 段になった列の行の間を空ける。
+ */
+@container node-panel (max-width: 279px) {
+  .node-panel .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .node-panel .action-row {
+    flex-wrap: wrap;
+  }
+  .node-panel .action-summary {
+    flex-basis: 100%;
+  }
+  .node-panel .action-buttons {
+    margin-left: auto;
+  }
+  .node-panel .columns-editor {
+    gap: 8px;
+  }
+}
+/* 160px に満たなくなるなら、欄を次の段に回す（どの幅でも id が読めるように） */
 .node-id {
-  width: 140px;
+  flex: 1 1 160px;
+}
+/*
+ * 「移す…」のぶん（44px + 間 2px）は、型・id・ボタンが 1 段に並ぶ幅のパネルでは、id の欄から取る（114px まで縮む）。
+ * 見出しの段の数を、「移す…」を足す前と同じにするため: 1 段に並ぶのは、前と同じ「型 + 256px」以上のとき
+ * （256 = 間 6 + id 114 + 間 6 + ボタン 130）。
+ * 277px に満たないパネルは、どの種類の部品でも 1 段には並ばない（いちばん短い型の Box が 21.6px）ので、
+ * 160px のままにする（id の欄が自分の段を取る。ここを縮めると、型と id が 1 段に並ぶ幅が変わる）。
+ * 256px で切らないのは、縦のスクロールバーが幅を取る環境のため: この判定の幅にはバーのぶん（15px）が入るので、
+ * 中身が 241px のパネルから縮みはじめ、NumberInput の見出しが 3 段から 2 段に変わる（id の欄は 160px を切る）。
+ */
+@container node-panel (min-width: 277px) {
+  .node-id {
+    flex-basis: 114px;
+  }
 }
 .node-buttons {
   margin-left: auto;
   display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+/*
+ * 「移す…」（↑ ↓ と × の間）。選ぶ欄だが、見た目は隣の ↑ ↓ × と同じにする（枠なし・薄い字。向けると地が付く）。
+ * OS の選ぶ欄の形（枠と矢印）のままだと 64px 要り、そのぶん id の欄が狭くなって、1400×900 で NumberInput を選ぶと、
+ * 自動で付く id（numberInput1）の末尾が欄から切れる。矢印の幅は OS で違うので、字が欠ける環境も出る。
+ * 幅は決めておく（選ぶ欄は、いちばん長い選択肢の幅になろうとする）: 「移す…」の 3 字 36px + 左右 4px。
+ * 高さは ↑ ↓ × と同じ 24px。見出しの太字は継がない。
+ */
+.node-move {
+  appearance: none;
+  width: 44px;
+  height: 24px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.node-move:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+/* 開いた一覧の字は、薄くしない（閉じた表示の色を、一覧の字に使う環境がある） */
+.node-move option {
+  color: var(--ink);
 }
 .binding-input input {
   font-family: var(--mono);
@@ -1345,10 +2420,72 @@ path.flow-edge.last {
   gap: 4px;
   margin: 4px 0 8px;
 }
+/* 列の行: 見出しの欄も伸びる。パネルが狭ければ、見出しが上・値と × が下の 2 段になる */
 .column-row {
-  display: grid;
-  grid-template-columns: 90px minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+  align-items: flex-start;
+}
+.column-row > .commit-input {
+  flex: 1 1 90px;
+}
+.column-row > .binding-input {
+  flex: 3 1 150px;
+}
+.column-row > button {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+  align-self: center;
+}
+/* 列が無いときの文 */
+.columns-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* 行を足すボタンと、その隣のボタン（「式で渡す」「属性から列を作る」）: 幅を分け合い、狭ければ折り返す */
+.columns-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.columns-actions > button {
+  flex: 1 1 auto;
+}
+/*
+ * 欄の行（label.row）のすぐ後ろに置く、その欄の文（select・チェックボックスの欄の誤り・注記）と
+ * ボタン（「行に直す」）: 欄の列にそろえる。ラベルを欄の上に積む幅では、左端から。
+ */
+.node-panel p.field-error,
+.node-panel p.field-note {
+  margin: -2px 0 6px 78px;
+}
+.node-panel .field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 6px 78px;
+}
+@container node-panel (max-width: 279px) {
+  .node-panel p.field-error,
+  .node-panel p.field-note,
+  .node-panel .field-actions {
+    margin-left: 0;
+  }
+}
+/*
+ * 欄ではない場所の文: パネルの見出しのすぐ下（欄の無い項目の誤り・注記。1 行 = 「項目名: 文」）と、
+ * イベントの見出しのすぐ下（そのイベントのアクションの誤り）。どちらも左端から。長い項目名・式は折り返す。
+ */
+.node-panel p.node-issues {
+  margin: -4px 0 8px;
+  overflow-wrap: anywhere;
+}
+.node-panel p.event-issues {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
 }
 
 .node-transitions {
@@ -1356,10 +2493,22 @@ path.flow-edge.last {
   margin-top: 8px;
   padding-top: 4px;
 }
+/* 遷移先は「遷移を追加」と同じ段で、残りの幅に収める（長い名前でパネルからはみ出さない） */
+.node-transitions .relation-form select {
+  flex: 1 1 120px;
+}
 .placeholder-transition {
   display: flex;
   justify-content: space-between;
   gap: 6px;
   align-items: center;
   padding: 2px 0;
+}
+/* 遷移の説明が長いときは説明の方を折り返す（「この部品に移す」は 1 行のまま） */
+.placeholder-transition > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.placeholder-transition > button {
+  flex: none;
 }
