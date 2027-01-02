@@ -6,13 +6,13 @@ import {
   renameField,
   type Project,
 } from "@ui-editor/poc-model";
-import { currentFrame, startAt } from "@ui-editor/poc-runtime";
+import { startAt } from "@ui-editor/poc-runtime";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { loadExample } from "../example";
 import { createEditorStore, EditorContext, type InitialState } from "../state/store";
-import { FrameView } from "./PreviewPane";
+import { DeviceFrames } from "./DeviceFrames";
 import { restrictExample } from "./restrict-example.test-util";
 
 afterEach(cleanup);
@@ -187,9 +187,12 @@ describe("プレビュー区画の外枠", () => {
   it("画面はスクロールする層の中、ダイアログの暗幕はその外（装置の枠の直下）に置く", () => {
     renderWithPreview();
     const device = pane().querySelector(".preview-device")!;
-    const layer = device.querySelector(":scope > .preview-scroll")!;
-    expect(layer.contains(frame("画面: ダッシュボード"))).toBe(true);
+    const first = device.querySelector(":scope > .preview-scroll")!;
+    expect(first.contains(frame("画面: ダッシュボード"))).toBe(true);
     fireEvent.click(within(pane()).getByRole("button", { name: "機器一覧へ" }));
+    // 画面を移ると層を作り直す（前の画面で送った位置を持ち越さず、先頭から見せる）
+    const layer = device.querySelector(":scope > .preview-scroll")!;
+    expect(layer).not.toBe(first);
     fireEvent.click(within(frame("画面: 機器一覧")).getByLabelText("dev-003 を選ぶ"));
     fireEvent.click(within(frame("画面: 機器一覧")).getByRole("button", { name: "編集" }));
     const dialog = within(pane()).getByRole("dialog", { name: "機器の編集" });
@@ -216,16 +219,18 @@ describe("プレビュー区画の外枠", () => {
     expect(band.querySelector(".pv-frame-missing")).toBeNull();
   });
 
-  it("帯: 必須のパラメータが渡されていなければ、その名前を出す（「この画面のプレビュー」と共通の FrameView）", () => {
+  it("帯: 必須のパラメータが渡されていなければ、その名前を出す（画面ビューの中央と共通の DeviceFrames）", () => {
     const project = loadExample();
     const runtime = startAt(project, "deviceDetail", {});
     render(
-      <FrameView
+      <DeviceFrames
         project={project}
         runtime={runtime}
-        frame={currentFrame(runtime)!}
-        active
         onRuntime={() => {}}
+        empty={null}
+        picking={false}
+        onPick={() => {}}
+        link={() => undefined}
       />,
     );
     const band = screen
@@ -322,7 +327,7 @@ describe("プレビュー区画の外枠", () => {
   });
 
   it("区画を開閉しても、ビュー（main）とビュー切替は作り直さない（スクロール位置や図の表示位置が残る）", () => {
-    renderApp({ view: "screen" });
+    renderApp({ view: "flow" });
     const main = screen.getByRole("main");
     const nav = screen.getByRole("navigation", { name: "ビュー" });
     const list = screen.getByRole("navigation", { name: "画面とダイアログ" });
@@ -425,48 +430,19 @@ describe("プレビュー区画と編集の連動", () => {
     }
   }
 
-  it("木で選んだ部品に枠を出す。区画に出すのは、画面ビューを開いていて、区画がその画面を表示しているときだけ", () => {
-    const store = renderWithPreview("er");
-    act(() => {
-      store.getState().setView("screen");
-      store.getState().select({ kind: "node", container: "devices", node: "toDashboard" });
-    });
-    // 区画はダッシュボード: 枠なし
-    expect(marks(pane())).toHaveLength(0);
-    fireEvent.click(within(pane()).getByRole("button", { name: "機器一覧へ" }));
-    const [mark] = marks(pane());
-    expect(marks(pane())).toHaveLength(1);
-    // ラベルは属性に持ち、CSS で出す（DOM の文字にしない）。層は読み上げ・フォーカスに関わらない
-    expect(mark!.dataset.label).toBe("Button toDashboard");
-    const layer = mark!.closest<HTMLElement>(".pv-marks")!;
-    expect(layer.getAttribute("aria-hidden")).toBe("true");
-    expect(layer.textContent).toBe("");
-    expect(layer.querySelector("[tabindex]")).toBeNull();
-    // 送る箱の中（フレームの兄弟）に置く
-    expect(layer.parentElement).toBe(pane().querySelector(".preview-scroll"));
-    expect(layer.previousElementSibling).toBe(frame("画面: 機器一覧"));
-    // 部品の選択を外す・ほかのビューへ移ると消える
-    act(() => store.getState().select({ kind: "container", id: "devices" }));
+  it("区画を出すのは、画面ビューのほかだけ（画面ビューでは中央で動かす）。区画には、選択の枠を出さない", () => {
+    const store = renderWithPreview("flow");
+    act(() => store.getState().select({ kind: "node", container: "dashboard", node: "toDevices" }));
     expect(pane().querySelector(".pv-marks")).toBeNull();
-    act(() => store.getState().select({ kind: "node", container: "devices", node: "table" }));
-    expect(marks(pane())).toHaveLength(1);
-    act(() => store.getState().setView("flow"));
-    expect(marks(pane())).toHaveLength(0);
+    act(() => store.getState().setView("screen"));
+    expect(screen.queryByRole("complementary", { name: "プレビュー" })).toBeNull();
+    // 開いたままなので、ほかのビューに戻ると、また出る
+    expect(store.getState().previewOpen).toBe(true);
+    act(() => store.getState().setView("data"));
+    expect(frame("画面: ダッシュボード")).toBeTruthy();
   });
 
-  it("区画のダイアログの中の部品にも枠を出す", () => {
-    const store = renderWithPreview("er");
-    fireEvent.click(within(pane()).getByRole("button", { name: "機器一覧へ" }));
-    fireEvent.click(within(frame("画面: 機器一覧")).getByLabelText("dev-003 を選ぶ"));
-    fireEvent.click(within(frame("画面: 機器一覧")).getByRole("button", { name: "編集" }));
-    act(() => store.getState().openInScreenView("deviceEdit", "save"));
-    const dialog = within(pane()).getByRole("dialog", { name: "機器の編集" });
-    expect(marks(dialog).map((m) => m.dataset.label)).toEqual(["Button save"]);
-    // 下の画面（機器一覧）には出さない
-    expect(marks(pane().querySelector<HTMLElement>(".preview-scroll")!)).toHaveLength(0);
-  });
-
-  it("「部品を選ぶ」が入の間は、区画の中を押してもアクションを動かさず、画面ビューでその部品を選ぶ。Esc で切に戻る", () => {
+  it("「部品を選ぶ」が入の間は、区画の中を押してもアクションを動かさず、画面ビューでその部品を選ぶ（選ぶと切に戻る）", () => {
     const store = renderWithPreview("flow");
     expect(pick().getAttribute("aria-pressed")).toBe("false");
     expect(pane().querySelector(".pv-pick")).toBeNull();
@@ -475,6 +451,12 @@ describe("プレビュー区画と編集の連動", () => {
     const surface = pane().querySelector<HTMLElement>(".preview-scroll .pv-pick")!;
     // 面はフォーカスを受けない
     expect(surface.hasAttribute("tabindex")).toBe(false);
+    // 部品の無い所を押しても何も起きない
+    withElementsAt(
+      () => [surface, pane().querySelector(".pv-frame-body")!],
+      () => fireEvent.click(surface),
+    );
+    expect(store.getState()).toMatchObject({ view: "flow", selection: null, picking: true });
     const button = within(frame("画面: ダッシュボード")).getByRole("button", {
       name: "機器一覧へ",
     });
@@ -482,61 +464,53 @@ describe("プレビュー区画と編集の連動", () => {
       () => [surface, button, button.parentElement!],
       () => fireEvent.click(surface),
     );
-    // 遷移していない（区画はダッシュボードのまま）。画面ビューが開いて、押した部品が選ばれている
-    expect(frame("画面: ダッシュボード")).toBeTruthy();
+    // 遷移していない。画面ビューが開いて、押した部品が選ばれている
     expect(store.getState().runtime!.history).toHaveLength(1);
-    expect(store.getState().view).toBe("screen");
-    expect(store.getState().selection).toEqual({
-      kind: "node",
-      container: "dashboard",
-      node: button.getAttribute("data-node"),
+    expect(store.getState()).toMatchObject({
+      view: "screen",
+      picking: false,
+      running: false,
+      selection: { kind: "node", container: "dashboard", node: "toDevices" },
     });
-    expect(
-      within(screen.getByRole("region", { name: "中身" }))
-        .getByText(button.getAttribute("data-node")!)
-        .closest(".outline-row")!
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
+    const row = within(screen.getByRole("region", { name: "中身" }))
+      .getByText("toDevices")
+      .closest(".outline-row")!;
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    // 区画ごと消えるので、フォーカスは木のその行へ（続けて ↑ ↓・Enter・Delete が使える）
+    expect(document.activeElement).toBe(row);
     expect(screen.getByRole("region", { name: "部品の編集" }).textContent).toContain("文言");
-    // 選んだ部品に枠が出る（ラベルの置き場所は測った位置で決まるので、ここでは見ない）
-    expect(marks(pane()).map((m) => m.classList.contains("pv-mark-selected"))).toEqual([true]);
-    // 部品の無い所を押しても何も起きない
-    const before = store.getState().selection;
-    withElementsAt(
-      () => [surface, pane().querySelector(".pv-frame-body")!],
-      () => fireEvent.click(surface),
-    );
-    expect(store.getState().selection).toBe(before);
-    // Esc で切。切のときは今までどおり動く
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(store.getState().picking).toBe(false);
+    const canvas = screen.getByRole("region", { name: "この画面のプレビュー" });
+    expect(marks(canvas).map((m) => m.dataset.label)).toEqual(["Button toDevices"]);
+    // 戻ると、区画は今までどおり動く
+    act(() => store.getState().setView("flow"));
     expect(pick().getAttribute("aria-pressed")).toBe("false");
-    expect(pane().querySelector(".pv-pick")).toBeNull();
     fireEvent.click(within(pane()).getByRole("button", { name: "機器一覧へ" }));
     expect(frame("画面: 機器一覧")).toBeTruthy();
   });
 
-  it("「部品を選ぶ」が入の間は、キーボードで中のボタンを押しても（面を通らない click）、アクションの代わりにその部品を選ぶ", () => {
+  it("「部品を選ぶ」が入の間は、キーボードで中のボタンを押しても（面を通らない click）、アクションの代わりにその部品を選ぶ。Esc で切に戻る", () => {
     const store = renderWithPreview("flow");
     fireEvent.click(pick());
     // キーボードの Enter・Space は、フォーカスのあるボタンに click を起こす（面は通らない）
-    const button = within(frame("画面: ダッシュボード")).getByRole("button", {
-      name: "機器一覧へ",
-    });
-    fireEvent.click(button);
-    expect(frame("画面: ダッシュボード")).toBeTruthy();
+    fireEvent.click(
+      within(frame("画面: ダッシュボード")).getByRole("button", { name: "機器一覧へ" }),
+    );
     expect(store.getState().runtime!.history).toHaveLength(1);
-    expect(store.getState().selection).toEqual({
-      kind: "node",
-      container: "dashboard",
-      node: button.getAttribute("data-node"),
+    expect(store.getState()).toMatchObject({
+      view: "screen",
+      selection: { kind: "node", container: "dashboard", node: "toDevices" },
     });
     // 帯のボタン（フレームの中身の外）は、入の間も今までどおり動く
     act(() => store.getState().setView("flow"));
-    fireEvent.click(within(pane()).getByRole("button", { name: "画面ビューで開く" }));
-    expect(store.getState().view).toBe("screen");
-    // 切にすれば、同じ押し方でアクションが動く
     fireEvent.click(pick());
+    fireEvent.click(within(pane()).getByRole("button", { name: "画面ビューで開く" }));
+    expect(store.getState()).toMatchObject({ view: "screen", picking: false });
+    // 切にすれば、同じ押し方でアクションが動く
+    act(() => store.getState().setView("flow"));
+    fireEvent.click(pick());
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(pick().getAttribute("aria-pressed")).toBe("false");
+    expect(pane().querySelector(".pv-pick")).toBeNull();
     fireEvent.click(
       within(frame("画面: ダッシュボード")).getByRole("button", { name: "機器一覧へ" }),
     );
@@ -578,22 +552,17 @@ describe("プレビュー区画と編集の連動", () => {
     fireEvent.click(open()[0]!);
     expect(store.getState().view).toBe("screen");
     expect(store.getState().selection).toEqual({ kind: "container", id: "deviceEdit" });
-    expect(screen.getByRole("region", { name: "役割とエンティティ" }).textContent).toContain(
-      "機器の編集",
-    );
-    // 区画はそのまま（ダイアログは開いたまま）
+    // 画面ビューの中央に、区画の続き（ダイアログは開いたまま）が「選ぶ」で出る
+    const canvas = screen.getByRole("region", { name: "この画面のプレビュー" });
+    expect(store.getState().running).toBe(false);
+    expect(within(canvas).getByRole("dialog", { name: "機器の編集" })).toBeTruthy();
+    expect(within(canvas).getByRole("region", { name: "画面: 機器一覧" })).toBeTruthy();
+    expect(within(canvas).queryByRole("button", { name: "画面ビューで開く" })).toBeNull();
+    // フォーカスは、開いたダイアログの木の先頭の行へ
+    expect(document.activeElement?.closest(".node-outline")).toBeTruthy();
+    // 戻っても、区画はそのまま
+    act(() => store.getState().setView("er"));
     expect(within(pane()).getByRole("dialog", { name: "機器の編集" })).toBeTruthy();
-    // 「この画面のプレビュー」の帯には出さない
-    fireEvent.click(
-      within(screen.getByRole("region", { name: "この画面のプレビュー" })).getByRole("button", {
-        name: "この画面のプレビュー",
-      }),
-    );
-    expect(
-      within(screen.getByRole("region", { name: "この画面のプレビュー" })).queryByRole("button", {
-        name: "画面ビューで開く",
-      }),
-    ).toBeNull();
   });
 
   it("ダイアログから始めたときは、下の画面が無いことを伝える。閉じた後は「最初から」を案内する", () => {

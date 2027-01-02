@@ -18,7 +18,9 @@ function renderAt(container: string, node?: string) {
 }
 const crumbs = () => screen.queryByRole("navigation", { name: "選んでいる部品の場所" });
 const heading = () =>
-  within(screen.getByRole("region", { name: "役割とエンティティ" })).getByRole("heading");
+  within(screen.getByRole("region", { name: "この画面のプレビュー" })).getByRole("heading", {
+    level: 3,
+  });
 
 describe("画面ビューのパンくず", () => {
   it("選んでいる部品までの道のりを出し、途中を押すとその親を、名前を押すと画面だけを選ぶ", () => {

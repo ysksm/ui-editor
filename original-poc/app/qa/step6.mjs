@@ -209,7 +209,7 @@ try {
   );
   await commit(p, `文言（${count}）`, "アラーム件数: {{ (record?.alarms ?? []).length }}");
   qa.check(
-    "バインドした文言がこの画面のプレビューに出る",
+    "バインドした文言が中央のプレビューに出る",
     /^アラーム件数: \d+$/.test(
       await sample()
         .getByText(/^アラーム件数:/)
@@ -256,7 +256,8 @@ try {
   );
   await p.screenshot({ path: `${OUT_DIR}step6-screen.png` });
 
-  // ---- プレビューで同じ筋書き ----
+  // ---- プレビュー（フローの右の区画。最初の画面から）で同じ筋書き ----
+  await nav("フロー").click();
   await p.getByRole("button", { name: "▶ プレビュー" }).click();
   const pane = () => p.getByRole("complementary", { name: "プレビュー" });
   const previewSeen = await scenario({

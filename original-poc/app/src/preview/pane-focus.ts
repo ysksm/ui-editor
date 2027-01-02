@@ -1,5 +1,5 @@
 /**
- * プレビュー区画を開閉したときのフォーカスの移し先。
+ * プレビューを始めた・やめたときのフォーカスの移し先。
  * キーボードで開いたら区画の見出しへ、キーボードで閉じたらヘッダーの「▶ プレビュー」へ移す
  * （開いても元のボタンに残ると、区画の操作まで Tab を何十回も押すことになる。閉じて body に落ちると先頭からになる）。
  *
@@ -21,4 +21,9 @@ export function focusPreviewPane(): void {
 
 export function focusPreviewToggle(): void {
   document.getElementById(PREVIEW_TOGGLE_ID)?.focus();
+}
+
+/** 画面ビューの中央の「選ぶ｜動かす」の、今のほうへ移す（次の Tab は、そのモードの道具から）。 */
+export function focusCanvasMode(): void {
+  document.querySelector<HTMLElement>('.canvas-mode [aria-pressed="true"]')?.focus();
 }

@@ -10,11 +10,13 @@ import {
   type ContainerRef,
   type Project,
 } from "@ui-editor/poc-model";
+import { flushSync } from "react-dom";
 import { CommitInput } from "../../components/form/CommitInput";
 import { togglePanelFrom } from "../../components/panel/panel-focus";
 import { defaultSample, sampleParams, sampleRecords } from "../../preview/sample-record";
 import { useStartPreviewAt } from "../../preview/start-here";
 import { useEditor } from "../../state/store";
+import { focusOutline, swallowEnterRepeat } from "../screen/outline-focus";
 import { triggerLabel } from "./graph";
 
 /** 選んだ画面・ダイアログの編集パネル（名前・id・path・最初の画面・削除）。 */
@@ -48,7 +50,12 @@ export function ContainerPanel({ project, info: r }: { project: Project; info: C
       </h3>
       <p className="panel-actions">
         <button
-          onClick={() => openInScreenView(c.id)}
+          onClick={() => {
+            flushSync(() => openInScreenView(c.id));
+            // ビューが替わってこのパネルは消えるので、フォーカスは開いた画面の木へ移す
+            focusOutline();
+            swallowEnterRepeat();
+          }}
           title={`画面ビューで、この${kindLabel}の中身（部品）を編集する`}
         >
           中身を画面ビューで開く

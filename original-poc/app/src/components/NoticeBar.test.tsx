@@ -31,7 +31,7 @@ beforeEach(() => {
   });
 });
 
-/** ヘッダー・お知らせ・本体の並び（App と同じ）。 */
+/** ヘッダー・本体・お知らせの並び（App と同じ）。 */
 function setup(strict = false) {
   const store = createEditorStore({ project: loadExample() });
   const tree = (
@@ -39,7 +39,6 @@ function setup(strict = false) {
       <header>
         <button>元に戻す</button>
       </header>
-      <NoticeBar />
       <div className="body">
         <button>列 1 を削除</button>
         <input aria-label="文言" />
@@ -48,6 +47,7 @@ function setup(strict = false) {
           <button>生成する</button>
         </div>
       </div>
+      <NoticeBar />
     </EditorContext.Provider>
   );
   render(strict ? <StrictMode>{tree}</StrictMode> : tree);
@@ -62,7 +62,7 @@ function setup(strict = false) {
 const bar = () => document.querySelector<HTMLElement>(".notice");
 /** 消えたお知らせの場所（文の無い空き）。 */
 const held = () => document.querySelector<HTMLElement>(".notice-held");
-/** 帯の置き場所。高さを決めている間（本体を押し下げない間）は、高さが付く。 */
+/** 帯の置き場所。高さを決めている間（本体の高さを変えない間）は、高さが付く。 */
 const slot = () => document.querySelector<HTMLElement>(".notice-slot");
 const slotHeld = () => slot()?.classList.contains("notice-slot-held");
 const inBody = () => screen.getByRole("button", { name: "列 1 を削除" });
@@ -180,7 +180,7 @@ describe("NoticeBar: 本体をポインタで操作している間は、帯が�
     expect(bar()?.style.minHeight).toBe("");
   });
 
-  it("本体を押した操作で、何も出ていない所にお知らせが出たら、場所を取らずに重ねて出す（本体を押し下げない）", () => {
+  it("本体を押した操作で、何も出ていない所にお知らせが出たら、場所を取らずに重ねて出す（本体の高さは変わらない）", () => {
     const { show, edit } = setup();
     fireEvent.pointerDown(inBody());
     show(DELETED);

@@ -1,10 +1,10 @@
 import { flushSync } from "react-dom";
 import { openOverlay } from "../commands/open-overlay";
 import { shortcutText, withShortcut } from "../commands/shortcuts";
-import { focusPreviewPane, PREVIEW_TOGGLE_ID } from "../preview/pane-focus";
+import { focusCanvasMode, focusPreviewPane, PREVIEW_TOGGLE_ID } from "../preview/pane-focus";
 import { useFileActions } from "../state/file-actions";
 import { entryText } from "../state/history";
-import { useEditor, useEditorStore } from "../state/store";
+import { useEditor, useEditorStore, useScreenPlace } from "../state/store";
 import { useCommitField } from "./form/useCommitField";
 import { MenuButton } from "./MenuButton";
 import { PANEL_ID, togglePanelFrom } from "./panel/panel-focus";
@@ -23,8 +23,6 @@ export function Header() {
   const redo = useEditor((s) => s.redo);
   const historyOpen = useEditor((s) => s.panelTab === "history");
   const togglePanel = useEditor((s) => s.togglePanel);
-  const previewOpen = useEditor((s) => s.previewOpen);
-  const togglePreview = useEditor((s) => s.togglePreview);
   const actions = useFileActions();
   // 確定（フォーカスが外れる・Enter）で名前を変える。空・空白だけの違いは黙って元の名前に戻す
   const nameField = useCommitField({
@@ -110,21 +108,40 @@ export function Header() {
       >
         探す <kbd>{shortcutText("palette")}</kbd>
       </button>
-      <button
-        className="preview-toggle"
-        id={PREVIEW_TOGGLE_ID}
-        aria-pressed={previewOpen}
-        onClick={(e) => {
-          // キーボードで開いたとき（click の detail が 0）は、区画の見出しへフォーカスを移す
-          // （このボタンに残ると、区画の操作まで Tab を何十回も押すことになる）。マウスでは動かさない
-          if (!previewOpen && e.detail === 0) {
-            flushSync(() => togglePreview());
-            focusPreviewPane();
-          } else togglePreview();
-        }}
-      >
-        ▶ プレビュー
-      </button>
+      <PreviewToggle />
     </header>
+  );
+}
+
+/** 「▶ プレビュー」: 右の区画を開く・閉じる。画面ビューでは区画を出さず、中央を「動かす」「選ぶ」に切り替える。 */
+function PreviewToggle() {
+  const inScreenView = useEditor((s) => s.view === "screen");
+  const on = useEditor((s) => (s.view === "screen" ? s.running : s.previewOpen));
+  const nothingToRun = useScreenPlace() === undefined && inScreenView;
+  const togglePreview = useEditor((s) => s.togglePreview);
+  const setRunning = useEditor((s) => s.setRunning);
+  const toggle = () => (inScreenView ? setRunning(!on) : togglePreview());
+  return (
+    <button
+      className="preview-toggle"
+      id={PREVIEW_TOGGLE_ID}
+      aria-pressed={on}
+      disabled={nothingToRun}
+      title={
+        inScreenView
+          ? "編集中の画面から、アプリとして動かす（中央の「動かす」と同じ。もう一度押すと「選ぶ」に戻る）"
+          : "アプリを動かすプレビューを、右に開く・閉じる"
+      }
+      onClick={(e) => {
+        // キーボードで始めたとき（click の detail が 0）は、プレビューへフォーカスを移す
+        // （このボタンに残ると、プレビューの操作まで Tab を何十回も押すことになる）。マウスでは動かさない
+        if (on || e.detail !== 0) return toggle();
+        flushSync(toggle);
+        if (inScreenView) focusCanvasMode();
+        else focusPreviewPane();
+      }}
+    >
+      ▶ プレビュー
+    </button>
   );
 }

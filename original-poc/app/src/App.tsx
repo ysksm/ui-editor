@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { openOverlay } from "./commands/open-overlay";
 import { isPaletteKey } from "./commands/shortcuts";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -26,6 +19,7 @@ import { ShortcutsDialog } from "./components/palette/ShortcutsDialog";
 import { BottomPanel } from "./components/panel/BottomPanel";
 import { PreviewResizer } from "./components/PreviewResizer";
 import { StatusBar } from "./components/StatusBar";
+import { useWidth } from "./components/useWidth";
 import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { ViewNav } from "./components/ViewNav";
 import { PreviewPane } from "./preview/PreviewPane";
@@ -49,14 +43,14 @@ export function App() {
   const view = useEditor((s) => s.view);
   const previewOpen = useEditor((s) => s.previewOpen);
   useShortcuts();
-  usePickEscape();
+  useModeEscape();
   useSinglePress();
   const View = VIEW_COMPONENTS[view];
   return (
     <div className="app">
       <Header />
-      <NoticeBar />
-      <Body pane={previewOpen ? <PreviewPane /> : null}>
+      {/* 画面ビューでは、区画を出さない（中央で動かす。Canvas.tsx） */}
+      <Body pane={previewOpen && view !== "screen" ? <PreviewPane /> : null}>
         <ViewNav />
         <main className="main" key={view}>
           <ViewErrorBoundary>
@@ -64,6 +58,7 @@ export function App() {
           </ViewErrorBoundary>
         </main>
       </Body>
+      <NoticeBar />
       <BottomPanel />
       <StatusBar />
       <OpenDialog />
@@ -104,7 +99,7 @@ function Body({ pane, children }: { pane: ReactNode; children: ReactNode }) {
   const range = previewWidthRange(bodyWidth);
   const width = clampPreviewWidth(chosen, bodyWidth);
   // 区画の有無で子の並び（children・仕切り・区画の 3 つの位置）を変えない。
-  // 変えると、開閉のたびにビュー（children）が作り直されて、スクロール位置・図の表示位置・「表示するデータ」の選択が消える
+  // 変えると、開閉のたびにビュー（children）が作り直されて、スクロール位置・図の表示位置が消える
   return (
     <div
       className={pane ? "body with-preview" : "body"}
@@ -127,23 +122,6 @@ function Body({ pane, children }: { pane: ReactNode; children: ReactNode }) {
       {pane}
     </div>
   );
-}
-
-/** 要素の幅（px）を測って追う。レイアウトの無い環境（単体テスト）では 0 のまま。 */
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width];
 }
 
 /**
@@ -218,15 +196,19 @@ function useShortcuts() {
 }
 
 /**
- * Esc で、プレビューの「部品を選ぶ」を切に戻す。
+ * Esc で、プレビューのモードを抜ける: 画面ビューでは、中央の「動かす」を「選ぶ」に戻す。ほかのビューでは、
+ * 区画の「部品を選ぶ」を切に戻す。
  * モーダルが開いている間・打ちかけの欄にいる間（その Escape は値を戻す）は何もしない（draft.ts の escapeIsFree）。
  * capture で受ける: 欄の Escape の処理が先に走ると、欄が打ちかけだったことが分からなくなる。
  */
-function usePickEscape() {
+function useModeEscape() {
   const store = useEditorStore();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (store.getState().picking && escapeIsFree(e)) store.getState().setPicking(false);
+      const { view, running, picking, setRunning, setPicking } = store.getState();
+      if (!(view === "screen" ? running : picking) || !escapeIsFree(e)) return;
+      if (view === "screen") setRunning(false);
+      else setPicking(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

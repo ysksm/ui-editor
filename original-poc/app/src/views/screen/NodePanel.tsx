@@ -194,12 +194,15 @@ export function NodePanel({
   container,
   node,
   check,
+  id,
 }: {
   project: Project;
   container: Container;
   node: Node;
   /** この部品の誤り（画面ビューが、画面ごとに 1 回作る）。 */
   check?: NodeCheck | undefined;
+  /** 右の仕切りが指す id。 */
+  id?: string;
 }) {
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
@@ -284,7 +287,7 @@ export function NodePanel({
   const events = NODE_EVENTS[type] ?? [];
 
   return (
-    <section ref={panel} className="node-panel" aria-label="部品の編集">
+    <section ref={panel} className="node-panel" id={id} aria-label="部品の編集">
       <h4>
         <code className="outline-type">{node.type}</code>
         <CommitInput

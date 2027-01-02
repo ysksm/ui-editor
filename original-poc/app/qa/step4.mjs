@@ -87,7 +87,7 @@ try {
       .getByRole("navigation", { name: "画面とダイアログ" })
       .getByRole("button", { name: new RegExp(name) })
       .click();
-    const settings = p.getByRole("region", { name: "役割とエンティティ" });
+    const settings = p.getByRole("region", { name: /の設定$/ });
     await settings.getByLabel("役割").selectOption(kind);
     await settings.getByLabel("エンティティ").selectOption("Device");
     await settings.getByRole("button", { name: "テンプレートを適用" }).click();

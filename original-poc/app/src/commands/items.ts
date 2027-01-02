@@ -2,17 +2,11 @@ import { listRecords } from "@ui-editor/poc-datastore";
 import { containers, walkNodes, type Node, type ReferenceTarget } from "@ui-editor/poc-model";
 import { flushSync } from "react-dom";
 import { openPanelHere } from "../components/panel/panel-focus";
-import { focusPreviewPane } from "../preview/pane-focus";
+import { focusCanvasMode, focusPreviewPane } from "../preview/pane-focus";
 import { fileActions } from "../state/file-actions";
 import { entryText } from "../state/history";
 import { resolveScreenPlace } from "../state/screen-place";
-import {
-  samplePreviewShown,
-  VIEWS,
-  type EditorStore,
-  type Place,
-  type ViewId,
-} from "../state/store";
+import { VIEWS, type EditorStore, type Place, type ViewId } from "../state/store";
 import { addEntityTo } from "../views/er/add-entity";
 import { addContainerTo } from "../views/flow/add-container";
 import { nodeSummary } from "../views/screen/outline";
@@ -184,15 +178,27 @@ function commands(store: EditorStore): PaletteItem[] {
       flushSync(() => store.getState().openInScreenView(selection.id));
     focusOpened(store.getState().view);
   };
-  return [
-    s.previewOpen
+  const inScreenView = s.view === "screen";
+  const place = resolveScreenPlace(s.project, s.selection, s.screenPlace);
+  const run = (on: boolean) => () => {
+    flushSync(() => store.getState().setRunning(on));
+    focusCanvasMode();
+  };
+  // 画面ビューでは中央で動かし、ほかのビューでは右の区画を開く（ヘッダーの「▶ プレビュー」と同じ）
+  const preview = inScreenView
+    ? s.running
+      ? command("preview", "プレビューを「選ぶ」に戻す", ["preview", "止める"], run(false))
+      : command("preview", "プレビューを動かす", ["preview", "実行", "run"], run(true))
+    : s.previewOpen
       ? command("preview", "プレビューを閉じる", ["preview"], () =>
           store.getState().togglePreview(false),
         )
       : command("preview", "プレビューを開く", ["preview", "実行", "動かす"], () => {
           flushSync(() => store.getState().togglePreview(true));
           focusPreviewPane();
-        }),
+        });
+  return [
+    ...(inScreenView && !place ? [] : [preview]),
     command("save", "保存", ["save"], () => void files.save(false), { shortcut: "save" }),
     command("saveAs", "名前を付けて保存", ["save as"], () => void files.save(true), {
       shortcut: "saveAs",
@@ -238,7 +244,7 @@ function commands(store: EditorStore): PaletteItem[] {
           ),
         ]
       : []),
-    ...(s.previewOpen || (s.view === "screen" && samplePreviewShown(s))
+    ...(s.previewOpen && !inScreenView
       ? [
           command(
             "pick",

@@ -1,10 +1,10 @@
 import type { Project } from "@ui-editor/poc-model";
 import { currentFrame } from "@ui-editor/poc-runtime";
-import { useEditor } from "../../state/store";
+import { shownApp, useEditor } from "../../state/store";
 
 /**
  * 画面・ダイアログの一覧（FR-FLOW-01）。選ぶと右のパネルで編集する。
- * プレビュー区画を開いている間は、区画が今いる画面・ダイアログに印を付ける（フロー図のノードの ● と同じ意味）。
+ * 動かしているプレビューが見えている間は、それが今いる画面・ダイアログに印を付ける（フロー図のノードの ● と同じ意味）。
  */
 export function ContainerList({
   project,
@@ -14,9 +14,10 @@ export function ContainerList({
   selected: string | undefined;
 }) {
   const select = useEditor((s) => s.select);
-  const here = useEditor((s) =>
-    s.previewOpen && s.runtime ? currentFrame(s.runtime)?.container : undefined,
-  );
+  const here = useEditor((s) => {
+    const app = shownApp(s);
+    return app ? currentFrame(app)?.container : undefined;
+  });
   const entry = project.entry ?? project.screens[0]?.id;
   const item = (id: string, name: string, kind: "screen" | "dialog") => (
     <li key={id}>
@@ -25,7 +26,8 @@ export function ContainerList({
         className={`container-item container-${kind}`}
         onClick={() => select({ kind: "container", id })}
       >
-        <span className="container-name">
+        {/* 長い名前・id は 1 行に省略する（全文は title） */}
+        <span className="container-name" title={name}>
           {id === entry && (
             <span className="entry-mark" title="最初の画面">
               ▶
@@ -37,7 +39,6 @@ export function ContainerList({
             <span className="here-mark" aria-hidden="true" title="プレビューで今いる場所" />
           )}
         </span>
-        {/* 長い id は 1 行に省略する（全文は title） */}
         <code className="muted" title={id}>
           {id}
         </code>

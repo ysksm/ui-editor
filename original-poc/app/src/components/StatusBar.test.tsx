@@ -96,7 +96,7 @@ describe("ステータスバー", () => {
     expect(text("status-selection")).toBe("選択 機器詳細 › model");
   });
 
-  it("プレビューで動いている画面・ダイアログと、「部品を選ぶ」が入の間の知らせ", () => {
+  it("プレビューで動いている画面・ダイアログと、プレビューのモードの知らせ（区画の「部品を選ぶ」・画面ビューの「動かす」）", () => {
     const store = renderApp();
     expect(bar().querySelector(".status-preview")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "▶ プレビュー" }));
@@ -107,12 +107,27 @@ describe("ステータスバー", () => {
     fireEvent.click(screen.getByRole("button", { name: "部品を選ぶ" }));
     expect(bar().className).toBe("status-bar picking");
     expect(text("status-mode")).toContain("部品を選ぶ: 入");
-    // 押せるプレビューが出ていない間は、知らせない（「この画面のプレビュー」がある画面ビューでは、また知らせる）
-    fireEvent.click(screen.getByRole("button", { name: "プレビューを閉じる" }));
-    expect(bar().className).toBe("status-bar");
-    expect(bar().querySelector(".status-preview")).toBeNull();
+    // 区画が見えていない間は、知らせない（画面ビューでは区画を出さない。「選ぶ」がふだんの状態）
     act(() => store.getState().setView("screen"));
-    expect(bar().className).toBe("status-bar picking");
+    expect(bar().className).toBe("status-bar");
+    act(() => store.getState().setView("flow"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(bar().className).toBe("status-bar");
+    fireEvent.click(screen.getByRole("button", { name: "プレビューを閉じる" }));
+    expect(bar().querySelector(".status-preview")).toBeNull();
+    // 画面ビュー: 「動かす」の間だけ知らせる
+    act(() => {
+      store.getState().setView("screen");
+      store.getState().select({ kind: "container", id: "devices" });
+    });
+    expect(bar().querySelector(".status-preview")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "動かす" }));
+    expect(bar().className).toBe("status-bar running");
+    expect(text("status-mode")).toBe("動かしています（Esc で「選ぶ」に戻る）");
+    expect(text("status-preview")).toBe("▶ 機器一覧");
+    act(() => store.getState().setView("flow"));
+    expect(bar().className).toBe("status-bar");
+    act(() => store.getState().setView("screen"));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(bar().className).toBe("status-bar");
   });

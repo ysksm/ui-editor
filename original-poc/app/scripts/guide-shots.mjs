@@ -131,15 +131,22 @@ try {
     .click();
   await shot("10-screen-transition");
 
+  // 画面ビューの中央で動かす（削除の確認を開いたところ）
+  const canvas = p.getByRole("region", { name: "この画面のプレビュー" });
+  await canvas.getByRole("button", { name: "動かす" }).click();
+  await canvas.getByRole("button", { name: "削除", exact: true }).click();
+  await shot("11-screen-run");
+  await p.keyboard.press("Escape");
+
   // プレビュー（フロー図と並べる）
   await nav("フロー").click();
   await p.getByRole("button", { name: "▶ プレビュー" }).click();
   await pane().getByRole("button", { name: "最初から" }).click();
   const list = pane().getByRole("region", { name: "画面: 機器一覧", exact: true });
   await list.locator("tbody tr").first().getByRole("radio").check();
-  await shot("11-preview");
+  await shot("12-preview");
   await list.getByRole("button", { name: "編集" }).click();
-  await shot("12-preview-dialog");
+  await shot("13-preview-dialog");
   await pane()
     .getByRole("dialog", { name: "機器の編集" })
     .getByRole("button", { name: "保存" })

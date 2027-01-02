@@ -7,9 +7,9 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
-import { flushSync } from "react-dom";
 import {
   contentAt,
+  coversView,
   innerScroller,
   markOf,
   moveTabOrigin,
@@ -40,10 +40,11 @@ const child = (parent: Element | null | undefined, className: string) =>
   [...(parent?.children ?? [])].find((c) => c.classList.contains(className));
 
 /**
- * プレビューのフレームに重ねる層: 木で選んだ部品の「選択の枠」と、「部品を選ぶ」が入の間の透明な面。
+ * プレビューのフレームに重ねる層: 木で選んだ部品の「選択の枠」と、部品を選ぶ間（画面ビューの中央の「選ぶ」・
+ * 区画の「部品を選ぶ」）の透明な面。
  *
- * 送る箱（区画の `.preview-scroll`・`.preview-dialog`、「この画面のプレビュー」の `.sample-device`）の中に、
- * フレーム（`.pv-frame`）の兄弟として置く。層は箱の中身の左上に貼り付いて中身と一緒に動くので、
+ * 送る箱（`.preview-scroll`・`.preview-dialog`）の中に、フレーム（`.pv-frame`）の兄弟として置く。
+ * 層は箱の中身の左上に貼り付いて中身と一緒に動くので、
  * 枠の位置（部品の矩形 − 層の矩形）はスクロールしても変わらない。測り直すのは、描画のたびと、
  * 箱・フレームの大きさ・フレームの中の DOM が変わったとき。
  *
@@ -51,7 +52,8 @@ const child = (parent: Element | null | undefined, className: string) =>
  * 帯にかぶらず、帯の中のボタンは「部品を選ぶ」の間も押せる。
  *
  * 面は中身を覆うので、面が無いときにブラウザがしていたことを 2 つ、代わりにする:
- * 中身の中の送れる箱（横に長い表）をホイールで送ることと、押した所を Tab の出発点にすること。
+ * 中身の中の送れる箱（横に長い表）をホイールで送ることと、部品の無い所を押したときに、そこを Tab の出発点にすること
+ * （部品を選んだときは、フォーカスは木の行へ移る = onPick の側）。
  * キーボードで中のボタンを押したとき（面を通らない click）も、入の間はアクションの代わりにその部品を選ぶ。
  * 入の間も、Tab での移動・欄への入力・箱のキーボードでの送りは今までどおり。
  */
@@ -144,6 +146,20 @@ export function NodeMarks({
     if (!picking) setHover(null);
   }, [picking]);
 
+  // 選んだ部品が見えていなければ、箱を送って見せる（木・パンくず・「探して開く」で選んだとき）。
+  // ここを押して選んだときは動かさない（押した所が逃げる）。jsdom には scrollIntoView が無いので ?.
+  const picked = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const byPress = picked.current === selected;
+    picked.current = undefined;
+    const box = ref.current?.parentElement;
+    const body = child(child(box, "pv-frame"), "pv-frame-body");
+    if (byPress || selected === undefined || !box || !body) return;
+    const el = nodesById(body, selected)[0];
+    if (el && !coversView(el.getBoundingClientRect(), box.getBoundingClientRect()))
+      el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [container, selected]);
+
   /** ポインタの位置に重なっている要素（手前から）と、フレームの中身。無効のボタンも拾える。 */
   const under = (e: { clientX: number; clientY: number }) => {
     const body = child(frame, "pv-frame-body");
@@ -182,8 +198,12 @@ export function NodeMarks({
   // ポインタのクリックは面が受ける。キーボード（Enter・Space）で中のボタンなどを押したときの click は面を通らないので、
   // フレームの中身で先に（capture）受けて、同じように「アクションの代わりに選ぶ」にする。
   // React はルートでイベントを受けるので、ここで伝播を止めれば部品の onClick は呼ばれない
-  const onPickRef = useRef(onPick);
-  onPickRef.current = onPick;
+  const pick = (id: string) => {
+    picked.current = id;
+    onPick(id);
+  };
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
   const bodyEl = child(frame, "pv-frame-body") ?? null;
   useEffect(() => {
     if (!picking || !bodyEl) return;
@@ -192,7 +212,7 @@ export function NodeMarks({
       e.stopPropagation();
       const id =
         e.target instanceof Element ? nodeAt([e.target], bodyEl)?.getAttribute(NODE_ATTR) : null;
-      if (id) onPickRef.current(id);
+      if (id) pickRef.current(id);
     };
     bodyEl.addEventListener("click", onClick, true);
     return () => bodyEl.removeEventListener("click", onClick, true);
@@ -218,10 +238,8 @@ export function NodeMarks({
             const from = hit && contentAt(hit.stack, hit.body);
             if (!hit || !from) return;
             const id = nodeAt(hit.stack, hit.body)?.getAttribute(NODE_ATTR);
-            // 選ぶのを先に済ませる（木は、選んだ行を scrollIntoView で見える位置へ送る。Chrome では、それで Tab の
-            // 出発点がその行へ移る）。出発点を押した所へ移すのはその後（切のときと同じ続きにする）
-            if (id) flushSync(() => onPick(id));
-            if (from.isConnected) moveTabOrigin(from, hit.body);
+            if (id) pick(id);
+            else moveTabOrigin(from, hit.body);
           }}
         />
       )}
