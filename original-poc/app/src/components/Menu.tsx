@@ -1,15 +1,7 @@
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEvent,
-  type RefObject,
-} from "react";
+import { Fragment, useEffect, useId, useRef, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { shortcutAria, shortcutText, type ShortcutId } from "../commands/shortcuts";
-import { followScroll, placeNear } from "./float";
+import { usePopup } from "./usePopup";
 
 export interface MenuItem {
   label: string;
@@ -31,7 +23,7 @@ export interface MenuItem {
 }
 
 /** 浮かせるメニューの幅の下限・上限（px）。 */
-const FLOAT = { min: 270, max: 320 };
+const SIZE = { min: 270, max: 320 };
 
 /** 続けて並んでいる同じ組の項目を、1 つにまとめる。 */
 function grouped(items: readonly MenuItem[]): { name: string | undefined; items: MenuItem[] }[] {
@@ -73,40 +65,16 @@ export function Menu({
 }) {
   const own = useId();
   const list = useRef<HTMLDivElement>(null);
-  // 付けた聞き手から、いつも今の props を見る（開いている間に描き直されても、付け直さない）
-  const now = { float, onClose };
-  const latest = useRef(now);
-  latest.current = now;
   const entries = () => [
     ...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
   ];
-  const inside = (at: EventTarget | null) =>
-    at instanceof Node &&
-    (list.current?.contains(at) === true || owner?.current?.contains(at) === true);
-
-  // 置き場所は、フォーカスを移す前に決める（先に移すと、ブラウザが画面の外の項目を見せようとして送る）
   const floating = float !== undefined;
-  useLayoutEffect(() => {
-    if (!floating) return;
-    const place = () => {
-      const box = latest.current.float?.();
-      if (list.current && box) placeNear(list.current, box, FLOAT);
-    };
-    place();
-    return followScroll(place);
-  }, [floating]);
+  const popup = usePopup(list, { box: float, size: SIZE, owner, onClose });
   useEffect(() => {
     entries()
       .at(start === "first" ? 0 : -1)
       ?.focus();
   }, [start]);
-  useEffect(() => {
-    const outside = (e: PointerEvent) => {
-      if (!inside(e.target)) latest.current.onClose(false);
-    };
-    window.addEventListener("pointerdown", outside, true);
-    return () => window.removeEventListener("pointerdown", outside, true);
-  }, []);
 
   const onKeyDown = (e: KeyboardEvent) => {
     const all = entries();
@@ -173,10 +141,7 @@ export function Menu({
       role="menu"
       aria-label={name}
       onKeyDown={onKeyDown}
-      // Tab などでメニューの外へ出たら閉じる（窓を離れただけのときは relatedTarget が無い。閉じない）
-      onBlur={(e) => {
-        if (e.relatedTarget && !inside(e.relatedTarget)) onClose(false);
-      }}
+      {...popup}
       // キーで開いたときに、後から来るブラウザのメニュー（キーを離したとき）や、メニューの上の右クリックを重ねない
       onContextMenu={(e) => e.preventDefault()}
     >

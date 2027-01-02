@@ -8,6 +8,7 @@ import { checkProject } from "../validate.js";
 import { findNode } from "../walk.js";
 import { addContainer } from "./containers.js";
 import { addTransition, setTrigger } from "./flow.js";
+import { addNode, moveNodeInto, updateNode } from "./nodes.js";
 import { applyTemplate, templateConflicts } from "./templates.js";
 
 const apply = (p: Project, recipe: (d: Project) => void) => produce(p, recipe);
@@ -156,5 +157,36 @@ describe("applyTemplate", () => {
     ]);
     // テンプレートを当てた後は、仮の部品でない中身があるので数える
     expect(templateConflicts(p.screens[0]!)).toBe(4);
+  });
+
+  it("仮の部品は、本物の Box の中に入れてあっても残す（いちばん上の部品が仮でも、本物でも）", () => {
+    const base = apply(erOnly(), (d) => {
+      addContainer(d, "screen", { id: "devices" });
+      addContainer(d, "screen", { id: "detail" });
+      addContainer(d, "screen", { id: "home" });
+      addTransition(d, "devices", "home");
+      setTrigger(d, addTransition(d, "devices", "detail"), { kind: "rowClick", entity: "Device" });
+      addNode(d, "devices", "Box", { id: "box1" });
+      for (const n of [...d.screens[0]!.root!.children!])
+        if (n.placeholder) moveNodeInto(d, "devices", n.id, "box1");
+    });
+    expect(ids(findNode(base.screens[0]!.root, "box1"))).toEqual(["table", "btn1"]);
+    const real = apply(base, (d) => updateNode(d, "devices", "page", { placeholder: false }));
+    for (const before of [base, real]) {
+      const list = apply(before, (d) =>
+        applyTemplate(d, "devices", { kind: "list", entity: "Device" }),
+      );
+      expect(extractTransitions(list).map((t) => t.key)).toEqual([
+        "devices:btn1:click:0",
+        "devices:table:rowClick:0",
+      ]);
+      const detail = apply(before, (d) =>
+        applyTemplate(d, "devices", { kind: "detail", entity: "Device" }),
+      );
+      expect(extractTransitions(detail).map((t) => t.key)).toEqual([
+        "devices:table:rowClick:0",
+        "devices:btn1:click:0",
+      ]);
+    }
   });
 });

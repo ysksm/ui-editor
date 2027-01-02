@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { findContainer, findNode, updateNode, type Project } from "@ui-editor/poc-model";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
 import { loadExample } from "../../example";
 import { createEditorStore, EditorContext } from "../../state/store";
@@ -448,5 +448,140 @@ describe("木と中央を、互いに光らせる・中央のメニュー", () =
     expect(surface()).toBeNull();
     expect(fireEvent.contextMenu(part("edit"))).toBe(true);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("木の行を引いて動かす", () => {
+  /** jsdom は場所を持たないので、行を 20px ずつ上から並べたことにする（木は 200 × 300）。 */
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const all = rows();
+      const inside = all.filter((r) => this.contains(r)).map((r) => all.indexOf(r));
+      if (this.matches('[role="tree"]')) return new DOMRect(0, 0, 200, 300);
+      if (!this.matches(".outline-row, [data-row]")) return new DOMRect();
+      return new DOMRect(0, inside[0]! * 20, 200, inside.length * 20);
+    });
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await tick();
+  });
+  /** 放した直後の click を止める聞き手が、外れるまで待つ。 */
+  const tick = () => new Promise((done) => setTimeout(done));
+
+  const mouse = { button: 0, buttons: 1, pointerType: "mouse" };
+  /** 行の上のほう（`y` px）の場所。 */
+  const point = (id: string, y: number) => ({
+    clientX: 60,
+    clientY: rows().indexOf(row(id)) * 20 + y,
+  });
+  const press = (id: string, init: PointerEventInit = {}) =>
+    fireEvent.pointerDown(row(id), { ...mouse, ...point(id, 10), ...init });
+  const move = (id: string, y: number) =>
+    fireEvent.pointerMove(window, { ...mouse, ...point(id, y) });
+  /** 放す。ブラウザは、続けて click を出す。 */
+  const release = (id: string) => {
+    fireEvent.pointerUp(window, { button: 0 });
+    fireEvent.click(row(id));
+  };
+  const ghost = () =>
+    [...(document.querySelector(".row-ghost")?.children ?? [])].map((e) => e.textContent);
+  const marked = (name: string) =>
+    [...outline().querySelectorAll(`.${name}`)].map(
+      (e) => e.closest<HTMLElement>("[data-row]")!.dataset.row,
+    );
+
+  it("入る Box・入る位置の線・札を出し、放すと動かす。動かした部品を選んで、行へ移る。履歴は 1 つ", async () => {
+    const store = renderAt("devices");
+    at("edit");
+    press("table");
+    move("toolbar", 10);
+    expect(ghost()).toEqual(["Table table", "toolbar の中の末尾へ"]);
+    expect([marked("dragged"), marked("drop-into")]).toEqual([["table"], ["toolbar"]]);
+    expect([marked("drop-before"), marked("drop-after")]).toEqual([[], ["toDashboard"]]);
+    move("edit", 15);
+    expect(ghost()[1]).toBe("toolbar の中、edit の後ろへ");
+    expect([marked("drop-before"), marked("drop-after")]).toEqual([["toDashboard"], []]);
+    expect(selected(store)).toBe("edit");
+
+    release("edit");
+    expect(childIds(store, "devices", "toolbar")).toEqual(["edit", "table", "toDashboard"]);
+    // 放した直後の click は、そこにある行を選ばない
+    expect(selected(store)).toBe("table");
+    expect(focused()).toBe("table");
+    expect(ghost()).toEqual([]);
+    expect(marked("drop-into")).toEqual([]);
+    expect(store.getState().history.past.map((h) => h.label)).toEqual(["部品を移動"]);
+    // その後のクリックは、ふつうに選ぶ
+    await tick();
+    fireEvent.click(row("title"));
+    expect(selected(store)).toBe("title");
+  });
+
+  it("同じ Box の中では、並べ替えになる。今の場所で放しても、履歴は積まない", () => {
+    const store = renderAt("devices");
+    press("title");
+    move("table", 5);
+    release("table");
+    expect(childIds(store, "devices", "page")).toEqual(["toolbar", "title", "table"]);
+    expect(store.getState().history.past.map((h) => h.label)).toEqual(["部品を並べ替え"]);
+    press("title");
+    move("table", 5);
+    expect(ghost()).toEqual(["Text title", "今の場所のまま"]);
+    release("table");
+    expect(past(store)).toBe(1);
+  });
+
+  it("Esc で取りやめる。引いている間は、ほかのキーが効かない。その後に放しても、選ばない・動かさない", () => {
+    const store = renderAt("devices");
+    at("title");
+    press("table");
+    move("toolbar", 10);
+    fireEvent.keyDown(document.activeElement!, { key: "Delete" });
+    expect(ghost()).toHaveLength(2);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(ghost()).toEqual([]);
+    move("edit", 5);
+    expect(ghost()).toEqual([]);
+    release("edit");
+    expect(selected(store)).toBe("title");
+    expect(past(store)).toBe(0);
+  });
+
+  it("少し動いただけなら、ただのクリック。右ボタン・指・いちばん上の部品・開閉の印からは、引かない", () => {
+    const store = renderAt("devices");
+    press("edit");
+    move("edit", 13);
+    expect(ghost()).toEqual([]);
+    release("edit");
+    expect(selected(store)).toBe("edit");
+
+    press("table", { button: 2 });
+    move("title", 5);
+    press("table", { pointerType: "touch" });
+    move("title", 5);
+    press("page");
+    move("table", 5);
+    fireEvent.pointerDown(twisty("toolbar"), { ...mouse, ...point("toolbar", 10) });
+    move("table", 5);
+    expect(ghost()).toEqual([]);
+    fireEvent.pointerUp(window);
+    expect(past(store)).toBe(0);
+  });
+
+  it("木の外では置けない。窓の外で放したら、取りやめる", () => {
+    const store = renderAt("devices");
+    press("table");
+    move("title", 5);
+    expect(ghost()[1]).toBe("page の中の先頭へ");
+    fireEvent.pointerMove(window, { ...mouse, clientX: 400, clientY: 5 });
+    expect(ghost()[1]).toBe("今の場所のまま");
+    move("title", 5);
+    fireEvent.pointerMove(window, { ...point("title", 5), buttons: 0 });
+    expect(ghost()).toEqual([]);
+    fireEvent.pointerUp(window);
+    expect(past(store)).toBe(0);
   });
 });

@@ -90,7 +90,7 @@ export function ContainerSettings({
     const run = () =>
       edit(`テンプレート（${KIND_LABELS[kind]}）を適用`, (d) => applyTemplate(d, c.id, spec));
     // 置き換わる部品と、一緒に消える遷移（フローの矢印が減る）の数を言ってから確かめる（screen/template-loss.ts）
-    const loss = templateLoss(project, c.id, spec);
+    const loss = templateLoss(project, c.id);
     const target = project.entities.find((e) => e.id === entity)?.name ?? entity;
     if (templateNeedsConfirm(loss))
       requestConfirm(

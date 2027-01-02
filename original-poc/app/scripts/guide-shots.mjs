@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  addPart,
   addRelationFromPanel,
   commit,
   createEntity,
@@ -114,12 +115,10 @@ try {
     .getByRole("button", { name: /機器詳細/ })
     .click();
   await outline().getByText("toolbar", { exact: true }).click();
-  await outline().getByLabel("部品を追加").selectOption("Button");
-  const button = await panel().getByLabel("部品の id").inputValue();
+  const button = await addPart(p, "Button");
   await commit(p, `文言（${button}）`, "全アラームを見る");
   await outline().getByText("page", { exact: true }).click();
-  await outline().getByLabel("部品を追加").selectOption("Text");
-  const count = await panel().getByLabel("部品の id").inputValue();
+  const count = await addPart(p, "Text");
   await commit(p, `文言（${count}）`, "アラーム件数: {{ (record?.alarms ?? []).length }}");
   // 欄に戻ると、欄の下に式の結果が出る
   await panel().getByLabel(`文言（${count}）`, { exact: true }).click();
@@ -141,8 +140,7 @@ try {
   // 画面: 押したときのアクションをフォームで決めて、動かして確かめる
   await canvas.getByRole("button", { name: "最初の状態に戻す" }).click();
   await outline().getByText("toolbar", { exact: true }).click();
-  await outline().getByLabel("部品を追加").selectOption("Button");
-  const stopButton = await panel().getByLabel("部品の id").inputValue();
+  const stopButton = await addPart(p, "Button");
   await commit(p, `文言（${stopButton}）`, "停止にする");
   await panel().getByRole("button", { name: "押したときのアクションを追加" }).click();
   await p.getByRole("menuitem", { name: /^レコードを更新する/ }).click();

@@ -1,8 +1,16 @@
-import { duplicateNode, moveNode, type Node, type Project } from "@ui-editor/poc-model";
+import {
+  duplicateNode,
+  findContainer,
+  moveNode,
+  parentOf,
+  type Node,
+  type Project,
+} from "@ui-editor/poc-model";
 import { useMemo } from "react";
 import { flushSync } from "react-dom";
 import type { MenuItem } from "../../components/Menu";
 import { useEditorStore, type EditorStore } from "../../state/store";
+import { applyDrop, type DropPlace } from "./drop-place";
 import {
   applyMove,
   copyBlocked,
@@ -20,6 +28,8 @@ export interface NodeActions {
   step: (node: string, by: -1 | 1) => void;
   /** 別の Box へ移す・包む。部品の id は変わらないので、選択はそのまま付いていく。 */
   move: (node: string, kind: MoveKind) => void;
+  /** 木の行を引いて置いた場所へ移し、その部品を選ぶ（選んでいない部品も、引いて動かせる）。 */
+  drop: (node: string, place: DropPlace) => void;
   /** すぐ後ろに写しを作り、写しを選んで、その行へ移る。 */
   duplicate: (node: string) => void;
   /** 消す（中に部品がある・遷移が出ていれば、確かめてから）。 */
@@ -35,32 +45,41 @@ export function useNodeActions(container: string): NodeActions {
     return {
       step: (node, by) => edit("部品を並べ替え", (d) => moveNode(d, container, node, by)),
       move: (node, kind) => edit(moveLabel(kind), (d) => applyMove(d, container, node, kind)),
+      drop: (node, place) => {
+        const { project } = store.getState();
+        const from = parentOf(findContainer(project, container)?.container.root, node);
+        const label = from?.id === place.parent ? "部品を並べ替え" : "部品を移動";
+        editAndSelect(store, container, label, (d) => {
+          applyDrop(d, container, node, place);
+          return node;
+        });
+      },
       duplicate: (node) =>
-        makeNode(store, container, "部品を複製", (d) => duplicateNode(d, container, node)),
+        editAndSelect(store, container, "部品を複製", (d) => duplicateNode(d, container, node)),
       remove,
     };
   }, [store, container, remove]);
 }
 
 /**
- * 部品を作る編集（追加・複製）をして、作った部品を選び、その行へフォーカスを移す
- * （続けて ↑ ↓・Enter・Delete が使える）。`make` は、作った部品の id を返す。
+ * 部品を作る・動かす編集（追加・複製・ドラッグ）をして、その部品を選び、行へフォーカスを移す
+ * （続けて ↑ ↓・Enter・Delete が使える）。`recipe` は、選ぶ部品の id を返す。
  *
- * 作る → 描画 → 選ぶ、の順に分ける。作ったのと同じ描画で選び直すと、前の部品のパネルの欄が
+ * 編集 → 描画 → 選ぶ、の順に分ける。編集と同じ描画で選び直すと、前の部品のパネルの欄が
  * 「プロジェクトが変わって消えた」ことになり、弾かれた打ちかけが、お知らせなしで捨てられる（CommitInput）。
  */
-export function makeNode(
+export function editAndSelect(
   store: EditorStore,
   container: string,
   label: string,
-  make: (draft: Project) => string,
+  recipe: (draft: Project) => string,
 ): void {
   let node = "";
-  let made = false;
+  let done = false;
   flushSync(() => {
-    made = store.getState().edit(label, (d) => void (node = make(d)));
+    done = store.getState().edit(label, (d) => void (node = recipe(d)));
   });
-  if (!made) return;
+  if (!done) return;
   flushSync(() => store.getState().select({ kind: "node", container, node }));
   focusSelectedRow();
 }

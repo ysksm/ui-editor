@@ -74,6 +74,21 @@ describe("ノードの編集操作", () => {
     expect(apply(q, (d) => removeNode(d, "devices", "page")).screens[0]!.root).toBeUndefined();
   });
 
+  it("id が重複した木（直す前の状態）で移しても、ほかの部品は消えない", () => {
+    const twins = apply(smallProject(), (d) => {
+      addNode(d, "devices", "Box", { id: "row" });
+      addNode(d, "devices", "Text", { id: "note" });
+      const page = d.screens[0]!.root!;
+      page.children!.push({ id: "note", type: "Button" });
+      findNode(page, "row")!.children!.push({ id: "note", type: "Table" });
+    });
+    const types = (p: Project, parent: string) =>
+      findNode(p.screens[0]!.root, parent)!.children!.map((n) => `${n.type} ${n.id}`);
+    const p = apply(twins, (d) => moveNodeInto(d, "devices", "note", "row", 0));
+    expect(types(p, "page")).toEqual(["Table table", "Box row", "Button note"]);
+    expect(types(p, "row")).toEqual(["Text note", "Table note"]);
+  });
+
   it("複製: 中の部品とイベントごと、すぐ後ろに置く。id は番号を進める", () => {
     const base = apply(smallProject(), (d) => {
       addNode(d, "devices", "Box", { id: "row" });
