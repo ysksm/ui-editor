@@ -15,6 +15,7 @@
     "qa:step4": "node qa/step4.mjs",
     "qa:step5": "node qa/step5.mjs",
     "qa:step6": "node qa/step6.mjs",
+    "qa:editor": "node qa/editor.mjs",
     "guide:shots": "node scripts/guide-shots.mjs"
   },
   "dependencies": {

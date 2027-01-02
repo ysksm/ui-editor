@@ -114,10 +114,7 @@ const enterThenFocus = (standIn: StandIn) => (e: KeyboardEvent<HTMLInputElement>
   const input = e.currentTarget;
   // 確定（フォーカスが外れて保存される）の描画を済ませてから、欄が残っているかを見る
   flushSync(() => {});
-  if (input.isConnected) return;
-  // この Enter の続き（keypress）が、移った先のボタンを押さないように止める
-  e.preventDefault();
-  standIn()?.focus();
+  if (!input.isConnected) standIn()?.focus();
 };
 
 /**

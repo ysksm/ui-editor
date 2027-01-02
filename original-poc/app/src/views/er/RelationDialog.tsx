@@ -1,4 +1,5 @@
 import { relationDataLoss, relationProblem, type RelationKind } from "@ui-editor/poc-model";
+import { Modal } from "../../components/Modal";
 import { useEditor } from "../../state/store";
 
 export const RELATION_KINDS: {
@@ -37,32 +38,30 @@ export function RelationDialog({
 }) {
   const project = useEditor((s) => s.project);
   return (
-    <div className="modal-backdrop">
-      <div className="modal" role="dialog" aria-modal="true" aria-label="関係の種類">
-        <p>
-          <strong>{from}</strong> → <strong>{to}</strong> の関係の種類を選んでください
-        </p>
-        <div className="relation-options">
-          {RELATION_KINDS.map(({ kind, label, describe }) => {
-            const problem = relationProblem(project, from, to, kind);
-            const loss = relationDataLoss(project, to, kind);
-            return (
-              <button key={kind} disabled={Boolean(problem)} onClick={() => onChoose(kind)}>
-                <strong>{label}</strong>
-                <span className="muted">{problem ?? describe(from, to)}</span>
-                {!problem && loss > 0 && (
-                  <span className="warn-text">
-                    {to} のデータ {loss} 件は消えます（親の中に移せないため）
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <div className="modal-actions">
-          <button onClick={onCancel}>やめる</button>
-        </div>
+    <Modal label="関係の種類" onClose={onCancel}>
+      <p>
+        <strong>{from}</strong> → <strong>{to}</strong> の関係の種類を選んでください
+      </p>
+      <div className="relation-options">
+        {RELATION_KINDS.map(({ kind, label, describe }) => {
+          const problem = relationProblem(project, from, to, kind);
+          const loss = relationDataLoss(project, to, kind);
+          return (
+            <button key={kind} disabled={Boolean(problem)} onClick={() => onChoose(kind)}>
+              <strong>{label}</strong>
+              <span className="muted">{problem ?? describe(from, to)}</span>
+              {!problem && loss > 0 && (
+                <span className="warn-text">
+                  {to} のデータ {loss} 件は消えます（親の中に移せないため）
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
-    </div>
+      <div className="modal-actions">
+        <button onClick={onCancel}>やめる</button>
+      </div>
+    </Modal>
   );
 }

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { entryValue, type HistoryEntry } from "../../state/history";
 import { useEditor } from "../../state/store";
-import { unlessEditorModal } from "../form/draft";
 
 /**
  * 編集の履歴（FR-PRJ-04）。新しいものが上。行を押すと、その編集をした直後の時点へ移る
@@ -29,7 +28,7 @@ export function HistoryList() {
           className={n > now ? "history-row undone" : "history-row"}
           aria-current={n === now ? "step" : undefined}
           title={n === now ? "今の時点" : n > now ? "ここまでやり直す" : "この時点に戻す"}
-          onClick={unlessEditorModal(() => stepHistory(n - now))}
+          onClick={() => stepHistory(n - now)}
         >
           <span className="history-mark" aria-hidden="true">
             {n === now ? "▶" : ""}

@@ -30,6 +30,15 @@ describe("issueTarget", () => {
       selection: null,
     });
     expect(opens(project, { path: ["state", "selection"] })).toBeUndefined();
+    // 最初の画面の指定は、その画面（無い画面を指しているときは、選ぶものが無い）
+    expect(opens(project, { path: ["entry"] })).toEqual({
+      view: "flow",
+      selection: { kind: "container", id: "dashboard" },
+    });
+    expect(opens({ ...project, entry: "nope" }, { path: ["entry"] })).toEqual({
+      view: "flow",
+      selection: null,
+    });
     // 遷移のアクションを指す問題は、その遷移を開く
     expect(
       opens(project, { path: ["screens", 0, "root", "children", 3, "events", "click", 0] }),

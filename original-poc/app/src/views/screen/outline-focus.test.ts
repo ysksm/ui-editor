@@ -1,6 +1,6 @@
 import { fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { focusTemplateApply, swallowEnterRepeat } from "./outline-focus";
+import { swallowEnterRepeat } from "./outline-focus";
 
 afterEach(() => {
   // 付いたままの聞き手を外す（窓を離れると外れる）
@@ -58,37 +58,5 @@ describe("押したままの Enter の繰り返しを、離すまで止める", 
     fireEvent.keyUp(document.body, { key: "Enter" });
     expect([live("keydown"), live("keyup"), live("blur")]).toEqual([0, 0, 0]);
     expect(enter(true)).toBe(true);
-  });
-});
-
-describe("「テンプレートを適用」へフォーカスを移す", () => {
-  function settings(disabled: boolean) {
-    document.body.innerHTML = `
-      <div class="settings-row">
-        <label><select aria-label="役割"><option></option></select></label>
-        <label><select aria-label="エンティティ"><option></option></select></label>
-        <button class="primary template-apply"${disabled ? " disabled" : ""}>テンプレートを適用</button>
-      </div>`;
-    return {
-      kind: document.querySelector<HTMLElement>('[aria-label="役割"]'),
-      apply: document.querySelector<HTMLElement>("button.template-apply"),
-    };
-  }
-
-  it("押せるときは、ボタンへ", () => {
-    const { apply } = settings(false);
-    focusTemplateApply();
-    expect(document.activeElement).toBe(apply);
-  });
-
-  it("押せないとき（役割・エンティティを選んでいない）は、先に選ぶ欄（役割）へ", () => {
-    const { kind } = settings(true);
-    focusTemplateApply();
-    expect(document.activeElement).toBe(kind);
-  });
-
-  it("画面の設定が描かれていなければ、何もしない", () => {
-    focusTemplateApply();
-    expect(document.activeElement).toBe(document.body);
   });
 });

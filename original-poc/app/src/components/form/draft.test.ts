@@ -6,7 +6,6 @@ import {
   isCommittedField,
   leavesUndoToBrowser,
   rewindsCommittedField,
-  unlessEditorModal,
 } from "./draft";
 
 afterEach(() => {
@@ -75,30 +74,6 @@ describe("editorModalOpen（エディタのモーダルが開いているか）"
     other.body.innerHTML = `<div class="modal-backdrop"></div>`;
     expect(editorModalOpen(other)).toBe(true);
     expect(editorModalOpen(document)).toBe(false);
-  });
-});
-
-describe("unlessEditorModal（履歴を動かすボタンの onClick）", () => {
-  it("モーダルが開いている間は実行しない。押した時点で調べる（閉じれば実行する）", () => {
-    const run = vi.fn();
-    const onClick = unlessEditorModal(run);
-    onClick();
-    expect(run).toHaveBeenCalledTimes(1);
-    el(`<div class="modal-backdrop"><div class="modal"><button data-t>やめる</button></div></div>`);
-    onClick();
-    expect(run).toHaveBeenCalledTimes(1);
-    document.body.innerHTML = "";
-    onClick();
-    expect(run).toHaveBeenCalledTimes(2);
-  });
-
-  it("プレビュー区画の中のアプリのダイアログが開いていても実行する", () => {
-    const run = vi.fn();
-    el(
-      `<aside aria-label="プレビュー"><div class="preview-dialog-backdrop"><div class="preview-dialog" role="dialog"><button data-t>保存</button></div></div></aside>`,
-    );
-    unlessEditorModal(run)();
-    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 

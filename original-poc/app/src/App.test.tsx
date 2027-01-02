@@ -80,9 +80,9 @@ describe("App", () => {
     const remove = () => screen.getByRole("button", { name: "dev-001 を削除" });
     expect(pressed(remove(), { key: "Enter" })).toBe(false);
     expect(pressed(remove(), { key: "Enter", repeat: true })).toBe(true);
-    // ほかのキーと、ボタンでないもの（欄）には手を出さない
+    // ほかのキーと、ボタンの外には手を出さない
     expect(pressed(remove(), { key: "Tab", repeat: true })).toBe(false);
-    expect(pressed(nameInput(), { key: "Enter", repeat: true })).toBe(false);
+    expect(pressed(document.body, { key: "Enter", repeat: true })).toBe(false);
   });
 
   it("部品の ↑ ↓ は、Enter を押している間、続けて動かせる", () => {
@@ -419,48 +419,6 @@ describe("App", () => {
     expect(store.getState().project.name).toBe("機器監視 3");
   });
 
-  it("エディタのモーダルが開いている間は、ヘッダーの「↶ 元に戻す」「↷ やり直す」を押しても履歴を動かさない", () => {
-    // モーダルはフォーカスを閉じ込めていないので、Tab で後ろのボタンまで来て Enter で押せる（マウスは暗幕が受ける）
-    const store = renderApp("flow");
-    const rename = (value: string) => {
-      fireEvent.change(nameInput(), { target: { value } });
-      fireEvent.blur(nameInput());
-    };
-    rename("機器監視 2");
-    rename("機器監視 3");
-    const undo = () => screen.getByRole("button", { name: "↶ 元に戻す" }) as HTMLButtonElement;
-    const redo = () => screen.getByRole("button", { name: "↷ やり直す" }) as HTMLButtonElement;
-    fireEvent.click(undo());
-    const history = store.getState().history;
-    expect([history.past.length, history.future.length]).toEqual([1, 1]);
-    const blocked = () => {
-      expect([undo().disabled, redo().disabled]).toEqual([false, false]);
-      fireEvent.click(undo());
-      fireEvent.click(redo());
-      expect(store.getState().history).toBe(history);
-      expect(store.getState().project.name).toBe("機器監視 2");
-    };
-
-    fireEvent.click(screen.getByRole("button", { name: "ER から画面を生成…" }));
-    const generate = screen.getByRole("dialog", { name: "ER から画面を生成" });
-    blocked();
-    expect(screen.getByRole("dialog", { name: "ER から画面を生成" })).toBe(generate);
-    fireEvent.click(within(generate).getByRole("button", { name: "やめる" }));
-
-    act(() => store.getState().requestConfirm("確かめる", "消す", () => {}));
-    blocked();
-    fireEvent.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "やめる" }),
-    );
-
-    // 閉じれば今までどおり効く
-    fireEvent.click(undo());
-    expect(store.getState().project.name).toBe("機器の設定＆モニタリング");
-    fireEvent.click(redo());
-    fireEvent.click(redo());
-    expect(store.getState().project.name).toBe("機器監視 3");
-  });
-
   it("モーダルの中の文字の欄での取り消しは、ブラウザに任せる", () => {
     const store = renderApp("data");
     act(() => store.getState().edit("プロジェクト名を変更", (d) => void (d.name = "機器監視 2")));
@@ -595,15 +553,10 @@ describe("App", () => {
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("保存していない変更があります");
     expect(within(dialog).getByRole("button", { name: "破棄して再読み込み" })).toBeTruthy();
-    // 確かめている間は、後ろの案内の「元に戻す」を押しても履歴を動かさない（確認の下でビューが入れ替わらない）
-    fireEvent.click(within(alert).getByRole("button", { name: "元に戻す" }));
-    expect(store.getState().project.name).toBe("壊れる");
-    expect(screen.getByRole("alertdialog")).toBe(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(store.getState().project.name).toBe("壊れる");
     expect(screen.getByRole("alert", { name: "ビューを表示できませんでした" })).toBeTruthy();
-    // 閉じれば効く
     fireEvent.click(within(alert).getByRole("button", { name: "元に戻す" }));
     expect(store.getState().project.name).toBe("機器の設定＆モニタリング");
     expect(screen.queryByRole("alert", { name: "ビューを表示できませんでした" })).toBeNull();

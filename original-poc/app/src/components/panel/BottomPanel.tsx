@@ -19,9 +19,15 @@ import { Splitter } from "../Splitter";
 import { HistoryList } from "./HistoryList";
 import { IssuesPanel } from "./IssuesPanel";
 import { LogList } from "./LogList";
+import { ReferencesList } from "./ReferencesList";
 import { focusPanelOpener, PANEL_ID } from "./panel-focus";
 
-const LABELS: Record<PanelTab, string> = { issues: "問題", log: "ログ", history: "履歴" };
+const LABELS: Record<PanelTab, string> = {
+  issues: "問題",
+  log: "ログ",
+  history: "履歴",
+  references: "使われている所",
+};
 const FILTERS: Record<Severity | "all", string> = {
   all: "すべて",
   error: "エラー",
@@ -31,8 +37,9 @@ const BODY_ID = `${PANEL_ID}-body`;
 const tabId = (tab: PanelTab) => `${PANEL_ID}-tab-${tab}`;
 
 /**
- * 下のパネル（FR-PRJ-02・FR-RUN-06・FR-PRJ-04）。検証の結果・プレビューのログ・編集の履歴を、タブで切り替える。
- * 開くのは、ステータスバーの検証の件数・ヘッダーの「履歴」・プレビューの「ログ」。高さは上端の仕切りで変える。
+ * 下のパネル（FR-PRJ-02・FR-RUN-06・FR-PRJ-04）。検証の結果・プレビューのログ・編集の履歴・使われている所を、
+ * タブで切り替える。開くのは、ステータスバーの検証の件数・ヘッダーの「履歴」・プレビューの「ログ」・
+ * ER とフローのパネルの「使われている所」・「探して開く」。高さは上端の仕切りで変える。
  * 開いているタブと高さは、ブラウザに覚える（ui-prefs.ts）。
  */
 export function BottomPanel() {
@@ -140,8 +147,10 @@ function OpenPanel({ tab }: { tab: PanelTab }) {
           <IssuesPanel filter={filter} />
         ) : tab === "log" ? (
           <LogList />
-        ) : (
+        ) : tab === "history" ? (
           <HistoryList />
+        ) : (
+          <ReferencesList />
         )}
       </div>
     </section>
@@ -157,7 +166,9 @@ function TabCount({ tab }: { tab: PanelTab }): ReactNode {
       ? s.issues.length
       : tab === "log"
         ? (s.runtime?.log.length ?? 0)
-        : s.history.past.length + s.history.future.length,
+        : tab === "history"
+          ? s.history.past.length + s.history.future.length
+          : 0,
   );
   const tone =
     tab === "issues" ? (errors ? " error" : " warning") : tab === "log" && unread ? " unread" : "";

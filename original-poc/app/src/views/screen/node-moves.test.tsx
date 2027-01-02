@@ -261,64 +261,6 @@ describe("部品を削除する（パネルの ×）", () => {
     expect(past(store)).toBe(1);
   });
 
-  it("確認を開いたまま後ろで中身が変わっていたら、消さずに知らせる（数が違う・もう無い）", () => {
-    const store = renderAt("deviceDetail");
-    pick("toolbar");
-    fireEvent.click(button("部品を削除"), { detail: 1 });
-    act(
-      () =>
-        void store
-          .getState()
-          .edit("イベントを消す", (d) => updateNode(d, "deviceDetail", "back", { events: {} })),
-    );
-    fireEvent.click(inConfirm("削除する"));
-    expect(findNode(rootOf(store, "deviceDetail"), "toolbar")).toBeTruthy();
-    expect(noticeText()).toBe(
-      "toolbar の中身が変わったので、削除していません。もう一度、削除してください",
-    );
-    expect(notice()!.className).toContain("notice-error");
-    expect(focusedRow()).toBe("toolbar");
-    // もう一度押すと、今の数で確かめ直す
-    fireEvent.click(button("部品を削除"), { detail: 1 });
-    expect(confirmText()).toContain("ここから出ている遷移 1 本も消えます。");
-    act(() => void store.getState().edit("消す", (d) => removeNode(d, "deviceDetail", "toolbar")));
-    fireEvent.click(inConfirm("削除する"));
-    expect(noticeText()).toBe("toolbar はもうありません（削除していません）");
-  });
-
-  it("確認を開いたまま後ろで別の画面・別のビューへ移っていたら、消さずに知らせる（見えていない画面の部品を消さない）", () => {
-    const store = renderAt("deviceDetail");
-    pick("toolbar");
-    fireEvent.click(button("部品を削除"), { detail: 1 });
-    // 機器一覧にも toolbar がある（中の部品 2 個・遷移 2 本で、数も同じ）
-    act(() => store.getState().select({ kind: "container", id: "devices" }));
-    fireEvent.click(inConfirm("削除する"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(findNode(rootOf(store, "deviceDetail"), "toolbar")).toBeDefined();
-    expect(findNode(rootOf(store, "devices"), "toolbar")).toBeDefined();
-    expect(noticeText()).toBe("toolbar のある画面を表示していないので、削除していません");
-    expect(notice()?.getAttribute("role")).toBe("alert");
-    // 表示は、移った先の画面のまま
-    expect(store.getState().selection).toEqual({ kind: "container", id: "devices" });
-    expect(past(store)).toBe(0);
-    // 消さなかったときも、「削除する」を Enter で押したままの繰り返しは、移った先（選んでいる行が無いので
-    // 「部品を追加」）に届かない（離すまで止める）
-    expect(document.activeElement).toBe(adder());
-    expect(fireEvent.keyDown(adder(), { key: "Enter", repeat: true })).toBe(false);
-    fireEvent.keyUp(adder(), { key: "Enter" });
-    expect(fireEvent.keyDown(adder(), { key: "Enter", repeat: true })).toBe(true);
-    // 別のビューへ移っていたときも同じ
-    act(() =>
-      store.getState().select({ kind: "node", container: "deviceDetail", node: "toolbar" }),
-    );
-    fireEvent.click(button("部品を削除"), { detail: 1 });
-    act(() => store.getState().setView("flow"));
-    fireEvent.click(inConfirm("削除する"));
-    expect(findNode(rootOf(store, "deviceDetail"), "toolbar")).toBeDefined();
-    expect(noticeText()).toBe("toolbar のある画面を表示していないので、削除していません");
-    expect(store.getState().view).toBe("flow");
-  });
-
   it("いちばん上の部品は、中身が無くなることを言って確かめる。消した後は画面だけを選び、「部品を追加」へフォーカスを移す", () => {
     const store = renderAt("deviceDelete");
     pick("body");
@@ -334,15 +276,6 @@ describe("部品を削除する（パネルの ×）", () => {
     expect(fireEvent.keyDown(adder(), { key: "Enter", repeat: true })).toBe(false);
     fireEvent.keyUp(adder(), { key: "Enter" });
     expect(fireEvent.keyDown(adder(), { key: "Enter", repeat: true })).toBe(true);
-  });
-
-  it("確認などのモーダルが開いている間は、後ろの × を押しても消えない", () => {
-    const store = renderAt("deviceDetail");
-    pick("model");
-    act(() => store.getState().requestConfirm("ほかの確認", "OK", () => {}));
-    fireEvent.click(button("部品を削除"));
-    expect(findNode(rootOf(store, "deviceDetail"), "model")).toBeTruthy();
-    expect(confirmText()).toBe("ほかの確認");
   });
 });
 
@@ -497,16 +430,14 @@ describe("中身の木: キーボードで使う", () => {
     // 子を持つ部品は確かめる
     key("toolbar", { key: "Delete" });
     expect(confirmText()).toContain("toolbar を削除しますか？中の部品 2 個も消えます。");
-    // 確認が開いている間は、行のキーは何もしない（後ろの木も送らない = 既定の動きは止める）
-    key("ipAddress", { key: "Delete" });
-    expect(key("ipAddress", { key: "ArrowDown" })).toBe(false);
-    expect(key("ipAddress", { key: " " })).toBe(false);
-    key("alarms", { key: "Enter" });
-    expect(findNode(rootOf(store, "deviceDetail"), "ipAddress")).toBeTruthy();
-    expect(selected(store)).toBe("ipAddress");
+    // 確認の「やめる」にフォーカスがある。やめると、元の行へ戻る
+    expect(document.activeElement).toBe(inConfirm("やめる"));
+    fireEvent.click(inConfirm("やめる"));
     expect(focusedRow()).toBe("ipAddress");
+    key("toolbar", { key: "Delete" });
     fireEvent.click(inConfirm("削除する"));
     expect(findNode(rootOf(store, "deviceDetail"), "toolbar")).toBeUndefined();
+    expect(focusedRow()).toBe("alarms");
   });
 
   it("押したままの繰り返し・修飾キーつき・変換中のキーでは、何もしない", () => {
@@ -707,196 +638,20 @@ describe("テンプレートを適用: 置き換わる部品から出ている�
     );
   });
 
-  /** 本物のボタン edit に遷移を 1 本足す（機器一覧の、置き換わる部品から出ている遷移が 3 → 4 本）。 */
-  const addNavigate = (d: Project) => {
-    const devices = d.screens.find((c) => c.id === "devices")!;
-    findNode(devices.root, "edit")!.events!.click!.push({ type: "navigate", to: "dashboard" });
-  };
-
-  it("確認を開いたまま後ろで中身が変わっていたら、置き換えずに知らせる（消える遷移の数が、確認で言った数と違う）", () => {
+  it("「やめる」・Esc では何も変わらず、「置き換える」で置き換わる。どちらも、後は「テンプレートを適用」へ戻る", () => {
     const store = renderAt("devices");
+    applyButton().focus();
     apply();
-    expect(confirmText()).toContain("置き換わる部品から出ている遷移 3 本も消えます。");
-    act(() => void store.getState().edit("遷移を足す", addNavigate));
-    fireEvent.click(inConfirm("置き換える"));
+    fireEvent.click(inConfirm("やめる"));
+    apply();
+    // Esc は、ブラウザが dialog の cancel にして届ける
+    fireEvent(screen.getByRole("alertdialog"), new Event("cancel", { cancelable: true }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(noticeText()).toBe(
-      "「機器一覧」の中身が変わったので、テンプレートを当てていません。もう一度、テンプレートを適用してください",
-    );
-    expect(notice()!.className).toContain("notice-error");
-    // 「もう一度」と言うので、「テンプレートを適用」へフォーカスを移す
-    expect(document.activeElement).toBe(applyButton());
-    // 置き換わっていない（履歴は、後ろの編集の 1 件だけ）
-    expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeDefined();
-    expect(past(store)).toBe(1);
-    // もう一度押すと、今の数で確かめ直して、置き換わる
-    apply();
-    expect(confirmText()).toContain("置き換わる部品から出ている遷移 4 本も消えます。");
-    fireEvent.click(inConfirm("置き換える"));
-    expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeUndefined();
-    expect(past(store)).toBe(2);
-  });
-
-  it("確認を開いたまま後ろで別の画面・別のビューへ移っていたら、置き換えずに知らせる（見えていない画面を置き換えない）", () => {
-    const store = renderAt("devices");
-    apply();
-    act(() => store.getState().select({ kind: "container", id: "deviceDetail" }));
-    fireEvent.click(inConfirm("置き換える"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(noticeText()).toBe("「機器一覧」を表示していないので、テンプレートを当てていません");
-    expect(notice()?.getAttribute("role")).toBe("alert");
-    expect(store.getState().selection).toEqual({ kind: "container", id: "deviceDetail" });
-    expect(past(store)).toBe(0);
-    // 見えているのは別の画面の「テンプレートを適用」なので、そこへはフォーカスを移さない
-    expect(document.activeElement).not.toBe(applyButton());
-    // 別のビューへ移っていたときも同じ
-    act(() => store.getState().select({ kind: "container", id: "devices" }));
-    apply();
-    act(() => store.getState().setView("flow"));
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe("「機器一覧」を表示していないので、テンプレートを当てていません");
-    expect(store.getState().view).toBe("flow");
-    expect(past(store)).toBe(0);
-  });
-
-  const choiceChanged =
-    "役割かエンティティが、確認を出したときと違うので、テンプレートを当てていません。もう一度、テンプレートを適用してください";
-
-  it("確認を開いたまま役割・エンティティを選び直していたら、置き換えずに知らせる（欄に見えているものと違うテンプレートを当てない）", () => {
-    const store = renderAt("devices");
-    apply();
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "detail" } });
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
-    expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeDefined();
-    expect(past(store)).toBe(0);
-    // 「もう一度」と言うので、「テンプレートを適用」へフォーカスを移す（確認のボタンと一緒に body に落とさない）
-    expect(document.activeElement).toBe(applyButton());
-    // エンティティだけを選び直したときも同じ
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "list" } });
-    apply();
-    fireEvent.change(screen.getByLabelText("エンティティ"), { target: { value: "Alarm" } });
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
-    expect(past(store)).toBe(0);
-  });
-
-  it("確認を開いたまま別の画面・別のビューへ行って戻った後に選び直しても、見逃さない（画面ビューの中身は作り直される）", () => {
-    const store = renderAt("devices");
-    const goAndBack = () => {
-      act(() => store.getState().select({ kind: "container", id: "deviceDetail" }));
-      act(() => store.getState().select({ kind: "container", id: "devices" }));
-    };
-    // 別の画面へ行って戻ってから、役割を選び直す
-    apply();
-    goAndBack();
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "detail" } });
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
-    expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeDefined();
     expect(past(store)).toBe(0);
     expect(document.activeElement).toBe(applyButton());
-    // 役割を選び直してから確認を出し、行って戻る: 欄は画面の今の設定（一覧）に戻るので、確認を出したときと違う
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "detail" } });
     apply();
-    goAndBack();
-    expect((screen.getByLabelText("役割") as HTMLSelectElement).value).toBe("list");
     fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
-    expect(past(store)).toBe(0);
-    // 別のビューへ行って戻ったときも同じ
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "detail" } });
-    apply();
-    act(() => store.getState().setView("flow"));
-    act(() => store.getState().setView("screen"));
-    expect((screen.getByLabelText("役割") as HTMLSelectElement).value).toBe("list");
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
-    expect(past(store)).toBe(0);
-  });
-
-  it("当てなかった後、Enter を押したままにしても、移った先の「テンプレートを適用」は押されない（確認が開き直らない）", () => {
-    const store = renderAt("devices");
-    apply();
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "detail" } });
-    // 「置き換える」を Enter で押したまま: 押した 1 回で当てずに知らせ、フォーカスが「テンプレートを適用」へ移る
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
     expect(document.activeElement).toBe(applyButton());
-    // 繰り返しは、移った先のボタンに届く前に止まる（届くと、ブラウザは繰り返しの Enter でもボタンを押す）
-    expect(fireEvent.keyDown(applyButton(), { key: "Enter", repeat: true })).toBe(false);
-    expect(fireEvent.keyDown(applyButton(), { key: "Enter", repeat: true })).toBe(false);
-    // ほかのキーは止めない
-    expect(fireEvent.keyDown(applyButton(), { key: "Tab" })).toBe(true);
-    // 離した後の Enter は通る（押し直せる）
-    fireEvent.keyUp(applyButton(), { key: "Enter" });
-    expect(fireEvent.keyDown(applyButton(), { key: "Enter" })).toBe(true);
-    expect(past(store)).toBe(0);
-    // マウスで押した後（Enter を離す合図が来ない）でも、次の Enter は通る
-    apply();
-    fireEvent.change(screen.getByLabelText("役割"), { target: { value: "list" } });
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(choiceChanged);
-    expect(fireEvent.keyDown(applyButton(), { key: "Enter" })).toBe(true);
-    fireEvent.keyUp(applyButton(), { key: "Enter" });
-  });
-
-  it("役割を選んでいない間は「テンプレートを適用」が押せないので、選ぶように言って、役割の欄へフォーカスを移す", () => {
-    // 役割の無い画面（ダッシュボード）で、役割を選んで確認を出し、行って戻る（欄は「選んでください」に戻る）
-    const store = renderAt("dashboard");
-    const kind = () => screen.getByLabelText("役割") as HTMLSelectElement;
-    expect(kind().value).toBe("");
-    fireEvent.change(kind(), { target: { value: "list" } });
-    apply();
-    expect(confirmText()).toContain("がテンプレートで置き換わります。");
-    act(() => store.getState().select({ kind: "container", id: "devices" }));
-    act(() => store.getState().select({ kind: "container", id: "dashboard" }));
-    expect(kind().value).toBe("");
-    expect(applyButton()).toHaveProperty("disabled", true);
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(
-      "役割かエンティティが、確認を出したときと違うので、テンプレートを当てていません。役割とエンティティを選んで、もう一度、テンプレートを適用してください",
-    );
-    expect(past(store)).toBe(0);
-    expect(document.activeElement).toBe(kind());
-    fireEvent.keyUp(kind(), { key: "Enter" });
-  });
-
-  it("行って戻っただけで、選んでいるものが確認を出したときと同じなら、置き換わる（止めすぎない）", () => {
-    const store = renderAt("devices");
-    apply();
-    act(() => store.getState().select({ kind: "container", id: "deviceDetail" }));
-    act(() => store.getState().setView("flow"));
-    act(() => store.getState().setView("screen"));
-    act(() => store.getState().select({ kind: "container", id: "devices" }));
-    fireEvent.click(inConfirm("置き換える"));
-    expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeUndefined();
-    expect(notice()).toBeNull();
-    expect(past(store)).toBe(1);
-  });
-
-  it("確認を開いたまま後ろで画面の id を変えていたら、置き換えずに知らせる（見つからない、と言う）", () => {
-    const store = renderAt("devices");
-    apply();
-    act(
-      () =>
-        void store.getState().edit("id を変える", (d) => {
-          d.screens.find((c) => c.id === "devices")!.id = "devices2";
-        }),
-    );
-    fireEvent.click(inConfirm("置き換える"));
-    expect(noticeText()).toBe(
-      "「機器一覧」が見つからない（id を変えたか、削除しました）ので、テンプレートを当てていません",
-    );
-    // 置き換わっていない（履歴は、後ろの編集の 1 件だけ）
-    expect(findNode(rootOf(store, "devices2"), "toDashboard")).toBeDefined();
-    expect(past(store)).toBe(1);
-  });
-
-  it("確認を出したときのままなら、「置き換える」で置き換わる", () => {
-    const store = renderAt("devices");
-    apply();
-    fireEvent.click(inConfirm("置き換える"));
     expect(findNode(rootOf(store, "devices"), "toDashboard")).toBeUndefined();
     expect(notice()).toBeNull();
     expect(past(store)).toBe(1);

@@ -1,12 +1,13 @@
 import {
   extractTransitions,
+  findContainer,
   type Issue,
   type IssuePath,
   type Project,
   type Transition,
 } from "@ui-editor/poc-model";
 import { issueNode } from "./issue-node";
-import type { Selection, ViewId } from "./store";
+import type { Place } from "./store";
 
 /**
  * path がその遷移（遷移のアクションそのものか、そのアクション自身の項目）を指すなら、遷移から先の path
@@ -32,13 +33,6 @@ function transitionAt(project: Project, path: IssuePath): Transition | undefined
   return found;
 }
 
-export interface IssueTarget {
-  view: ViewId;
-  selection: Selection;
-  /** 部品・遷移から先の path（パネルが、この欄へフォーカスを移す）。 */
-  goal?: IssuePath;
-}
-
 /**
  * 検証の問題の場所（path）から、開くビューと選ぶものを決める。
  * 画面・ダイアログの中の問題は: 遷移（仮の部品のままの遷移・遷移先が無いなど）→ フロービューでその遷移。
@@ -46,7 +40,7 @@ export interface IssueTarget {
  * 画面・ダイアログそのもの（id・名前・path・役割・エンティティ・パラメータ・開いたときのアクション）→ フロービューでその画面
  * （役割とエンティティは「テンプレートを適用」でしか変えられないので、画面ビューへは送らない）。
  */
-export function issueTarget(project: Project, issue: Pick<Issue, "path">): IssueTarget | undefined {
+export function issueTarget(project: Project, issue: Pick<Issue, "path">): Place | undefined {
   const [head, a, b, c] = issue.path;
   if (head === "entities" && typeof a === "number") {
     const entity = project.entities[a];
@@ -78,6 +72,13 @@ export function issueTarget(project: Project, issue: Pick<Issue, "path">): Issue
   if (head === "layout") {
     return { view: a === "er" ? "er" : "flow", selection: null };
   }
-  if (head === "entry") return { view: "flow", selection: null };
+  if (head === "entry") {
+    // 最初の画面の指定（参照の一覧から）。無い画面を指しているとき（検証のエラー）は、選ぶものが無い
+    const entry = project.entry !== undefined && findContainer(project, project.entry);
+    return {
+      view: "flow",
+      selection: entry ? { kind: "container", id: entry.container.id } : null,
+    };
+  }
   return undefined;
 }

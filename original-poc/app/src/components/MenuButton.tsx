@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 export interface MenuItem {
   label: string;
   title?: string;
+  "aria-keyshortcuts"?: string;
   onSelect: () => void;
 }
 
@@ -94,6 +95,7 @@ export function MenuButton({
               role="menuitem"
               tabIndex={-1}
               title={item.title}
+              aria-keyshortcuts={item["aria-keyshortcuts"]}
               onClick={() => {
                 // 先にボタンへ戻す（選んだ結果がモーダルを開いても、閉じた後の戻り先がある）
                 setOpen(null);

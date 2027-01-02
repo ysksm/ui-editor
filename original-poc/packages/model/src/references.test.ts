@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { extractTransitions } from "./flow.js";
 import { loadProject } from "./io.js";
+import type { OpenDialogAction } from "./schema.js";
 import { describeReferences, findReferences } from "./references.js";
 
 const r = loadProject(
@@ -48,6 +50,39 @@ describe("findReferences", () => {
     );
     expect(refs.filter((x) => x.expression).length).toBeGreaterThan(0);
     expect(describeReferences(refs, 2)).toMatch(/^・.+\n・.+\nほか \d+ 件$/);
+  });
+
+  it("画面・ダイアログを指している所: 来ている遷移と、最初の画面の指定", () => {
+    const at = (p: typeof project, container: string) =>
+      findReferences(p, { container }).map((x) => x.message);
+    expect(at(project, "devices")).toEqual([
+      "画面「ダッシュボード」の部品 toDevices の click（画面遷移）",
+      "画面「機器詳細」の部品 back の click（画面遷移）",
+      "ダイアログ「削除の確認」の部品 ok の click（画面遷移）",
+    ]);
+    // path は遷移のアクションを指す
+    expect(findReferences(project, { container: "devices" })[1]?.path).toEqual(
+      extractTransitions(project).find((t) => t.from === "deviceDetail" && t.to === "devices")
+        ?.path,
+    );
+    expect(at({ ...project, entry: "devices" }, "devices")[0]).toBe("最初の画面");
+
+    // ダイアログを閉じた後の続き・画面を開いたとき
+    const more = structuredClone(project);
+    const open = extractTransitions(more).find((t) => t.to === "deviceDelete")!;
+    const action = open.path.reduce<unknown>((o, k) => (o as never)[k], more) as OpenDialogAction;
+    action.onClose = { ok: [{ type: "navigate", to: "dashboard" }] };
+    more.screens[1]!.events = { mount: [{ type: "navigate", to: "dashboard" }] };
+    expect(at(more, "dashboard")).toEqual(
+      expect.arrayContaining([
+        "画面「機器一覧」を開いたとき（画面遷移）",
+        "画面「機器詳細」の部品 delete の click（ダイアログ「削除の確認」を閉じた後の画面遷移）",
+      ]),
+    );
+    expect(at(more, "deviceDelete")).toEqual([
+      "画面「機器詳細」の部品 delete の click（ダイアログを開く）",
+    ]);
+    expect(findReferences(project, { container: "nope" })).toEqual([]);
   });
 
   it("参照が無ければ空", () => {

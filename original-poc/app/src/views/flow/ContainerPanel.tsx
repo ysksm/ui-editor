@@ -11,6 +11,7 @@ import {
   type Project,
 } from "@ui-editor/poc-model";
 import { CommitInput } from "../../components/form/CommitInput";
+import { togglePanelFrom } from "../../components/panel/panel-focus";
 import { defaultSample, sampleParams, sampleRecords } from "../../preview/sample-record";
 import { useStartPreviewAt } from "../../preview/start-here";
 import { useEditor } from "../../state/store";
@@ -22,6 +23,7 @@ export function ContainerPanel({ project, info: r }: { project: Project; info: C
   const select = useEditor((s) => s.select);
   const requestConfirm = useEditor((s) => s.requestConfirm);
   const openInScreenView = useEditor((s) => s.openInScreenView);
+  const showReferences = useEditor((s) => s.showReferences);
   const startHere = useStartPreviewAt();
   const c = r.container;
   const isScreen = r.kind === "screen";
@@ -41,7 +43,7 @@ export function ContainerPanel({ project, info: r }: { project: Project; info: C
 
   return (
     <aside className="inspector" aria-label={`${kindLabel}の編集`}>
-      <h3>
+      <h3 data-place tabIndex={-1}>
         <span className={`kind-badge kind-${r.kind}`}>{kindLabel}</span> {c.name}
       </h3>
       <p className="panel-actions">
@@ -60,6 +62,12 @@ export function ContainerPanel({ project, info: r }: { project: Project; info: C
           title={`右のプレビューを、この${kindLabel}から始める（閉じていれば開く。レコードを受け取る${kindLabel}には、先頭のレコードを渡す）`}
         >
           ここからプレビュー
+        </button>
+        <button
+          onClick={(e) => togglePanelFrom(e, () => showReferences({ container: c.id }))}
+          title={`この${kindLabel}へ来る遷移と、最初の画面の指定を、下のパネルに出す`}
+        >
+          使われている所
         </button>
       </p>
       <label className="row">

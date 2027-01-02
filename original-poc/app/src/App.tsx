@@ -6,6 +6,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { openOverlay } from "./commands/open-overlay";
+import { isPaletteKey } from "./commands/shortcuts";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import {
   commitFocusedDraft,
@@ -14,9 +16,13 @@ import {
   isCommittedField,
   leavesUndoToBrowser,
   rewindsCommittedField,
+  typesText,
 } from "./components/form/draft";
+import { GenerateDialog } from "./components/GenerateDialog";
 import { Header } from "./components/Header";
 import { NoticeBar } from "./components/NoticeBar";
+import { Palette } from "./components/palette/Palette";
+import { ShortcutsDialog } from "./components/palette/ShortcutsDialog";
 import { BottomPanel } from "./components/panel/BottomPanel";
 import { PreviewResizer } from "./components/PreviewResizer";
 import { StatusBar } from "./components/StatusBar";
@@ -26,6 +32,7 @@ import { PreviewPane } from "./preview/PreviewPane";
 import { fileActions } from "./state/file-actions";
 import { clampPreviewWidth, previewWidthRange } from "./state/preview-width";
 import { useEditor, useEditorStore, type ViewId } from "./state/store";
+import { SeedDialog } from "./views/data/SeedDialog";
 import { DataView } from "./views/DataView";
 import { ErView } from "./views/ErView";
 import { FlowView } from "./views/FlowView";
@@ -59,9 +66,30 @@ export function App() {
       </Body>
       <BottomPanel />
       <StatusBar />
+      <OpenDialog />
       <ConfirmDialog />
     </div>
   );
+}
+
+/** どのビューからも開けるダイアログ（「探して開く」・ショートカットの一覧・画面とサンプルデータの生成）。 */
+function OpenDialog() {
+  const overlay = useEditor((s) => s.overlay);
+  const project = useEditor((s) => s.project);
+  const setOverlay = useEditor((s) => s.setOverlay);
+  const close = () => setOverlay(null);
+  switch (overlay) {
+    case "palette":
+      return <Palette onClose={close} />;
+    case "shortcuts":
+      return <ShortcutsDialog onClose={close} />;
+    case "generate":
+      return <GenerateDialog onClose={close} />;
+    case "seed":
+      return <SeedDialog project={project} onClose={close} />;
+    case null:
+      return null;
+  }
 }
 
 /**
@@ -119,7 +147,8 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 }
 
 /**
- * Cmd/Ctrl + Z（元に戻す）・Shift + Cmd/Ctrl + Z / Ctrl + Y（やり直す）・Cmd/Ctrl + S（保存）。
+ * Cmd/Ctrl + Z（元に戻す）・Shift + Cmd/Ctrl + Z / Ctrl + Y（やり直す）・Cmd/Ctrl + S（保存）・
+ * Cmd/Ctrl + K（探して開く）・?（ショートカットの一覧）。キーの書き方は commands/shortcuts.ts。
  * 打ちかけの欄・複数行の欄・プレビューの中の欄では、Z / Y はブラウザの文字の取り消しに任せる（draft.ts）。
  * エディタのモーダルが開いている間は、Z / Y でエディタの履歴を動かさない。
  */
@@ -127,6 +156,19 @@ function useShortcuts() {
   const store = useEditorStore();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!e.isComposing && isPaletteKey(e)) {
+        e.preventDefault();
+        // もう一度押したら閉じる。ほかのモーダルが開いている間は、何もしない
+        if (e.repeat) return;
+        if (store.getState().overlay === "palette") store.getState().setOverlay(null);
+        else if (!editorModalOpen()) openOverlay(store, "palette");
+        return;
+      }
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !typesText(e.target) && !editorModalOpen()) {
+        e.preventDefault();
+        openOverlay(store, "shortcuts");
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
       if (key === "s") {

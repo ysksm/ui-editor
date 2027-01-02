@@ -41,25 +41,22 @@ export function leavesUndoToBrowser(target: EventTarget | null): boolean {
   return draftState(target) !== "clean";
 }
 
+/** 文字のキー（「?」など）を、欄が受け取る場所か。プレビューの中も、アプリのものにしておく。 */
+export function typesText(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.closest(".pv-frame")) return true;
+  if (target.tagName === "INPUT") return !NON_TEXT_INPUTS.has((target as HTMLInputElement).type);
+  return target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+}
+
 /**
- * エディタのモーダル（確認・「ER から画面を生成…」・関係の種類・サンプルデータの生成）が開いているか。
+ * エディタのモーダル（確認・「探して開く」・「ER から画面を生成…」・関係の種類・サンプルデータの生成）が開いているか。
  * 開いている間は、元に戻す / やり直すのショートカットでエディタの履歴を動かさない
  * （モーダルの下で、見えないままプロジェクトが変わるため）。
  * プレビュー区画の中のアプリのダイアログ（`.preview-dialog-backdrop`）は数えない。
  */
 export function editorModalOpen(doc: Document = document): boolean {
   return doc.querySelector(".modal-backdrop") !== null;
-}
-
-/**
- * 履歴を動かすボタン（ヘッダーの「↶ 元に戻す」「↷ やり直す」・エラーの案内の「元に戻す」）の onClick にする。
- * モーダルが開いている間は何もしない（ショートカットと同じ扱い）。
- * モーダルはフォーカスを閉じ込めていないので、Tab で後ろのボタンまで来て Enter で押せる。
- */
-export function unlessEditorModal(run: () => void): () => void {
-  return () => {
-    if (!editorModalOpen()) run();
-  };
 }
 
 /**

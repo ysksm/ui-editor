@@ -9,14 +9,7 @@ import {
 import { produce } from "immer";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../../example";
-import {
-  confirmText,
-  needsConfirm,
-  recheck,
-  removalOf,
-  removedText,
-  transitionsFrom,
-} from "./remove-node";
+import { confirmText, needsConfirm, removalOf, removedText, transitionsFrom } from "./remove-node";
 
 const example = loadExample();
 const edited = (recipe: (draft: Project) => void) => produce(example, recipe);
@@ -133,55 +126,5 @@ describe("確認とお知らせの文", () => {
       "toolbar と、中の部品 2 個・遷移 2 本を削除しました（元に戻すで戻せます）",
     );
     expect(removedText(back)).toBe("back と、遷移 1 本を削除しました（元に戻すで戻せます）");
-  });
-});
-
-describe("recheck: 確認の「削除する」を押した時点で決め直す", () => {
-  const asked = removalOf(example, "deviceDetail", "toolbar")!;
-
-  it("確認を出したときと同じなら、消してよい（次に選ぶ部品は、その時点の木から）", () => {
-    expect(recheck(asked, example, "deviceDetail", "deviceDetail")).toEqual({
-      ok: true,
-      removal: asked,
-    });
-    // 兄弟が増えただけ（数は同じ）: 消してよい。次に選ぶのは、今の次の兄弟
-    const sibling = edited((d) => void addNode(d, "deviceDetail", "Text", { id: "note" }));
-    const now = recheck(asked, sibling, "deviceDetail", "deviceDetail");
-    expect(now).toMatchObject({ ok: true, removal: { next: "note" } });
-  });
-
-  it("確認の後ろで部品が無くなっていたら、消さずに知らせる", () => {
-    const gone = edited((d) => removeNode(d, "deviceDetail", "toolbar"));
-    expect(recheck(asked, gone, "deviceDetail", "deviceDetail")).toEqual({
-      ok: false,
-      text: "toolbar はもうありません（削除していません）",
-    });
-  });
-
-  it("確認の後ろで別の画面・別のビューへ移っていたら、消さずに知らせる（見えていない画面の部品を消さない）", () => {
-    const text = "toolbar のある画面を表示していないので、削除していません";
-    // 別の画面（機器一覧にも toolbar がある）を表示している
-    expect(recheck(asked, example, "deviceDetail", "devices")).toEqual({ ok: false, text });
-    // ほかのビューを表示している
-    expect(recheck(asked, example, "deviceDetail", undefined)).toEqual({ ok: false, text });
-    // ダイアログの部品
-    const body = removalOf(example, "deviceEdit", "body")!;
-    expect(recheck(body, example, "deviceEdit", "devices")).toEqual({
-      ok: false,
-      text: "body のあるダイアログを表示していないので、削除していません",
-    });
-    // 部品がもう無いときは、そちらを先に言う
-    const gone = edited((d) => removeNode(d, "deviceDetail", "toolbar"));
-    expect(recheck(asked, gone, "deviceDetail", "devices")).toMatchObject({
-      text: "toolbar はもうありません（削除していません）",
-    });
-  });
-
-  it("確認の後ろで中の部品・遷移の数が変わっていたら、消さずに知らせる", () => {
-    const more = edited((d) => void addNode(d, "deviceDetail", "Text", { parent: "toolbar" }));
-    const text = "toolbar の中身が変わったので、削除していません。もう一度、削除してください";
-    expect(recheck(asked, more, "deviceDetail", "deviceDetail")).toEqual({ ok: false, text });
-    const fewer = edited((d) => removeNode(d, "deviceDetail", "back"));
-    expect(recheck(asked, fewer, "deviceDetail", "deviceDetail")).toEqual({ ok: false, text });
   });
 });

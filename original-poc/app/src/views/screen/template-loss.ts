@@ -8,7 +8,6 @@ import {
 } from "@ui-editor/poc-model";
 import { produce } from "immer";
 import { transitionsFrom } from "./remove-node";
-import type { TemplateChoice } from "./template-choice";
 
 /** 当てるテンプレート（役割とエンティティ）。 */
 export interface TemplateSpec {
@@ -94,51 +93,4 @@ export function templateConfirmText(name: string, loss: TemplateLoss): string {
     placeholders,
     "続けますか？（元に戻すで戻せます）",
   ].join("");
-}
-
-/** 確認に出したもの（「置き換える」を押した時点で、同じかを確かめる）。 */
-export interface TemplateAsk {
-  /** 画面・ダイアログの名前（確認の文と、お知らせの文に使う）。 */
-  name: string;
-  spec: TemplateSpec;
-  /** 確認の文（templateConfirmText）。 */
-  text: string;
-}
-
-/**
- * 確認の「置き換える」を押した時点で、もう一度決め直す（削除の確認の recheck と同じ考え。remove-node.ts）。
- * 確認はフォーカスを閉じ込めないので、開いたまま後ろを変えられる。確認の文で言ったものと違えば、当てない:
- * - 画面・ダイアログが見つからない（消したか、id を変えた。id を変えた後の画面は、別のものとして扱う）。
- * - 別の画面・別のビューへ移っていた（`shown` = 画面ビューが今表示している画面・ダイアログ。ほかのビューなら undefined）。
- *   見えていない画面の中身を置き換えない。
- * - 選んでいる役割・エンティティが、確認を出したときと違う（`chosen` = 今描かれている画面で選んでいるもの。
- *   template-choice.ts。欄に見えているものと違うテンプレートを当てない）。確認を開いたまま別の画面へ行って戻ると、
- *   欄は画面の今の設定に戻るので、自分で選び直していなくても違うことがある。
- * - 置き換わる部品・消える遷移が変わっていた（今のプロジェクトで作った確認の文が、出した文と違う。
- *   確認で言った数と違うものを消さない。文が同じなら、後ろで何かを変えていても当てる）。
- *
- * 当てないときの `again` は、同じ画面でやり直せるか（文でもそう言う。呼んだ側が、やり直す所へフォーカスを移す）。
- * 役割・エンティティを選んでいない間は「テンプレートを適用」が押せないので、先に選ぶように言う。
- */
-export function templateRecheck(
-  asked: TemplateAsk,
-  project: Project,
-  containerId: string,
-  shown: string | undefined,
-  chosen: TemplateChoice | undefined,
-): { ok: true } | { ok: false; text: string; again: boolean } {
-  const retry = `${chosen?.kind && chosen.entity ? "" : "役割とエンティティを選んで、"}もう一度、テンプレートを適用してください`;
-  const no = (why: string, again: boolean) => ({
-    ok: false as const,
-    text: `${why}、テンプレートを当てていません${again ? `。${retry}` : ""}`,
-    again,
-  });
-  if (!findContainer(project, containerId))
-    return no(`「${asked.name}」が見つからない（id を変えたか、削除しました）ので`, false);
-  if (shown !== containerId || !chosen) return no(`「${asked.name}」を表示していないので`, false);
-  if (chosen.kind !== asked.spec.kind || chosen.entity !== asked.spec.entity)
-    return no("役割かエンティティが、確認を出したときと違うので", true);
-  // 名前は、確認を出したときのもので比べる（後ろで名前を変えただけなら、置き換わるものは同じ）
-  const now = templateConfirmText(asked.name, templateLoss(project, containerId, asked.spec));
-  return now === asked.text ? { ok: true } : no(`「${asked.name}」の中身が変わったので`, true);
 }

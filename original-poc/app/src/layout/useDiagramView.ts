@@ -13,9 +13,10 @@ import { createViewKeeper, FIT_VIEW, panIntoView } from "./diagram-view";
  * フロー図・ER 図の表示位置の世話を React Flow につなぐ（判断は diagram-view.ts）。
  * `<ReactFlowProvider>` の中で使う。返したものを `<ReactFlow>`・`<Controls>`・「整列」に渡す。
  *
+ * @param selected 選んでいるノード（選び直すたびに新しいものを渡す）。
  * @param current プレビューの現在地のノード（フロー図だけ）。
  */
-export function useDiagramView(current?: string) {
+export function useDiagramView(selected: { readonly id: string } | undefined, current?: string) {
   const flow = useReactFlow();
   const store = useStoreApi();
   // きっかけは React Flow が測った幅にする（区画の開閉そのものを見ると、まだ古い幅で合わせてしまう）
@@ -73,8 +74,8 @@ export function useDiagramView(current?: string) {
 
   // 描画の前に動かす（合わせ直す前の位置を見せない）
   useLayoutEffect(() => {
-    view.keeper.sync({ width, ready, current });
-  }, [view, width, ready, current]);
+    view.keeper.sync({ width, ready, current, selected });
+  }, [view, width, ready, current, selected]);
 
   return view;
 }

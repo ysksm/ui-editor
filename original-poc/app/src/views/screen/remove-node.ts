@@ -95,34 +95,3 @@ export function removedText(r: Removal): string {
   ].filter(Boolean);
   return `${r.node}${also.length > 0 ? ` と、${also.join("・")}` : " "}を削除しました（元に戻すで戻せます）`;
 }
-
-/**
- * 確認の「削除する」を押した時点で、もう一度決め直す。
- * 確認はフォーカスを閉じ込めないので、開いたまま後ろを変えられる。確認の文で言った数と違うものは消さない。
- * 後ろで別の画面・別のビューへ移っていたときも消さない（`shown` = 画面ビューが今表示している画面・ダイアログ。
- * ほかのビューを表示しているなら undefined）: 確認の文には画面の名前が無いので、今見えている画面の部品のことに読める。
- */
-export function recheck(
-  asked: Removal,
-  project: Project,
-  containerId: string,
-  shown: string | undefined,
-): { ok: true; removal: Removal } | { ok: false; text: string } {
-  const now = removalOf(project, containerId, asked.node);
-  if (!now) return { ok: false, text: `${asked.node} はもうありません（削除していません）` };
-  if (shown !== containerId)
-    return {
-      ok: false,
-      text: `${asked.node} のある${now.kind === "screen" ? "画面" : "ダイアログ"}を表示していないので、削除していません`,
-    };
-  if (
-    now.inside !== asked.inside ||
-    now.transitions !== asked.transitions ||
-    now.root !== asked.root
-  )
-    return {
-      ok: false,
-      text: `${asked.node} の中身が変わったので、削除していません。もう一度、削除してください`,
-    };
-  return { ok: true, removal: now };
-}

@@ -1,4 +1,4 @@
-import type { Issue, IssuePath, Project } from "@ui-editor/poc-model";
+import type { Issue, IssuePath, Project, ReferenceTarget } from "@ui-editor/poc-model";
 import { resetData, start, startAt, type RuntimeState } from "@ui-editor/poc-runtime";
 import { freeze } from "immer";
 import { createContext, useContext, useMemo } from "react";
@@ -10,6 +10,7 @@ import type { PanelTab } from "./panel-size";
 import { baseAfterOperation, followProject, type PreviewData } from "./preview-sync";
 import { PREVIEW_WIDTH_DEFAULT } from "./preview-width";
 import { projectIssues } from "./project-issues";
+import { targetAfterEdit } from "./reference-target";
 import type { UiPrefs } from "./ui-prefs";
 import {
   placeAfterRename,
@@ -40,6 +41,17 @@ export type Selection =
   /** 画面ビューで選んだ部品。 */
   | { kind: "node"; container: string; node: string }
   | null;
+
+/** 開く場所（検証の行・使われている所・「探して開く」の行き先）。 */
+export interface Place {
+  view: ViewId;
+  selection: Selection;
+  /** 部品・遷移から先の path（パネルが、この欄へフォーカスを移す）。 */
+  goal?: IssuePath | undefined;
+}
+
+/** 画面の全体に重ねて出すもの（確認は別 = confirm）。 */
+export type Overlay = "palette" | "shortcuts" | "generate" | "seed";
 
 export interface FileInfo {
   name: string;
@@ -97,6 +109,12 @@ export interface EditorState {
   selection: Selection;
   notice: Notice | null;
   confirm: ConfirmRequest | null;
+  /** 開いているダイアログ（「探して開く」・ショートカットの一覧・「ER から画面を生成…」・サンプルデータの生成）。 */
+  overlay: Overlay | null;
+  /** 「探して開く」で選んだもの（新しい順。行の id）。何も打っていないときに、先頭に出す。 */
+  recentItems: readonly string[];
+  /** 下のパネルの「使われている所」で調べている相手（まだ調べていなければ null）。 */
+  references: ReferenceTarget | null;
   /** 下のパネルで開いているタブ（null = 閉じている）。表示の好みとしてブラウザに覚える（ui-prefs.ts）。 */
   panelTab: PanelTab | null;
   /**
@@ -172,6 +190,11 @@ export interface EditorState {
   /** 確かめてから実行する（削除など）。 */
   requestConfirm: (text: string, okLabel: string, onOk: () => void) => void;
   closeConfirm: () => void;
+  setOverlay: (overlay: Overlay | null) => void;
+  /** 「探して開く」で選んだものを覚える。 */
+  rememberItem: (id: string) => void;
+  /** 使われている所を、下のパネルに出す。 */
+  showReferences: (target: ReferenceTarget) => void;
   /** 下のパネルのタブを開く（null で閉じる）。 */
   openPanel: (tab: PanelTab | null) => void;
   /** 下のパネルのタブを開く。そのタブがもう開いていれば閉じる。 */
@@ -208,6 +231,8 @@ export interface EditorState {
    * 部品を渡さず、最後に開いていた場所が同じ画面なら、そのとき選んでいた部品を選び直す（placeOnEnter）。
    */
   openInScreenView: (container: string, node?: string) => void;
+  /** その場所を開く（ビュー・選ぶもの・パネルが移る欄）。 */
+  goTo: (place: Place) => void;
 }
 
 /**
@@ -231,6 +256,9 @@ export interface InitialState extends UiPrefs {
   view?: ViewId;
   notice?: Notice | null;
 }
+
+/** 「探して開く」で覚えておく数。 */
+const RECENT_LIMIT = 5;
 
 /** 失敗なし（同じ配列を使い回して、失敗が無い間に区画を描き直させない）。 */
 const NO_FAILURE: readonly string[] = [];
@@ -281,6 +309,7 @@ function moved(s: EditorState, r: { project: Project; history: History }) {
     previewBase: link.base,
     previewPrior: link.prior ?? null,
     previewUntouched: link.untouched,
+    references: targetAfterEdit(s.references, s.project, r.project),
     ...(renamed && {
       selection: selectionAfterRename(s.selection, renamed),
       screenPlace: placeAfterRename(s.screenPlace, renamed),
@@ -315,6 +344,9 @@ export function createEditorStore(initial: InitialState): EditorStore {
     selection: null,
     notice: initial.notice ?? null,
     confirm: null,
+    overlay: null,
+    recentItems: [],
+    references: null,
     panelTab: initial.panelTab ?? null,
     panelHeight: initial.panelHeight ?? null,
     fieldGoal: null,
@@ -366,6 +398,7 @@ export function createEditorStore(initial: InitialState): EditorStore {
         dirty: options.dirty ?? false,
         selection: null,
         confirm: null,
+        references: null,
         ...(get().previewOpen ? begun(project, start(project), true) : NOT_BEGUN),
         screenPlace: null,
         picking: false,
@@ -390,6 +423,15 @@ export function createEditorStore(initial: InitialState): EditorStore {
     },
     requestConfirm: (text, okLabel, onOk) => set({ confirm: { text, okLabel, onOk } }),
     closeConfirm: () => set({ confirm: null }),
+    setOverlay: (overlay) => set({ overlay }),
+    rememberItem: (id) =>
+      set((s) => ({
+        recentItems: [id, ...s.recentItems.filter((x) => x !== id)].slice(0, RECENT_LIMIT),
+      })),
+    showReferences: (references) => {
+      set({ references });
+      get().openPanel("references");
+    },
     openPanel: (panelTab) =>
       set((s) => ({ panelTab, previewUnread: panelTab === "log" ? false : s.previewUnread })),
     togglePanel: (tab) => get().openPanel(get().panelTab === tab ? null : tab),
@@ -470,6 +512,18 @@ export function createEditorStore(initial: InitialState): EditorStore {
             : { kind: "node", container: place.container, node: place.node };
         return { view: "screen", selection, screenPlace: place };
       }),
+    goTo: ({ view, selection, goal }) => {
+      // 画面ビューの場所は、ビュー・選択・画面ビューが覚える場所を 1 回で替える（どのビューからでも、そこが開く）
+      if (view === "screen" && selection?.kind === "node")
+        get().openInScreenView(selection.container, selection.node);
+      else if (view === "screen" && selection?.kind === "container")
+        get().openInScreenView(selection.id);
+      else {
+        get().setView(view);
+        get().select(selection);
+      }
+      set({ fieldGoal: goal ?? null });
+    },
   }));
   // 相手のあるお知らせ（about）を、その相手が変わったら消す。消すのはここ 1 か所:
   // 同じお知らせが出たままでプロジェクトが変わったら（編集・元に戻す・やり直し・入れ替え）、

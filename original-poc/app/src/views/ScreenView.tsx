@@ -24,7 +24,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { describeAction } from "../components/actions/describe";
-import { editorModalOpen } from "../components/form/draft";
 import { ExprHelpContext } from "../components/form/expr-help";
 import { isComposingKey } from "../components/form/useCommitField";
 import { openingScope } from "../expr/scope";
@@ -50,29 +49,22 @@ import {
   type SampleDeps,
 } from "../preview/sample-runtime";
 import { useStartPreviewAt } from "../preview/start-here";
-import { resolveScreenPlace } from "../state/screen-place";
-import { samplePreviewShown, useEditor, useEditorStore, useScreenPlace } from "../state/store";
+import { samplePreviewShown, useEditor, useScreenPlace } from "../state/store";
 import { useAddContainer } from "./flow/add-container";
 import { ContainerList } from "./flow/ContainerList";
 import { addPlaces, chosenAdd, NODE_TYPE_LABELS } from "./screen/add-place";
+import { Crumbs, nodeTrail } from "./screen/Crumbs";
 import { nodeChecks, treeReasons, type NodeChecks } from "./screen/node-check";
 import { nodeHelp, type Opening } from "./screen/node-help";
 import { NodePanel } from "./screen/NodePanel";
-import { nodePlace, rowBeside, rowKeeper } from "./screen/outline";
+import { nodePlace, nodeSummary, rowBeside, rowKeeper } from "./screen/outline";
 import {
   focusPanelField,
   focusSelectedRow,
-  focusTemplateApply,
   outlineRows,
   swallowEnterRepeat,
 } from "./screen/outline-focus";
-import { shownTemplateChoice, showTemplateChoice } from "./screen/template-choice";
-import {
-  templateConfirmText,
-  templateLoss,
-  templateNeedsConfirm,
-  templateRecheck,
-} from "./screen/template-loss";
+import { templateConfirmText, templateLoss, templateNeedsConfirm } from "./screen/template-loss";
 import { useRemoveNode } from "./screen/useRemoveNode";
 
 /**
@@ -225,10 +217,6 @@ function ScreenEditor({
   );
   const [kind, setKind] = useState<Kind | "">(c.kind ?? "");
   const [entity, setEntity] = useState(c.entity ?? project.entities[0]?.id ?? "");
-  // 今選んでいる役割とエンティティを、実体の外に置く（テンプレートの確認の「置き換える」を押した時点の決め直しが読む。
-  // この実体は画面・ビューを切り替えると作り直されるので、確認を出した実体の値は当てにできない。screen/template-choice.ts）
-  const store = useEditorStore();
-  useLayoutEffect(() => showTemplateChoice(c.id, { kind, entity }), [c.id, kind, entity]);
   const noEntities = project.entities.length === 0;
 
   // 選んだ部品の行を、木の列だけを送って見える位置にする。選び直したとき・足したときと、
@@ -275,31 +263,9 @@ function ScreenEditor({
       edit(`テンプレート（${KIND_LABELS[kind]}）を適用`, (d) => applyTemplate(d, c.id, spec));
     // 置き換わる部品と、一緒に消える遷移（フローの矢印が減る）の数を言ってから確かめる（screen/template-loss.ts）
     const loss = templateLoss(project, c.id, spec);
-    if (!templateNeedsConfirm(loss)) {
-      run();
-      return;
-    }
-    const asked = { name: c.name, spec, text: templateConfirmText(c.name, loss) };
-    requestConfirm(asked.text, "置き換える", () => {
-      // 確認はフォーカスを閉じ込めないので、開いたまま後ろを変えられる。押した時点のプロジェクトで決め直し、
-      // 確認で言ったものと違えば、当てずに知らせる（削除の確認と同じ。screen/useRemoveNode.ts）
-      const s = store.getState();
-      const shown =
-        s.view === "screen"
-          ? resolveScreenPlace(s.project, s.selection, s.screenPlace)?.container
-          : undefined;
-      const now = templateRecheck(asked, s.project, c.id, shown, shownTemplateChoice(c.id));
-      if (now.ok) {
-        run();
-        return;
-      }
-      s.setNotice({ kind: "error", text: now.text, about: "project" });
-      if (!now.again) return;
-      // やり直せるとき（同じ画面を表示している）は、「テンプレートを適用」へフォーカスを移す（body に落とさない）。
-      // 「置き換える」を Enter で押したままだと、繰り返しが移った先のボタンを押して、確認が開き直るので、離すまで止める
-      focusTemplateApply();
-      swallowEnterRepeat();
-    });
+    if (templateNeedsConfirm(loss))
+      requestConfirm(templateConfirmText(c.name, loss), "置き換える", run);
+    else run();
   };
 
   // 「部品を追加」で足した部品が入る場所（今の選択から決まる。screen/add-place.ts）
@@ -308,15 +274,17 @@ function ScreenEditor({
   const tabStop =
     selectedNode !== undefined && findNode(c.root, selectedNode) ? selectedNode : c.root?.id;
   const choose = (node: string) => select({ kind: "node", container: c.id, node });
+  const trail = useMemo(
+    () => (selectedNode ? nodeTrail(c.root, selectedNode) : []),
+    [c.root, selectedNode],
+  );
   /** 木の行のキー操作（行そのものにフォーカスがあるとき）。 */
   const onRowKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.target !== e.currentTarget) return;
     // 修飾キーつき（ブラウザ・エディタのショートカット）・変換中・行が扱わないキーは、何もしない
     if (e.ctrlKey || e.metaKey || e.altKey || isComposingKey(e) || !ROW_KEYS.has(e.key)) return;
-    // 行が扱うキーは、既定の動き（↑ ↓・Space は木のスクロール）を止める。端の行でも、モーダルが開いている間も
+    // 行が扱うキーは、既定の動き（↑ ↓・Space は木のスクロール）を止める。端の行でも
     e.preventDefault();
-    // エディタのモーダルが開いている間は、何もしない（確認はフォーカスを取らないので、後ろの行でキーを押せる）
-    if (editorModalOpen()) return;
     switch (e.key) {
       case "ArrowUp":
       case "ArrowDown": {
@@ -363,8 +331,21 @@ function ScreenEditor({
             <span className={`kind-badge kind-${info.kind}`}>
               {info.kind === "screen" ? "画面" : "ダイアログ"}
             </span>{" "}
-            {c.name} <code className="muted">{c.id}</code>
+            {/* 部品を選んでいる間は、押すと画面（ダイアログ）だけを選ぶ（パンくずの先頭） */}
+            {trail.length > 0 ? (
+              <button
+                className="link heading-name"
+                title={`部品の選択を外して、${info.kind === "screen" ? "画面" : "ダイアログ"}「${c.name}」を選ぶ`}
+                onClick={() => select({ kind: "container", id: c.id })}
+              >
+                {c.name}
+              </button>
+            ) : (
+              c.name
+            )}{" "}
+            <code className="muted">{c.id}</code>
           </h3>
+          <Crumbs trail={trail} onSelect={choose} />
           {/* 名前に「▶ プレビュー」の並びを入れない（QA は、ヘッダーのボタンをその部分一致で引く）。
               編集域が狭い間は記号だけを出す（名前は aria-label と title） */}
           <button
@@ -530,16 +511,6 @@ function ScreenEditor({
   );
 }
 
-function summary(node: Node): string {
-  const p = node.props ?? {};
-  const s =
-    p.label ??
-    p.text ??
-    (node.type === "Table" ? p.rows : undefined) ??
-    (node.type === "Box" ? p.direction : undefined);
-  return typeof s === "string" ? s : "";
-}
-
 function Outline({
   project,
   node,
@@ -563,7 +534,7 @@ function Outline({
   /** 行に付ける ref（フォーカスを持ったまま消えた行の、フォーカスの引き取り）。 */
   rowRef: (el: HTMLElement | null) => (() => void) | undefined;
 }) {
-  const about = summary(node);
+  const about = nodeSummary(node);
   const reasons = treeReasons(node, checks.get(node.id));
   return (
     <li>
