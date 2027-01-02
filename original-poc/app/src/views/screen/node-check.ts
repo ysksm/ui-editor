@@ -12,7 +12,7 @@ import { evaluate, type Scope } from "@ui-editor/poc-runtime";
 import { exprErrorKind } from "../../expr/result";
 import { openingScope, rowScope } from "../../expr/scope";
 import { chosenName, sampleParams, type SampleRecords } from "../../preview/sample-record";
-import { fieldLabel, fieldOf, issueNode } from "../../state/issue-node";
+import { actionPlace, fieldLabel, fieldOf, issueNode } from "../../state/issue-node";
 import { optionsShape } from "./prop-values";
 
 /**
@@ -220,14 +220,6 @@ export function slotOf(node: Node, field: string): string | undefined {
   return field;
 }
 
-/** アクションの中の場所（`events.<名前>` から先）を「2 番目（params.deviceId）」の形にする。番号が無ければ undefined。 */
-function actionAt(rest: IssuePath): string | undefined {
-  const index = rest[2];
-  if (typeof index !== "number") return undefined;
-  const inside = formatPath(rest.slice(3));
-  return `${index + 1} 番目${inside ? `（${inside}）` : ""}`;
-}
-
 /** パネルの欄ごとに振り分けた文。 */
 export interface PlacedChecks {
   /** 欄（`slotOf` の鍵）→ その欄の下に出すもの。 */
@@ -270,18 +262,6 @@ export function placeChecks(node: Node, check: NodeCheck = NO_CHECK): PlacedChec
   };
 }
 
-/** イベントの見出し（「<名前> のアクション」）のすぐ下に出す文。1 行 = 「2 番目（params.deviceId）: 文」。 */
-export function eventMessage(check: FieldCheck | undefined): string | undefined {
-  const picked = pick(check);
-  if (picked?.kind !== "problem") return undefined;
-  return picked.lines
-    .map((l) => {
-      const at = actionAt(l.rest);
-      return at ? `${at}: ${l.text}` : l.text;
-    })
-    .join("\n");
-}
-
 /**
  * 木の行の印（⚠）の理由。検証のエラーがある項目ごとに「欄の見出し（無ければ項目名）: 文」。
  * 警告と、評価できなかった注記だけの部品は空（印を付けない）。
@@ -294,7 +274,8 @@ export function treeReasons(node: Node, check: NodeCheck | undefined): string[] 
     const slot = slotOf(node, field);
     const label = slot === undefined ? undefined : fieldLabel(node, slot);
     for (const l of picked.lines) {
-      const at = field.startsWith("events.") ? actionAt(l.rest) : undefined;
+      // イベントの項目なら、「2 番目（渡す値 deviceId）」まで言う
+      const at = field.startsWith("events.") ? actionPlace(l.rest.slice(2)) : "";
       const name = label === undefined ? formatPath(l.rest) : at ? `${label} ${at}` : label;
       out.push(name ? `${name}: ${l.text}` : l.text);
     }

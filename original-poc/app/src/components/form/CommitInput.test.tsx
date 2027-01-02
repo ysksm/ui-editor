@@ -243,6 +243,30 @@ describe("CommitInput", () => {
     expect(input().getAttribute("data-draft")).toBe("dirty");
   });
 
+  it("rows を渡すと複数行の欄: Enter は改行（確定しない）、⌘/Ctrl+Enter・フォーカスを外すと確定、Escape で戻す", () => {
+    const commit = vi.fn();
+    render(<CommitInput aria-label="文言" rows={5} value="a" onCommit={commit} />);
+    const area = () => screen.getByLabelText<HTMLTextAreaElement>("文言");
+    expect(area().tagName).toBe("TEXTAREA");
+    expect(area().rows).toBe(5);
+    expect(area().getAttribute("data-draft")).toBe("clean");
+    area().focus();
+    fireEvent.change(area(), { target: { value: "a\nb" } });
+    expect(area().getAttribute("data-draft")).toBe("dirty");
+    // 既定の動き（改行）を止めない
+    expect(fireEvent.keyDown(area(), { key: "Enter" })).toBe(true);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.keyDown(area(), { key: "Enter", metaKey: true });
+    expect(commit.mock.calls).toEqual([["a\nb"]]);
+    area().focus();
+    fireEvent.change(area(), { target: { value: "c" } });
+    fireEvent.keyDown(area(), { key: "Escape" });
+    expect(area().value).toBe("a");
+    fireEvent.change(area(), { target: { value: "d" } });
+    fireEvent.keyDown(area(), { key: "Enter", ctrlKey: true });
+    expect(commit.mock.calls.at(-1)).toEqual(["d"]);
+  });
+
   it("渡した onKeyDown も呼ぶ", () => {
     const onKeyDown = vi.fn();
     render(<CommitInput aria-label="文言" value="a" onCommit={() => {}} onKeyDown={onKeyDown} />);

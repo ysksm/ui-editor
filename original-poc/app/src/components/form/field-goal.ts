@@ -1,4 +1,4 @@
-import type { IssuePath } from "@ui-editor/poc-model";
+import { formatPath, type IssuePath } from "@ui-editor/poc-model";
 import { useEffect, useRef } from "react";
 import { useEditor } from "../../state/store";
 
@@ -27,4 +27,20 @@ export function fieldControl(
 ): HTMLElement | undefined {
   const all = panel?.querySelectorAll<HTMLElement>("[data-field]") ?? [];
   return [...all].find((e) => e.dataset.field === field);
+}
+
+/**
+ * 行き先の path に、いちばん近い欄: その場所の欄が無ければ、外側へ 1 つずつ戻って探す
+ * （値の中の場所 → その値の欄 → そのアクションの行）。`toField` は、path を `data-field` の書き方にする。
+ */
+export function closestField(
+  panel: HTMLElement | null,
+  path: IssuePath,
+  toField: (path: IssuePath) => string = formatPath,
+): HTMLElement | undefined {
+  for (let n = path.length; n > 0; n--) {
+    const found = fieldControl(panel, toField(path.slice(0, n)));
+    if (found) return found;
+  }
+  return undefined;
 }

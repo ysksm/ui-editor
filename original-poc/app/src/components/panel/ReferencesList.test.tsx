@@ -72,9 +72,9 @@ describe("使われている所", () => {
     fireEvent.click(screen.getByRole("button", { name: "使われている所" }));
     expect(rowTexts()).toEqual([
       "最初の画面",
-      "画面「ダッシュボード」の部品 toDevices の click（画面遷移）",
-      "画面「機器詳細」の部品 back の click（画面遷移）",
-      "ダイアログ「削除の確認」の部品 ok の click（画面遷移）",
+      "画面「ダッシュボード」の部品 toDevices を押したとき（画面遷移）",
+      "画面「機器詳細」の部品 back を押したとき（画面遷移）",
+      "ダイアログ「削除の確認」の部品 ok を押したとき（画面遷移）",
     ]);
     click("機器詳細");
     expect(store.getState().selection).toMatchObject({ kind: "transition" });

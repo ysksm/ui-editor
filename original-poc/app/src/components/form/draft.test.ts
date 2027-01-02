@@ -21,6 +21,7 @@ function el(html: string): HTMLElement {
 describe("leavesUndoToBrowser（元に戻すのショートカットをブラウザに任せる場所）", () => {
   it("確定済みの欄・切り替え・選択・ボタン・欄の外では、エディタの元に戻すにする", () => {
     expect(leavesUndoToBrowser(el(`<input data-t data-draft="clean" value="a" />`))).toBe(false);
+    expect(leavesUndoToBrowser(el(`<textarea data-t data-draft="clean"></textarea>`))).toBe(false);
     expect(leavesUndoToBrowser(el(`<input data-t type="checkbox" />`))).toBe(false);
     expect(leavesUndoToBrowser(el(`<input data-t type="radio" />`))).toBe(false);
     expect(leavesUndoToBrowser(el(`<select data-t><option>a</option></select>`))).toBe(false);
@@ -31,8 +32,9 @@ describe("leavesUndoToBrowser（元に戻すのショートカットをブラウ
     expect(leavesUndoToBrowser(null)).toBe(false);
   });
 
-  it("打ちかけの欄・複数行の欄・印の無い文字の欄では、ブラウザに任せる", () => {
+  it("打ちかけの欄・印の無い文字の欄（複数行も）では、ブラウザに任せる", () => {
     expect(leavesUndoToBrowser(el(`<input data-t data-draft="dirty" value="a" />`))).toBe(true);
+    expect(leavesUndoToBrowser(el(`<textarea data-t data-draft="dirty"></textarea>`))).toBe(true);
     expect(leavesUndoToBrowser(el(`<textarea data-t></textarea>`))).toBe(true);
     // ダイアログの中のローカルな欄（サンプルデータ生成の件数など）
     expect(leavesUndoToBrowser(el(`<input data-t type="number" value="3" />`))).toBe(true);

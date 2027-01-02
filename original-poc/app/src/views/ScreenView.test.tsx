@@ -315,8 +315,8 @@ describe("画面ビュー: 中身の木", () => {
     expect(summary.textContent).not.toBe("");
     expect(summary.title).toBe(summary.textContent);
     const event = row.parentElement!.querySelector(":scope > .outline-event") as HTMLElement;
-    expect(event.textContent).toMatch(/^rowClick → /);
-    expect(event.title).toBe(event.textContent);
+    expect(event.textContent).toBe("行を押したとき → 機器詳細");
+    expect(event.title).toMatch(/^行を押したとき\n1\. 画面遷移 → 機器詳細（deviceId = /);
 
     fireEvent.click(event);
     expect(store.getState().selection).toEqual({

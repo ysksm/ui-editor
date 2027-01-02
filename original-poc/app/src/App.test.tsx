@@ -221,17 +221,17 @@ describe("App", () => {
       ]);
     expect(rows()).toEqual([
       [
-        "機器詳細 › back › click のアクション",
+        "機器詳細 › back › 押したときのアクション 1 番目（state）",
         "screens[2].root.children[6].children[1].events.click[0].path",
         'state に "nope" がありません',
       ],
       [
-        "機器詳細 › back › click のアクション",
+        "機器詳細 › back › 押したときのアクション 2 番目（遷移先）",
         "screens[2].root.children[6].children[1].events.click[1].to",
         '画面 "nope" がありません',
       ],
       [
-        "機器一覧 › later › click のアクション",
+        "機器一覧 › later › 押したときのアクション 1 番目",
         "screens[1].root.children[1].children[2].events.click[0]",
         "仮の部品「あとで」のままの遷移です（画面の中身を作るときに部品を決めてください）",
       ],
@@ -245,7 +245,7 @@ describe("App", () => {
       kind: "transition",
       key: "deviceDetail:back:click:1",
     });
-    // 遷移でないアクション: その部品（画面ビュー）。パネルのイベントの見出しの下に、同じ問題が出る
+    // 遷移でないアクション: その部品（画面ビュー）。そのアクションのフォームが開いて、欄の下に同じ問題が出る
     press(/state に "nope" がありません/);
     expect(store.getState().view).toBe("screen");
     expect(store.getState().selection).toEqual({
@@ -253,11 +253,9 @@ describe("App", () => {
       container: "deviceDetail",
       node: "back",
     });
-    const messages = screen
-      .getByRole("region", { name: "部品の編集" })
-      .querySelector("p.event-issues")!;
-    expect(messages.previousElementSibling!.textContent).toBe("click のアクション");
-    expect(messages.textContent).toContain('1 番目（path）: state に "nope" がありません');
+    const form = within(screen.getByRole("group", { name: "1 番目の設定" }));
+    expect(document.activeElement).toBe(form.getByLabelText("state"));
+    expect(form.getByText('state に "nope" がありません')).toBeTruthy();
     // 仮の部品のままの遷移（警告）: その遷移（フロー）
     press(/仮の部品「あとで」のままの遷移です/);
     expect(store.getState().view).toBe("flow");

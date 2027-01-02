@@ -30,11 +30,11 @@ const NON_TEXT_INPUTS: ReadonlySet<string> = new Set([
  */
 export function leavesUndoToBrowser(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.tagName === "TEXTAREA" || target.isContentEditable) return true;
-  const field = target.tagName === "INPUT" || target.tagName === "SELECT";
+  if (target.isContentEditable) return true;
+  const field = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
   // プレビューの中のアプリの欄はブラウザに任せる（そこからエディタの元に戻すが走ると、見えないところでプロジェクトが変わる）
   if (field && target.closest(".pv-frame")) return true;
-  if (target.tagName !== "INPUT") return false;
+  if (!field || target.tagName === "SELECT") return false;
   if (NON_TEXT_INPUTS.has((target as HTMLInputElement).type)) return false;
   // 文字の欄は、確定済み（今の表示 = 保存されている値）のときだけエディタ。
   // 打ちかけの欄と、印の無い欄（ダイアログの中のローカルな欄など）は文字の取り消しのまま

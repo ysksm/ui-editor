@@ -34,7 +34,7 @@ const CHAIN_BEFORE = /[\p{L}_$][\p{L}\p{N}_$]*(?:\??\.[\p{L}\p{N}_$]*)*\??$/u;
 const CHAIN_AFTER = /^[\p{L}\p{N}_$]*(?:\??\.[\p{L}_$][\p{L}\p{N}_$]*)*/u;
 /** `{{` を書かずに、式の名前から打ち始めたもの。 */
 const BARE =
-  /(?<![\p{L}\p{N}_$.?])(?:record|row|draft|errors|params|data|state)\??\.[\p{L}\p{N}_$.?]*$/u;
+  /(?<![\p{L}\p{N}_$.?])(?:record|row|event|draft|errors|params|data|state)\??\.[\p{L}\p{N}_$.?]*$/u;
 /** 閉じている文字列（中の引用符を数えないために取り除く）。 */
 const CLOSED_STRING = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/gs;
 

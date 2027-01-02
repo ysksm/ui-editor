@@ -17,17 +17,17 @@ import { removeRowThenFocus, thenFocus } from "../../components/form/keep-focus"
 import { useEditor } from "../../state/store";
 import { swallowEnterRepeat } from "./outline-focus";
 import {
-  convertState,
-  readState,
-  STATE_TYPES,
-  stateText,
-  stateTextProblem,
-  stateType,
-  type StateType,
-} from "./state-values";
+  convertValue,
+  readValue,
+  VALUE_TYPES,
+  valueText,
+  valueProblem,
+  valueType,
+  type ValueType,
+} from "../../components/form/value-text";
 import { UsesButton } from "./UsesButton";
 
-const TYPE_LABELS: Record<StateType, string> = {
+const TYPE_LABELS: Record<ValueType, string> = {
   string: "文字列",
   number: "数値",
   boolean: "真偽",
@@ -96,7 +96,7 @@ export function StateEditor({
         式では <code>{"{{ state.名前 }}"}</code>、変えるのはアクションの「state を変える」です。
       </p>
       {entries.map(([key, value], i) => {
-        const type = stateType(value);
+        const type = valueType(value);
         return (
           <div className="def" key={i}>
             <div className="def-main">
@@ -118,11 +118,11 @@ export function StateEditor({
                 value={type}
                 onChange={(e) =>
                   void edit("state の型を変更", (d) =>
-                    setStateValue(d, key, convertState(value, e.target.value as StateType)),
+                    setStateValue(d, key, convertValue(value, e.target.value as ValueType)),
                   )
                 }
               >
-                {STATE_TYPES.map((t) => (
+                {VALUE_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {TYPE_LABELS[t]}
                   </option>
@@ -155,10 +155,10 @@ export function StateEditor({
                     aria-label={`state ${key} の初期値`}
                     inputMode={type === "number" ? "decimal" : undefined}
                     placeholder={type === "string" ? "（空の文字列）" : undefined}
-                    value={stateText(value)}
+                    value={valueText(value)}
                     settle={type !== "string"}
-                    validate={(v) => stateTextProblem(v, type)}
-                    onCommit={(v) => setValue(key, readState(v, type)!)}
+                    validate={(v) => valueProblem(v, type)}
+                    onCommit={(v) => setValue(key, readValue(v, type)!)}
                   />
                 )}
               </label>

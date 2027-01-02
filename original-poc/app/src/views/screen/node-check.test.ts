@@ -14,7 +14,6 @@ import { sampleKey, sampleRecords } from "../../preview/sample-record";
 import { projectIssues } from "../../state/project-issues";
 import { createEditorStore } from "../../state/store";
 import {
-  eventMessage,
   fieldMessage,
   nodeChecks,
   placeChecks,
@@ -588,8 +587,8 @@ describe("slotOf・placeChecks（パネルの欄への割り当て）", () => {
   });
 });
 
-describe("eventMessage・treeReasons", () => {
-  it("イベントの見出しの下: 「n 番目（項目）: 文」", () => {
+describe("treeReasons", () => {
+  it("アクションの誤り: 「イベントのアクション n 番目（欄の名前）: 文」", () => {
     const project = loadExample();
     const ok = node(project, "deviceDelete", "ok");
     ok.events!.click = [
@@ -601,13 +600,11 @@ describe("eventMessage・treeReasons", () => {
         onClose: { ok: [{ type: "navigate", to: "nope" }] },
       },
     ];
-    const click = check(project, "deviceDelete", "dev-001").get("ok")!.get("events.click");
-    expect(eventMessage(click)!.split("\n")).toEqual([
-      '1 番目（entity）: エンティティ "Nope" がありません',
-      "1 番目（match.id）: `{{` が閉じられていません",
-      '3 番目（onClose.ok[0].to）: 画面 "nope" がありません',
+    expect(treeReasons(ok, check(project, "deviceDelete", "dev-001").get("ok"))).toEqual([
+      '押したときのアクション 1 番目（エンティティ）: エンティティ "Nope" がありません',
+      "押したときのアクション 1 番目（対象 id）: `{{` が閉じられていません",
+      '押したときのアクション 3 番目（「ok」で閉じたとき 1 番目（遷移先））: 画面 "nope" がありません',
     ]);
-    expect(eventMessage(undefined)).toBeUndefined();
   });
 
   it("木の印の理由: 検証のエラーがある項目ごとに「見出し（無ければ項目名）: 文」。注記だけなら空", () => {
@@ -624,7 +621,7 @@ describe("eventMessage・treeReasons", () => {
     expect(treeReasons(status, checks.get("status"))).toEqual([
       "style.color: `{{` が閉じられていません",
       "表示条件: `{{` が閉じられていません",
-      'click のアクション 1 番目（to）: 画面 "nope" がありません',
+      '押したときのアクション 1 番目（遷移先）: 画面 "nope" がありません',
       // Text は change を発火しないので、パネルに欄が無い = 項目名のまま
       'events.change[0].to: 画面 "nope" がありません',
       "文言: recrd は定義されていません",

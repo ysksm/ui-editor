@@ -170,6 +170,19 @@ describe("遷移先・渡す値・アクション列", () => {
     expect(gone).toBeUndefined();
     expect(r.screens[2]!.root).toBeUndefined();
   });
+
+  it("同じ遷移先のアクションが並ぶときは、新しい位置を渡せば、そちらを選ぶ。-1 なら消した", () => {
+    const { p, key } = withHome();
+    const go = { type: "navigate", to: "deviceDetail" } as const;
+    const write = (at?: number) => {
+      let next: string | undefined;
+      apply(p, (d) => void (next = setTransitionActions(d, key, [go, { type: "back" }, go], at)));
+      return next;
+    };
+    expect(write()).toBe("home:btn1:click:0");
+    expect(write(2)).toBe("home:btn1:click:2");
+    expect(write(-1)).toBeUndefined();
+  });
 });
 
 describe("addTransitionFrom", () => {

@@ -243,6 +243,34 @@ try {
   await p.screenshot({ path: `${OUT_DIR}editor-sections.png` });
   await section("動作").click();
 
+  // アクションをフォームで組み、そのまま動かす（ボタンを押すと、上で足した state が変わる）
+  await outline.getByText("page", { exact: true }).click();
+  await outline.getByLabel("部品を追加").selectOption("Button");
+  const added = await p.getByLabel("部品の id").inputValue();
+  const add = inspector.getByRole("button", { name: "押したときのアクションを追加" });
+  await add.focus();
+  await p.keyboard.press("ArrowDown");
+  for (let i = 0; i < 20 && !/^state を変える/.test(await focused()); i++)
+    await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("Enter");
+  qa.check(
+    "「＋ アクションを追加」からキーボードで種類を選ぶと、フォームが開いて、最初の欄へ移る",
+    (await focused()) === "state" &&
+      (await inspector.getByLabel("種類").last().inputValue()) === "setState",
+    await focused(),
+  );
+  await inspector.getByLabel("値", { exact: true }).fill("スイッチ");
+  await p.keyboard.press("Enter");
+  await tool("動かす").click();
+  await press(added);
+  qa.check(
+    "フォームで決めたアクションが、そのまま動く（押すと state が変わり、式の表示が替わる）",
+    (await canvas.getByText("検索: スイッチ").count()) === 1,
+  );
+  await p.screenshot({ path: `${OUT_DIR}editor-actions.png` });
+  await p.keyboard.press("Escape");
+  await tool("最初の状態に戻す").click();
+
   // お知らせは本体の下に出る（上に出すと、部品のパネルの × に重なって、続けて押せない）
   await openScreen(/機器詳細/);
   await outline.getByText("model", { exact: true }).click();

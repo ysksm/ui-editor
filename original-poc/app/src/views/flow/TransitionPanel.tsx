@@ -2,7 +2,6 @@ import {
   containers,
   deleteTransition,
   findContainer,
-  formatPath,
   listAt,
   retargetTransition,
   setTransitionActions,
@@ -13,18 +12,21 @@ import {
   walkNodes,
   type IssuePath,
   type Node,
-  type Params,
   type Project,
   type Transition,
   type TriggerSpec,
 } from "@ui-editor/poc-model";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActionListEditor } from "../../components/actions/ActionListEditor";
+import { problemsUnder } from "../../components/actions/field-at";
+import { ParamFields } from "../../components/actions/ParamFields";
 import { CommitInput } from "../../components/form/CommitInput";
-import { fieldControl, useFieldGoal } from "../../components/form/field-goal";
+import { ExprHelpContext } from "../../components/form/expr-help";
+import { closestField, fieldControl, useFieldGoal } from "../../components/form/field-goal";
 import { FieldMessage } from "../../components/form/FieldMessage";
-import { transitionRest } from "../../state/issue-target";
 import { useEditor } from "../../state/store";
+import { containerHelp, eventHelp, nodeHelp } from "../screen/node-help";
+import { useOpening } from "../screen/opening";
 import { triggerLabel } from "./graph";
 
 const TRIGGERS: { kind: TriggerSpec["kind"]; label: string; note: string }[] = [
@@ -47,16 +49,18 @@ const TRIGGERS: { kind: TriggerSpec["kind"]; label: string; note: string }[] = [
 ];
 const NEW = "";
 
-/** 遷移から先の path の、このパネルの欄（`to`・`params.<名前>`。ほかは、付随アクションのその行）。 */
-function fieldAt(rest: IssuePath): string {
+/** 遷移から先の path の、このパネルの上の欄（`to`・`params.<名前>`）。付随アクションの中の欄なら undefined。 */
+function fieldAt(rest: IssuePath): string | undefined {
   const [head, name] = rest;
   if (head === "to" || head === "dialog") return "to";
-  return head === "params" && name !== undefined ? `params.${name}` : "action";
+  return head === "params" && name !== undefined ? `params.${name}` : undefined;
 }
 
 /**
  * 選んだ遷移のパネル（FR-FLOW-04）: 遷移先・トリガー・渡す値・付随アクション。
- * この遷移についての検証のエラーは、その欄の下に出す（検証の一覧の行から開いたら、フォーカスもそこへ移す）。
+ * この遷移（と付随アクション）についての検証のエラーは、その欄の下に出す
+ * （検証の一覧の行から開いたら、フォーカスもそこへ移す）。
+ * 式の欄には、遷移元の画面を「表示するデータ」で開いた直後の値で、候補と結果を出す（画面ビューと同じ）。
  */
 export function TransitionPanel({
   project,
@@ -67,31 +71,51 @@ export function TransitionPanel({
 }) {
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
-  const all = containers(project);
-  const name = (id: string) => all.find((c) => c.container.id === id)?.container.name ?? id;
+  const targets = containers(project);
+  const name = (id: string) => targets.find((c) => c.container.id === id)?.container.name ?? id;
   const target = findContainer(project, t.to);
-  const from = findContainer(project, t.from);
-  const node = t.node ? findNodeIn(from?.container.root, t.node) : undefined;
+  const from = findContainer(project, t.from)!;
+  const node = t.node ? findNodeIn(from.container.root, t.node) : undefined;
+  const { opening } = useOpening(project, from.container);
+  const help = useMemo(
+    () =>
+      node
+        ? eventHelp(
+            project,
+            from.container,
+            node,
+            t.event,
+            nodeHelp(project, from.container, node, opening),
+          )
+        : containerHelp(project, from.container, opening),
+    [project, from, node, t.event, opening],
+  );
   const actions = listAt(project, t);
   const reselect = (key: string | undefined) => select(key ? { kind: "transition", key } : null);
   const issues = useEditor((s) => s.issues);
-  /** この欄についてのエラー（付随アクションの行では、どの項目かを頭に付ける）。 */
-  const problemAt = (field: string) =>
-    issues
-      .flatMap((i) => {
-        const rest = i.severity === "error" ? transitionRest(t, i.path) : undefined;
-        if (!rest || fieldAt(rest) !== field) return [];
-        return field === "action" && rest.length > 0
-          ? `${formatPath(rest)}: ${i.message}`
-          : i.message;
-      })
-      .join("\n") || undefined;
-  const panel = useRef<HTMLElement>(null);
   const row = Number(t.path.at(-1));
+  /** 同じトリガーのアクション列の誤り（列から先の場所）。この遷移の、上の欄で直すものは除く。 */
+  const all = problemsUnder(
+    issues.flatMap((i) => (i.severity === "error" ? { rest: i.path, text: i.message } : [])),
+    t.path.slice(0, -1),
+  );
+  const aboveOf = (rest: IssuePath) => (rest[0] === row ? fieldAt(rest.slice(1)) : undefined);
+  /** 上の欄（遷移先・渡す値）の誤りと、行き先の印。 */
+  const at = (field: string) => ({
+    problem:
+      all
+        .filter((p) => aboveOf(p.rest) === field)
+        .map((p) => p.text)
+        .join("\n") || undefined,
+    "data-field": field,
+  });
+  const panel = useRef<HTMLElement>(null);
+  const goal = useEditor((s) => s.fieldGoal);
   useFieldGoal((goal) => {
     if (goal.length === 0) return undefined;
-    const field = fieldAt(goal);
-    return fieldControl(panel.current, field === "action" ? `action[${row}]` : field);
+    const above = fieldAt(goal);
+    if (above) return fieldControl(panel.current, above);
+    return closestField(panel.current, ["action", row, ...goal]);
   });
 
   return (
@@ -108,20 +132,20 @@ export function TransitionPanel({
         <select
           data-field="to"
           aria-label="遷移先"
-          aria-invalid={problemAt("to") ? true : undefined}
+          aria-invalid={at("to").problem ? true : undefined}
           value={t.to}
           onChange={(e) =>
             edit("遷移先を変更", (d) => retargetTransition(d, t.key, e.target.value))
           }
         >
-          {all.map((c) => (
+          {targets.map((c) => (
             <option key={c.container.id} value={c.container.id}>
               {c.kind === "screen" ? "画面" : "ダイアログ"}: {c.container.name}
             </option>
           ))}
         </select>
       </label>
-      <FieldMessage problem={problemAt("to")} />
+      <FieldMessage problem={at("to").problem} />
 
       <h4>トリガー</h4>
       <p className="trigger-now">
@@ -145,7 +169,7 @@ export function TransitionPanel({
       {t.onClose ? (
         <p className="muted small">
           ダイアログ「{name(t.onClose.dialog)}」を閉じた結果（{t.onClose.result}
-          ）で動く遷移です。トリガーは openDialog の onClose で決まります。
+          ）で動く遷移です。トリガーは、そのダイアログを開くアクションの「閉じたとき」で決まります。
         </p>
       ) : (
         <TriggerForm
@@ -160,12 +184,17 @@ export function TransitionPanel({
       )}
 
       <h4>渡す値</h4>
-      <ParamsForm
-        project={project}
-        transition={t}
-        problemAt={problemAt}
-        onChange={(params) => edit("渡す値を変更", (d) => setTransitionParams(d, t.key, params))}
-      />
+      <ExprHelpContext.Provider value={help}>
+        <ParamFields
+          project={project}
+          to={t.to}
+          params={t.params}
+          at={at}
+          onChange={(params) =>
+            void edit("渡す値を変更", (d) => setTransitionParams(d, t.key, params))
+          }
+        />
+      </ExprHelpContext.Provider>
       {target && !Object.keys(target.container.params ?? {}).length && !t.params && (
         <p className="muted small">遷移先「{target.container.name}」にパラメータはありません。</p>
       )}
@@ -174,21 +203,26 @@ export function TransitionPanel({
       <p className="muted small">
         同じトリガーで、遷移の前後に順に実行するアクション（例: 削除してから一覧へ）。
       </p>
-      <FieldMessage className="event-issues" problem={problemAt("action")} />
-      <ActionListEditor
-        project={project}
-        label="付随アクション"
-        field="action"
-        actions={actions}
-        highlight={row}
-        onChange={(next) => {
-          let key: string | undefined;
-          if (
-            edit("付随アクションを変更", (d) => void (key = setTransitionActions(d, t.key, next)))
-          )
-            reselect(key);
-        }}
-      />
+      <ExprHelpContext.Provider value={help}>
+        <ActionListEditor
+          project={project}
+          place={{ container: t.from, node: t.node, event: t.event }}
+          label="付随アクション"
+          field="action"
+          actions={actions}
+          own={row}
+          problems={all.filter((p) => aboveOf(p.rest) === undefined)}
+          goal={goal && goal.length > 0 && !fieldAt(goal) ? [row, ...goal] : undefined}
+          onChange={({ actions: next, label, also, own }) => {
+            let key: string | undefined;
+            const done = edit(label, (d) => {
+              also?.(d);
+              key = setTransitionActions(d, t.key, next, own);
+            });
+            if (done) reselect(key);
+          }}
+        />
+      </ExprHelpContext.Provider>
 
       <hr />
       <button
@@ -324,55 +358,6 @@ function TriggerForm({
       <button onClick={() => onApply(spec())} disabled={needsEntity && !entity}>
         トリガーを変更
       </button>
-    </div>
-  );
-}
-
-/** 渡す値: 遷移先のパラメータごとに式を入れる。空にすると消す。 */
-function ParamsForm({
-  project,
-  transition: t,
-  problemAt,
-  onChange,
-}: {
-  project: Project;
-  transition: Transition;
-  problemAt: (field: string) => string | undefined;
-  onChange: (params: Params | undefined) => void;
-}) {
-  const defs = findContainer(project, t.to)?.container.params ?? {};
-  const names = [...new Set([...Object.keys(defs), ...Object.keys(t.params ?? {})])];
-  if (names.length === 0) return null;
-  const set = (name: string, value: string) => {
-    const next: Params = { ...t.params };
-    if (value === "") delete next[name];
-    else next[name] = value;
-    onChange(next);
-  };
-  return (
-    <div className="params-form">
-      {names.map((name) => {
-        const def = defs[name];
-        const v = t.params?.[name];
-        return (
-          <label key={name} className="row param-row">
-            <span>
-              {name}
-              {def?.required && <span className="required">*</span>}
-            </span>
-            <CommitInput
-              data-field={`params.${name}`}
-              aria-label={`渡す値 ${name}`}
-              problem={problemAt(`params.${name}`)}
-              placeholder={
-                def ? `${def.type}${def.entity ? `（${def.entity}）` : ""}` : "定義に無いパラメータ"
-              }
-              value={v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v)}
-              onCommit={(value) => set(name, value)}
-            />
-          </label>
-        );
-      })}
     </div>
   );
 }

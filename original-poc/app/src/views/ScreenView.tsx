@@ -3,8 +3,6 @@ import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "
 import { ExprHelpContext } from "../components/form/expr-help";
 import { Splitter } from "../components/Splitter";
 import { useWidth } from "../components/useWidth";
-import { openingScope } from "../expr/scope";
-import { chosenName, chosenSample, sampleParams, sampleRecords } from "../preview/sample-record";
 import {
   INSPECTOR_WIDTH_DEFAULT,
   OUTLINE_WIDTH_DEFAULT,
@@ -18,8 +16,9 @@ import { Canvas } from "./screen/Canvas";
 import { ContainerSettings } from "./screen/ContainerSettings";
 import { nodeTrail } from "./screen/Crumbs";
 import { nodeChecks } from "./screen/node-check";
-import { nodeHelp, type Opening } from "./screen/node-help";
+import { containerHelp, nodeHelp } from "./screen/node-help";
 import { NodePanel } from "./screen/NodePanel";
+import { useOpening } from "./screen/opening";
 import { OutlinePane } from "./screen/OutlinePane";
 
 /** 左右の仕切りが幅を変える区画の id（`aria-controls`）。 */
@@ -164,20 +163,8 @@ function ScreenEditor({
   selectedNode: string | undefined;
 }) {
   const c = info.container;
-  const chosen = useEditor((s) => s.samples[c.id]);
   const issues = useEditor((s) => s.issues);
-  const sample = useMemo(() => sampleRecords(project, c), [project, c]);
-  const sampleId = chosenSample(sample, chosen);
-  // 作り直すのは、プロジェクト・画面・表示するデータが変わったとき
-  const opening = useMemo<Opening>(
-    () => ({
-      scope: openingScope(project, c, sampleParams(sample, sampleId)),
-      where: sample
-        ? `表示するデータ: ${chosenName(sample, sampleId) ?? "レコードなし"}`
-        : "開いた直後の値",
-    }),
-    [project, c, sample, sampleId],
-  );
+  const { sample, sampleId, opening } = useOpening(project, c);
   const checks = useMemo(
     () => nodeChecks(project, c, issues, sample, sampleId, opening.scope),
     [project, c, issues, sample, sampleId, opening],
@@ -187,7 +174,7 @@ function ScreenEditor({
     [c, selectedNode],
   );
   const help = useMemo(
-    () => node && nodeHelp(project, c, node, opening),
+    () => (node ? nodeHelp(project, c, node, opening) : containerHelp(project, c, opening)),
     [project, c, node, opening],
   );
   const trail = useMemo(
@@ -204,8 +191,8 @@ function ScreenEditor({
         selectedNode={selectedNode}
         checks={checks}
       />
-      {node && help ? (
-        <ExprHelpContext.Provider value={help}>
+      <ExprHelpContext.Provider value={help}>
+        {node ? (
           <NodePanel
             // 部品を選び直したら入力欄を作り直す（前の部品の値が残らないように）
             key={`node/${c.id}/${node.id}`}
@@ -215,15 +202,15 @@ function ScreenEditor({
             node={node}
             check={checks.get(node.id)}
           />
-        </ExprHelpContext.Provider>
-      ) : (
-        <ContainerSettings
-          key={`settings/${c.id}`}
-          id={INSPECTOR_ID}
-          project={project}
-          info={info}
-        />
-      )}
+        ) : (
+          <ContainerSettings
+            key={`settings/${c.id}`}
+            id={INSPECTOR_ID}
+            project={project}
+            info={info}
+          />
+        )}
+      </ExprHelpContext.Provider>
       {/* 画面を替えても作り直さない（「動かす」の間は、一覧で別の画面を選んでも、動いているアプリをそのまま出す） */}
       <Canvas
         project={project}
