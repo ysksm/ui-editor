@@ -10,6 +10,8 @@ packages/codegen/out
 **/src-tauri/gen
 # オリジナル PoC: 要求仕様（手で書いた HTML）と、決定的な書き出しの出力
 original-poc/docs/*.html
+# 画面設計の調査・サンプル・提案・スライド（組み立てて作った HTML）
+reports/ide-ui-patterns/*.html
 original-poc/examples/*.poc.json
 # QA スクリプトの出力（git にも入れない）
 original-poc/app/qa/out

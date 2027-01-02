@@ -7,6 +7,7 @@
 - 要求仕様: [docs/requirements.html](docs/requirements.html)（ブラウザで開く）。13 章「確認したいこと」の結果は [アーキテクチャ](docs/architecture.md) の 1 章にある。
 - アーキテクチャ: [docs/architecture.md](docs/architecture.md)（パッケージ構成・スキーマ poc-0・設計判断・作業計画）
 - 提案: [../proposals/architecture-template-export.md](../proposals/architecture-template-export.md)（書き出しを architecture-template の形にする。実装する Claude Code 向け）
+- 画面設計の調査と提案: [../reports/ide-ui-patterns/index.html](../reports/ide-ui-patterns/index.html)（ブラウザで開く。IDE と UI ビルダーのパターンの調査、触れるサンプル、エディタへの 6 つの提案、要点のスライド）
 
 ## 構成
 

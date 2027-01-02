@@ -1,0 +1,1873 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>今のエディタへの適用｜IDE と UI ビルダーの画面設計パターン</title>
+<style>
+/* 調査レポート・適用レポート・入口のページに共通の見た目 */
+:root {
+  color-scheme: light;
+  --paper: #faf9f6;
+  --surface: #ffffff;
+  --ink: #1c2230;
+  --ink-2: #454e60;
+  --ink-3: #5f687a;
+  --line: #e4e1d9;
+  --line-2: #cdc9be;
+  --accent: #2450c8;
+  --accent-ink: #1b3f9e;
+  --accent-soft: #e9eefb;
+  --ok: #176f42;
+  --ok-soft: #e2f3e9;
+  --warn: #8a5200;
+  --warn-soft: #fcefd6;
+  --no: #a8321d;
+  --no-soft: #fae5e0;
+  --code-bg: #f0eee8;
+  --shadow: 0 1px 2px rgba(28, 34, 48, 0.06), 0 6px 20px rgba(28, 34, 48, 0.06);
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", "Segoe UI",
+    system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-padding-top: 72px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.85;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--accent-ink);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* ---- 上の帯（3 つの成果物の行き来） ---- */
+.site {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(250, 249, 246, 0.94);
+  backdrop-filter: saturate(1.4) blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.site-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+.site-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink);
+  text-decoration: none;
+  margin-right: auto;
+  padding: 8px 0;
+}
+.site-nav {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-decoration: none;
+  line-height: 1.4;
+}
+.site-nav a:hover {
+  background: #efede7;
+  color: var(--ink);
+}
+.site-nav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.site-nav .num {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+
+/* ---- 本文の並び ---- */
+.layout {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px 96px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 56px;
+}
+.toc {
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 28px 0 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.toc summary {
+  cursor: pointer;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  font-weight: 600;
+}
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.toc li {
+  margin: 0;
+}
+.toc a {
+  display: block;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  border-radius: 5px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.toc a:hover {
+  background: #f1efe9;
+  color: var(--ink);
+}
+.toc a.is-current {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.toc .lv3 a {
+  padding-left: 22px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.toc .lv3 a.is-current {
+  color: var(--accent-ink);
+}
+@media (min-width: 1120px) {
+  .layout.has-toc {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+  .toc {
+    position: sticky;
+    top: 68px;
+    align-self: start;
+    max-height: calc(100vh - 84px);
+    overflow: auto;
+    border: 0;
+    background: transparent;
+    padding: 4px 8px 24px 8px;
+    margin: 40px 0 0 -8px;
+  }
+  .toc summary {
+    list-style: none;
+    pointer-events: none;
+  }
+  .toc summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+article {
+  min-width: 0;
+  padding-top: 40px;
+}
+.doc-head {
+  margin: 0 0 36px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.kicker {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+  margin: 0 0 10px;
+}
+h1 {
+  font-size: clamp(26px, 3.4vw, 36px);
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  margin: 0 0 16px;
+  text-wrap: balance;
+}
+.lead {
+  font-size: 17px;
+  line-height: 1.85;
+  color: var(--ink-2);
+  margin: 0;
+  max-width: 46em;
+}
+.meta {
+  margin: 18px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+  display: flex;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+}
+.prose > * {
+  max-width: 46em;
+}
+.prose > .wide,
+.prose > .table-wrap,
+.prose > figure,
+.prose > .compare,
+.prose > .cards,
+.prose > .points,
+.prose > .annot,
+.prose > .pin-list,
+.prose > .schematic,
+.prose > .proposal,
+.prose > .roadmap,
+.prose > pre {
+  max-width: none;
+}
+h2 {
+  font-size: 24px;
+  line-height: 1.4;
+  margin: 64px 0 18px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  text-wrap: balance;
+}
+.prose > h2:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+h3 {
+  font-size: 19px;
+  line-height: 1.45;
+  margin: 44px 0 12px;
+  text-wrap: balance;
+}
+h4 {
+  font-size: 16.5px;
+  line-height: 1.5;
+  margin: 32px 0 8px;
+}
+h5,
+h6 {
+  font-size: 15px;
+  margin: 24px 0 6px;
+  color: var(--ink-2);
+}
+p {
+  margin: 0 0 1.1em;
+}
+ul,
+ol {
+  margin: 0 0 1.2em;
+  padding-left: 1.5em;
+}
+li {
+  margin: 0.25em 0;
+}
+li > ul,
+li > ol {
+  margin: 0.25em 0 0.4em;
+}
+li > p {
+  margin: 0 0 0.6em;
+}
+strong {
+  font-weight: 700;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 48px 0;
+}
+blockquote {
+  margin: 0 0 1.2em;
+  padding: 2px 0 2px 18px;
+  border-left: 3px solid var(--line-2);
+  color: var(--ink-2);
+}
+blockquote > :last-child {
+  margin-bottom: 0;
+}
+code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--code-bg);
+  padding: 0.12em 0.38em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre {
+  background: #20242e;
+  color: #e8eaf0;
+  padding: 16px 18px;
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin: 0 0 1.4em;
+}
+pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+sup.fn-ref {
+  font-size: 0.72em;
+  line-height: 0;
+  margin-left: 1px;
+}
+sup.fn-ref a {
+  text-decoration: none;
+}
+.footnotes {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+.fn-back {
+  text-decoration: none;
+  margin-left: 4px;
+}
+
+/* ---- 表 ---- */
+.table-wrap {
+  overflow-x: auto;
+  margin: 0 0 1.6em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.65;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  min-width: 7em;
+}
+th {
+  background: #f4f2ec;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+td code {
+  font-size: 0.86em;
+}
+table.tight th,
+table.tight td {
+  padding: 8px 12px;
+  min-width: 0;
+}
+td.nowrap,
+th.nowrap {
+  white-space: nowrap;
+}
+
+/* ---- 札（状態・手間） ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  vertical-align: 1px;
+}
+.chip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.chip.has {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.chip.part {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.chip.part::before {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  border: 1px solid currentColor;
+}
+.chip.none {
+  color: var(--no);
+  background: var(--no-soft);
+}
+.chip.none::before {
+  background: transparent;
+  border: 1.5px solid currentColor;
+}
+.chip.plain {
+  color: var(--ink-2);
+  background: #efede7;
+}
+.chip.plain::before {
+  display: none;
+}
+.chip.accent {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.chip.accent::before {
+  display: none;
+}
+.pid {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.pid:hover {
+  background: #d9e2f9;
+}
+
+/* ---- 要点の札の並び ---- */
+.cards {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.8em;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  counter-reset: card;
+}
+.cards > li {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px 16px;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.cards.numbered > li {
+  counter-increment: card;
+}
+.cards.numbered > li::before {
+  content: counter(card);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.cards h3,
+.cards h4 {
+  font-size: 16px;
+  margin: 0 0 6px;
+  line-height: 1.5;
+}
+.cards p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.cards p + p {
+  margin-top: 0.6em;
+}
+
+/* ---- 図（画面の写し） ---- */
+figure {
+  margin: 0 0 1.8em;
+}
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+figcaption {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+  margin-top: 10px;
+  max-width: 52em;
+}
+.compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
+  margin: 0 0 1.8em;
+}
+.compare figure {
+  margin: 0;
+}
+.compare .tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-bottom: 8px;
+  background: #efede7;
+  color: var(--ink-2);
+}
+.compare .tag.after {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* ---- 要点（番号つきの行） ---- */
+.points {
+  list-style: none;
+  counter-reset: pt;
+  padding: 0;
+  margin: 0 0 1.8em;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.points > li {
+  counter-increment: pt;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 18px 22px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.points > li:last-child {
+  border-bottom: 0;
+}
+.points > li::before {
+  content: counter(pt);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+  grid-row: 1 / span 2;
+}
+.points h3 {
+  grid-column: 2;
+  margin: 0 0 4px;
+  font-size: 17px;
+  line-height: 1.55;
+}
+.points p {
+  grid-column: 2;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.8;
+  max-width: 52em;
+}
+
+/* ---- 番号つきの画面写し ---- */
+.annot {
+  position: relative;
+  margin: 16px 0 14px;
+}
+.annot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.96), 0 2px 8px rgba(28, 34, 48, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+.pin-list {
+  list-style: none;
+  counter-reset: pin;
+  padding: 0;
+  margin: 0 0 1.4em;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 6px 32px;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.pin-list > li {
+  counter-increment: pin;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 10px;
+  margin: 0;
+  color: var(--ink-2);
+}
+.pin-list > li::before {
+  content: counter(pin);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.pin-list b {
+  color: var(--ink);
+}
+
+/* ---- 画面の領域の模式図 ---- */
+.schematic {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 0 0 1.8em;
+}
+.schematic > h4 {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+}
+.schematic .frame {
+  display: grid;
+  gap: 3px;
+  background: var(--line-2);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.schematic .r {
+  background: #f6f4ef;
+  padding: 8px 10px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.schematic .r b {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  margin-bottom: 1px;
+}
+.schematic .r.new {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.schematic .r.new b {
+  color: var(--accent-ink);
+}
+.schematic .r.main {
+  background: #fff;
+}
+.schematic .legend {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.schematic .legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  border: 1px solid #b9c8f2;
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+.schematic .legend i.w {
+  background: #fff;
+  border-color: var(--line-2);
+  margin-left: 14px;
+}
+
+/* ---- 提案の箱 ---- */
+.proposal {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px 24px 8px;
+  margin: 0 0 20px;
+}
+.proposal > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+.proposal h3 {
+  margin: 0;
+  font-size: 18.5px;
+}
+.proposal .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.proposal p,
+.proposal ul,
+.proposal ol,
+.proposal dl {
+  max-width: 50em;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0 0 16px;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.facts dt {
+  font-weight: 600;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  padding-top: 2px;
+  white-space: nowrap;
+}
+.facts dd {
+  margin: 0;
+}
+.facts dd > ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+  .facts dd {
+    margin-bottom: 10px;
+  }
+}
+
+/* ---- 段階の並び ---- */
+.roadmap {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.8em;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+}
+.roadmap > li {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 16px 18px;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.roadmap h4 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+.roadmap .when {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin: 0 0 10px;
+}
+.roadmap ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+/* ---- 注記 ---- */
+.note {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  border-radius: 0 8px 8px 0;
+  padding: 14px 18px;
+  margin: 0 0 1.6em;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.note.caution {
+  border-left-color: var(--warn);
+}
+.note > :last-child {
+  margin-bottom: 0;
+}
+.note > strong:first-child,
+.note > p:first-child > strong:first-child {
+  color: var(--ink);
+}
+.small {
+  font-size: 13.5px;
+  color: var(--ink-3);
+  line-height: 1.7;
+}
+
+/* ---- 入口のページ ---- */
+.entry-cards {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 40px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+  max-width: none;
+}
+.entry-cards > li {
+  margin: 0;
+}
+.entry-cards a {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px 22px 20px;
+  text-decoration: none;
+  color: var(--ink);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.entry-cards a:hover {
+  border-color: #b9c8f2;
+  box-shadow: var(--shadow);
+}
+.entry-cards .n {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+}
+.entry-cards h2 {
+  border: 0;
+  padding: 0;
+  margin: 6px 0 8px;
+  font-size: 20px;
+}
+.entry-cards p {
+  margin: 0 0 14px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+.entry-cards .go {
+  margin-top: auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+footer.site-foot {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+  font-size: 13px;
+  color: var(--ink-3);
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  body {
+    font-size: 15.5px;
+  }
+  .layout,
+  .site-inner {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  h2 {
+    font-size: 21px;
+    margin-top: 48px;
+  }
+  .proposal {
+    padding: 18px 16px 4px;
+  }
+}
+
+@media print {
+  .site,
+  .toc {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+    font-size: 11pt;
+  }
+  .layout {
+    display: block;
+    padding: 0;
+    max-width: none;
+  }
+  a {
+    color: inherit;
+  }
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+  figure,
+  .proposal,
+  .cards > li,
+  tr {
+    break-inside: avoid;
+  }
+  .table-wrap {
+    overflow: visible;
+  }
+}
+
+/* ---- 調査レポートの該当の節 ---- */
+.refs {
+  display: block;
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
+}
+.refs.inline {
+  display: inline;
+  margin: 0 0 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ---- 長い目次: 今いる章の小見出しだけを開く ---- */
+.toc.is-long li.lv3 {
+  display: none;
+}
+.toc.is-long li.lv3.is-open {
+  display: list-item;
+}
+
+/* ---- 日本語の折り返し: 見出し・目次・表の中は、文節の切れ目で折る（対応していないブラウザでは通常の折り返し） ---- */
+h1,
+h2,
+h3,
+.toc a,
+.card p,
+.roadmap li,
+.roadmap p,
+.pin-list li,
+td,
+th {
+  word-break: auto-phrase;
+}
+.tight td:first-child {
+  min-width: 11em;
+}
+
+/* ---- 狭い幅: 上の帯は送ると隠れる（3 段になって本文を覆うため）。目次は畳んで出す ---- */
+@media (max-width: 720px) {
+  .site {
+    position: static;
+  }
+}
+@media (max-width: 1119px) {
+  .toc details[open] summary {
+    margin-bottom: 8px;
+  }
+  .toc details:not([open]) summary {
+    margin: 0;
+  }
+}
+
+/* ---- 狭い幅の照合表: 1 列目（番号と名前）も折り返して、中身の列に幅を回す ---- */
+@media (max-width: 900px) {
+  .tight td.nowrap:first-child {
+    white-space: normal;
+  }
+  .tight td:first-child {
+    min-width: 9em;
+  }
+}
+
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="site-inner">
+    <a class="site-name" href="index.html">IDE と UI ビルダーの画面設計パターン</a>
+    <nav class="site-nav" aria-label="成果物"><a href="research-report.html"><span class="num" aria-hidden="true">1</span>調査レポート</a><a href="pattern-sample.html"><span class="num" aria-hidden="true">2</span>パターンのサンプル</a><a href="application-report.html" aria-current="page"><span class="num" aria-hidden="true">3</span>適用レポート</a><a href="slides.html"><span class="num" aria-hidden="true">4</span>スライド</a></nav>
+  </div>
+</header>
+<div class="layout has-toc">
+<nav class="toc" aria-label="目次"><details open><summary>目次</summary><ol><li class="lv2"><a href="#summary">1. 結論</a></li><li class="lv2"><a href="#now">2. 今のエディタをパターンで見る</a></li><li class="lv3"><a href="#now-layout">2.1 画面の領域</a></li><li class="lv3"><a href="#now-good">2.2 もうパターンに合っている所</a></li><li class="lv3"><a href="#now-gap">2.3 パターンから外れている所</a></li><li class="lv2"><a href="#map">3. パターンごとの照合</a></li><li class="lv2"><a href="#target">4. 目指す画面</a></li><li class="lv3"><a href="#target-moves">4.1 今の部品の行き先</a></li><li class="lv3"><a href="#target-compare">4.2 今とサンプルを並べる</a></li><li class="lv2"><a href="#proposals">5. 適用の提案</a></li><li class="lv3"><a href="#p1">提案 1　外枠を整える</a></li><li class="lv3"><a href="#p2">提案 2　探して飛ぶ</a></li><li class="lv3"><a href="#p3">提案 3　画面ビューを三分割にし、プレビューを 1 つにする</a></li><li class="lv3"><a href="#p4">提案 4　パネルをインスペクタの形にする</a></li><li class="lv3"><a href="#p5">提案 5　木を直接さわれるようにする</a></li><li class="lv3"><a href="#p6">提案 6　図とデータのビューを揃える</a></li><li class="lv2"><a href="#skip">6. 採らない・後回しにするパターン</a></li><li class="lv3"><a href="#later">6.1 サンプルには入れていないが、後で検討する価値のあるもの</a></li><li class="lv2"><a href="#loop">7. 使いやすさ改善ループとの関係</a></li><li class="lv2"><a href="#plan">8. 進め方の案</a></li><li class="lv3"><a href="#plan-cost">8.1 段階 2 の費用</a></li><li class="lv3"><a href="#plan-parts">8.2 実装に使える部品</a></li><li class="lv3"><a href="#plan-decide">8.3 決めていただきたいこと</a></li><li class="lv2"><a href="#method">9. このレポートの作り方と限界</a></li><li class="lv3"><a href="#method-how">9.1 作り方</a></li><li class="lv3"><a href="#method-limit">9.2 限界</a></li></ol></details></nav>
+<main>
+<article>
+<header class="doc-head">
+<p class="kicker">3 ／ 適用レポート</p>
+<h1>今のエディタへの適用</h1>
+<p class="lead">IDE と UI ビルダーの画面設計のパターンを、今作っているエディタにどう当てはめるか。今の画面をパターンで見直し、24 個のパターンとの照合、6 つの提案、採らないもの、進め方をまとめます。</p>
+<p class="meta"><span>2027 年 1 月 2 日</span><span>対象: original-poc のエディタ（ラウンド 1 の後の作業ツリー）</span><span>エディタのコードは変えていません</span></p>
+</header>
+<div class="prose">
+<h2 id="summary">1. 結論</h2>
+
+<ol class="points">
+  <li>
+    <h3>足りないのは機能より「置き場所」</h3>
+    <p>24 個のパターンのうち、今のエディタに全く無いものは 5 個だけです。問題の一覧・欄の下の検証・名前つきの「元に戻す」・自動保存は、もう定番の形になっています。外れているのは画面の割り付けで、作っている画面そのものが右端の小さな枠にあり、状態と操作がヘッダーに集まっています。</p>
+  </li>
+  <li>
+    <h3>調べた道具は、同じ割り付けに収束している</h3>
+    <p>左に構造、中央に結果、右にプロパティ、下に問題とログ。ドラッグ＆ドロップ型のローコード 5 製品でも、木が中心の Budibase でも、IDE に内蔵されたデザイナーでも同じでした。自由に配置するキャンバスを持たない今の作りのままで、この割り付けに寄せられます。</p>
+  </li>
+  <li>
+    <h3>提案は 6 つ。最初の 1 つは、式の結果を欄の下に出すこと</h3>
+    <p>(1) 外枠を整える、(2) 探して飛ぶ、(3) 画面ビューを三分割にしてプレビューを 1 つにする、(4) パネルをインスペクタの形にする、(5) 木を直接さわれるようにする、(6) 図とデータのビューを揃える。(1) と (2) と、(4) の前半は、今の並びを変えずに入れられます。最初の 1 つに勧めるのは、(4) の前半にある、式の結果を欄の下に出すことです。今も式を評価して誤りを出しているので小さく始められ、いちばん難しいと報告されている所に効きます。</p>
+  </li>
+  <li>
+    <h3>見送っていた 9 件は、すべてどれかの提案に入る</h3>
+    <p>使いやすさ改善ループのラウンド 1 で見送った 9 件（アクションが JSON の手書き、式の誤りが検証に出ない、ログで画面が縮む、など）は、6 つの提案のどれかで扱えます。ローコードの開発者の投稿を分析した研究でも、いちばん難しい話題は動的なイベントの扱い（振る舞いの結線）で、(4) はその中心です。</p>
+  </li>
+  <li>
+    <h3>採らないものも決める</h3>
+    <p>自由なドッキングと浮くパネル、自由に配置するキャンバス、複数の画面をタブで同時に開くことは、今は採らないことを勧めます。調べた製品でも、浮くパネルを固定に戻した例や、密度を変えて反発を受けた例がありました。</p>
+  </li>
+</ol>
+
+<aside class="note">
+  <p><strong>決めていただきたいこと。</strong>いちばん大きいのは、提案 3（画面ビューの三分割と、プレビューの一本化）に進むかどうかです。並びを変えるので、テスト・確認用のスクリプト・手引きの画像の作り直しを伴います。形は<a href="pattern-sample.html">サンプル</a>で触って確かめられます。ほかの判断の点は <a href="#plan">8 章</a>にまとめました。</p>
+</aside>
+
+<h2 id="now">2. 今のエディタをパターンで見る</h2>
+
+<p>調査で分かったパターンを当てはめる前に、今の画面がどういう領域でできているかを整理します。図と画面写しは、2027 年 1 月 2 日時点の作業ツリー（使いやすさ改善ループのラウンド 1 の後）を、題材「機器の設定＆モニタリング」で開いたものです。</p>
+
+<h3 id="now-layout">2.1 画面の領域</h3>
+
+<div class="annot">
+  <img src="img/now-screen-preview.png" alt="今のエディタの画面ビュー。左からビュー切替、画面とダイアログの一覧、ノードの木、部品のパネル、右端にプレビュー区画が並ぶ。プレビュー区画にはダッシュボードが出ている" width="1400" height="900">
+  <span class="pin" style="left:50.00%;top:0.00%" aria-hidden="true">1</span>
+  <span class="pin" style="left:3.07%;top:33.33%" aria-hidden="true">2</span>
+  <span class="pin" style="left:12.71%;top:62.22%" aria-hidden="true">3</span>
+  <span class="pin" style="left:54.29%;top:15.11%" aria-hidden="true">4</span>
+  <span class="pin" style="left:31.43%;top:71.11%" aria-hidden="true">5</span>
+  <span class="pin" style="left:56.79%;top:77.78%" aria-hidden="true">6</span>
+  <span class="pin" style="left:60.71%;top:97.56%" aria-hidden="true">7</span>
+  <span class="pin" style="left:85.71%;top:72.22%" aria-hidden="true">8</span>
+  <span class="pin" style="left:94.64%;top:0.00%" aria-hidden="true">9</span>
+</div>
+<ol class="pin-list">
+  <li><span><b>ヘッダー</b> — プロジェクト名、ファイルの操作 6 つ、元に戻す／やり直す、ファイル名と未保存の印、プレビュー</span></li>
+  <li><span><b>ビュー切替</b> — ER・データ・フロー・画面</span></li>
+  <li><span><b>画面とダイアログの一覧</b> — 下に「＋ 画面」「＋ ダイアログ」</span></li>
+  <li><span><b>設定</b> — 役割・エンティティ・テンプレートを適用・パラメータ・ここからプレビュー</span></li>
+  <li><span><b>中身（ノードの木）</b> — 上に「＋ 部品を追加…」</span></li>
+  <li><span><b>部品のパネル</b> — 欄・遷移・click のアクションが 1 本に並ぶ</span></li>
+  <li><span><b>この画面のプレビュー</b> — 右の区画を開いている間は畳まれる</span></li>
+  <li><span><b>プレビュー区画</b> — 動いているアプリ。最初の画面から始まる</span></li>
+  <li><span><b>検証の件数</b> — 押すと、下に検証の結果のパネルが開く</span></li>
+</ol>
+
+<p>横に 5 列が並びます。この場面では「機器詳細」の「一覧へ戻る」ボタンを編集していますが、結果が見える場所（8）に出ているのは、最初の画面の「ダッシュボード」です。編集中の画面を見るには、「ここからプレビュー」を押すか、区画を閉じて「この画面のプレビュー」（7）を開きます。</p>
+
+<h3 id="now-good">2.2 もうパターンに合っている所</h3>
+
+<p>ラウンド 1 の改善で、次の所はすでに定番の形になっています。作り直す必要は無く、置き場所を変えるだけで活かせます。</p>
+
+<ul>
+  <li><strong>問題の一覧から場所へ飛べる。</strong>検証の結果パネルは、絞り込み（すべて・エラー・警告）があり、行を押すと部品・遷移・エンティティが開きます。</li>
+  <li><strong>誤りは打った欄の下に出る。</strong>検証のエラー・式の誤り・評価できなかった注記が、その欄の下と木の行の印に出ます。</li>
+  <li><strong>元に戻すには名前が付いている。</strong>編集 1 つずつにラベルがあり、ボタンの説明に「元に戻す: 〈何を〉」と出ます。入力欄の中では、ブラウザの文字の取り消しに任せています。</li>
+  <li><strong>保存の状態が見える。</strong>ファイル名・（未保存）・● と、ブラウザへの自動保存・復元があります。</li>
+  <li><strong>プレビューから部品を選べる。</strong>「部品を選ぶ」を入れると、プレビューの上で押した部品が木で選ばれ、選んだ部品には枠と名札が付きます。</li>
+  <li><strong>木はキーボードで動かせる。</strong>↑ ↓ で移動、Space で選択、Enter でパネルの最初の欄へ、Delete で削除。部品の移動は ↑ ↓ と「移す…」でできます。</li>
+  <li><strong>仕切りで幅を変えられる（プレビュー区画だけ）。</strong>ドラッグと ← → Home End に対応し、幅は次に開いたときも残ります。</li>
+  <li><strong>データから画面を起こせる。</strong>「テンプレートを適用」と「ER から画面を生成…」があり、見本のレコードを切り替えて表示を確かめられます。</li>
+</ul>
+
+<h3 id="now-gap">2.3 パターンから外れている所</h3>
+
+<ol>
+  <li><strong>結果が主役になっていない。</strong>画面ビューは、一覧 → 木 → パネル → プレビューの順に横へ 4〜5 列並びます。作っている画面そのもの（プレビュー）は右端の小さな枠で、しかも 2 種類（「この画面のプレビュー」と、動いているアプリの「プレビュー区画」）があり、区画を開くと片方は畳まれます。</li>
+  <li><strong>状態と操作がヘッダーに集まっている。</strong>ファイルの操作 6 つ・履歴・ファイル名・未保存の印・プレビュー・検証の件数が 1 段に並び、窓の幅が 1255px 以下になると 2 段になります。</li>
+  <li><strong>下の領域は検証だけ。</strong>ログはプレビュー区画の中にあり、開くと画面が縮みます。履歴の一覧や、実行中の状態を見る場所はありません。</li>
+  <li><strong>移動の手段がクリックだけ。</strong>名前で探して飛ぶ入口（コマンドパレット）、今いる場所を示すパンくず、右クリックのメニューがありません。</li>
+  <li><strong>部品のパネルが 1 本の長い並び。</strong>内容・見た目・動作が区切られず、アクションの中身は JSON を手で書きます。式の評価結果は、プレビューを見て確かめるしかありません。</li>
+</ol>
+
+<figure>
+  <img src="img/now-screen-preview-1100.png" alt="窓を 1100×700 にした今のエディタ。ヘッダーが 2 段になり、木の行の文言が途中で切れ、パネルの欄が縦に並んで下が見えない" width="1100" height="700" loading="lazy" style="max-width: 820px">
+  <figcaption>同じ場面を 1100×700 で開いたところ。ヘッダーは 2 段、木の行は途中で切れ、パネルは「表示条件」までで、その下の遷移とアクションは送らないと見えない。ラウンド 1 の課題 53 件のうち、領域の幅・高さ・はみ出しに関わるものが 16 件、編集とプレビューのつながりに関わるものが 9 件ありました（分類はこのレポートによる）。1 件ずつ直してきましたが、根は画面の組み立て方にあります。</figcaption>
+</figure>
+
+<h2 id="map">3. パターンごとの照合</h2>
+
+<p>調査で繰り返し現れたパターンのうち、画面を組み立てる道具に関わる 24 個を選び、今のエディタと照らしました。番号（P01〜P24）はサンプルと共通で、番号を押すとサンプルのその場所が開きます。「今の状態」は、<span class="chip has">有る</span> 3、<span class="chip part">一部</span> 15、<span class="chip none">無い</span> 5、<span class="chip plain">別の形</span> 1 です。</p>
+
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="パターンごとの照合の表">
+<table class="tight">
+<thead>
+<tr><th>パターン</th><th>今の状態</th><th>今の姿</th><th>適用の案</th><th>提案</th></tr>
+</thead>
+<tbody>
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">外枠 <span class="refs inline">調査レポート: <a href="research-report.html#h8">外枠とレイアウト</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P01">P01</a> 領域を分けたワークベンチ</td>
+  <td><span class="chip part">一部</span></td>
+  <td>ヘッダー・ビュー切替・メイン・プレビュー区画・検証のパネルがある。ステータスバーは無く、状態はヘッダーに集まる</td>
+  <td>ステータスバーを足し、下を「問題・ログ・履歴」のパネルにする。ビュー切替に問題の件数を出す</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P02">P02</a> 構造・結果・プロパティの三分割</td>
+  <td><span class="chip part">一部</span></td>
+  <td>一覧 → 木 → パネル → プレビューの順に横へ並ぶ。結果は右端で、編集中の画面とは限らない</td>
+  <td>左に一覧と木、中央に編集中の画面、右にパネル</td>
+  <td class="nowrap"><a href="#p3">3</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P03">P03</a> 伸縮・折りたたみと配置の記憶</td>
+  <td><span class="chip part">一部</span></td>
+  <td>プレビュー区画だけ（仕切り・キー操作・幅の記憶）。木・パネル・検証のパネルは固定</td>
+  <td>左・右・下の 3 か所に同じ仕切りを付け、開閉と幅を記憶する。「配置を初期状態に戻す」を用意する</td>
+  <td class="nowrap"><a href="#p1">1</a>・<a href="#p3">3</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P04">P04</a> タブとパンくず</td>
+  <td><span class="chip none">無い</span></td>
+  <td>開けるのは 1 画面。見出しに種類・名前・id が出る</td>
+  <td>パンくず（画面 › 機器詳細 › toolbar › back）を先に入れる。タブは見送り（6 章）</td>
+  <td class="nowrap"><a href="#p2">2</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P05">P05</a> ステータスバー</td>
+  <td><span class="chip none">無い</span></td>
+  <td>ファイル名・未保存の印・検証の件数は、ヘッダーの右にある</td>
+  <td>下端に 1 行。左にファイルと保存と問題の件数、右に今の選択とプレビューの状態</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">移動とコマンド <span class="refs inline">調査レポート: <a href="research-report.html#h17">移動とコマンド</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P06">P06</a> コマンドパレット</td>
+  <td><span class="chip none">無い</span></td>
+  <td>移動はクリックだけ。検証の行・フローの画面・プレビューの帯からは飛べる</td>
+  <td>Cmd/Ctrl+K で、画面・ダイアログ・エンティティ・部品・操作を名前で引く</td>
+  <td class="nowrap"><a href="#p2">2</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P07">P07</a> ショートカットの見える化</td>
+  <td><span class="chip part">一部</span></td>
+  <td>元に戻す・やり直す・保存・木のキー操作はある。キーはどこにも書かれていない</td>
+  <td>ボタンの説明とパレットの行にキーを併記し、「?」で一覧を出す</td>
+  <td class="nowrap"><a href="#p2">2</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P08">P08</a> コンテキストメニュー</td>
+  <td><span class="chip none">無い</span></td>
+  <td>部品の操作は、パネルの見出しの ↑ ↓・「移す…」・×</td>
+  <td>木の行とキャンバスの部品に、同じ操作のメニューを出す（右クリックとキー）</td>
+  <td class="nowrap"><a href="#p5">5</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">構造の編集 <span class="refs inline">調査レポート: <a href="research-report.html#h25">構造の編集と部品の追加</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P09">P09</a> 構成ツリーと選択の同期</td>
+  <td><span class="chip part">一部</span></td>
+  <td>木・プレビューの枠・検証の行で選択がそろう。キー操作（↑ ↓・Space・Enter・Delete）と、誤りの印もある。開閉・ホバーの連動・読み上げ用の木の意味付けは無い</td>
+  <td>開閉と ← →、ホバーの連動、木としての意味付けを足す</td>
+  <td class="nowrap"><a href="#p5">5</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P10">P10</a> ドラッグで並べ替え・入れ子の変更</td>
+  <td><span class="chip none">無い</span></td>
+  <td>↑ ↓ と「移す…」（外へ出す・前後の Box の中へ・Box で包む）。キーボードだけで済む手段はそろっている</td>
+  <td>挿入の線を出すドラッグを足す。今の手段はそのまま残す</td>
+  <td class="nowrap"><a href="#p5">5</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P11">P11</a> 部品パレットと挿入</td>
+  <td><span class="chip part">一部</span></td>
+  <td>「＋ 部品を追加…」の選択肢。入る場所（〈id〉の中の末尾・〈id〉の後ろ）は出る。検索・説明は無い</td>
+  <td>検索できる一覧にし、部品ごとに 1 行の説明を付ける</td>
+  <td class="nowrap"><a href="#p5">5</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P12">P12</a> キャンバス上の直接操作</td>
+  <td><span class="chip part">一部</span></td>
+  <td>「部品を選ぶ」を入れた間だけ、プレビューの部品を押して選べる。選んだ部品に枠と名札が付く</td>
+  <td>編集中は選べるのを既定にし、選んだ部品のそばに小さな操作の帯を出す</td>
+  <td class="nowrap"><a href="#p3">3</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">プロパティの編集 <span class="refs inline">調査レポート: <a href="research-report.html#h34">プロパティと式の編集</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P13">P13</a> インスペクタの区分け</td>
+  <td><span class="chip part">一部</span></td>
+  <td>見出し（種類・id・↑ ↓・移す・×）の下に、欄・遷移・アクションが 1 本に並ぶ。既定と違う値の印は無い</td>
+  <td>「内容・見た目・動作」の折りたたみに分け、変えた項目に印と「既定に戻す」を付ける</td>
+  <td class="nowrap"><a href="#p4">4</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P14">P14</a> 値と式の切り替えと評価結果</td>
+  <td><span class="chip part">一部</span></td>
+  <td>欄に <code>{{ }}</code> を直接書ける。候補は名前だけの一覧。結果はプレビューで確かめる</td>
+  <td>欄の下に、今の見本のレコードでの結果と型を出す。候補に型と今の値を添える</td>
+  <td class="nowrap"><a href="#p4">4</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P15">P15</a> 欄のその場の検証</td>
+  <td><span class="chip has">有る</span></td>
+  <td>欄の下に理由、木の行に印。ただし、式の名前の打ち間違いは検証の一覧には出ない</td>
+  <td>欄に出している誤りを、検証の一覧にも出す</td>
+  <td class="nowrap"><a href="#p4">4</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P16">P16</a> アクションの組み立て</td>
+  <td><span class="chip part">一部</span></td>
+  <td>並べ替え・削除のできる一覧はある。中身の編集は JSON の手書き</td>
+  <td>種類ごとのフォームで編集する。JSON は「コードで見る」に残す</td>
+  <td class="nowrap"><a href="#p4">4</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">フィードバック <span class="refs inline">調査レポート: <a href="research-report.html#h43">フィードバックと検証</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P17">P17</a> 問題の一覧から場所へ飛ぶ</td>
+  <td><span class="chip has">有る</span></td>
+  <td>検証のパネル。絞り込みと、行から部品・遷移・エンティティへの移動がある</td>
+  <td>下のパネルの 1 つ目のタブにする。画面の一覧にも、画面ごとの件数を出す</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P18">P18</a> 通知の段階</td>
+  <td><span class="chip part">一部</span></td>
+  <td>欄の下の文・お知らせの帯・確認のダイアログ。済んだ操作の短い知らせ（「元に戻す」つき）は無い</td>
+  <td>削除や取り消しの後に、短い知らせと「元に戻す」を出す。帯は全体に関わることだけに使う</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P19">P19</a> 実行の記録</td>
+  <td><span class="chip part">一部</span></td>
+  <td>プレビュー区画の「ログ」。開くと画面が縮む。実行中の state とパラメータは見られない</td>
+  <td>ログを下のパネルへ移す。state・パラメータ・見本のレコードを見る「データ」のタブを足す</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">結果の確認 <span class="refs inline">調査レポート: <a href="research-report.html#h52">プレビューと実行</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P20">P20</a> 編集と実行の切り替え</td>
+  <td><span class="chip plain">別の形</span></td>
+  <td>編集の横で、プレビュー区画のアプリが動き続ける。編集しても実行中の状態は保たれる</td>
+  <td>中央のキャンバスで「選ぶ／動かす」を切り替える。動かしたまま直せる今の良さは残す</td>
+  <td class="nowrap"><a href="#p3">3</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P21">P21</a> 画面幅と見本データの切り替え</td>
+  <td><span class="chip part">一部</span></td>
+  <td>見本のレコードは切り替えられる。幅は、区画の幅がそのまま画面の幅になる</td>
+  <td>キャンバスの上に、幅の選択肢（狭い・標準・広い・合わせる）と見本のレコードを並べる</td>
+  <td class="nowrap"><a href="#p3">3</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">履歴と保存 <span class="refs inline">調査レポート: <a href="research-report.html#h61">履歴と保存</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P22">P22</a> 履歴の一覧つきの元に戻す</td>
+  <td><span class="chip part">一部</span></td>
+  <td>編集ごとにラベルがあり、ボタンの説明に次に戻す内容が出る。一覧と、戻した後の知らせは無い</td>
+  <td>下のパネルに「履歴」のタブ。行を押すとその時点へ戻る。戻した後に何を戻したかを知らせる</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P23">P23</a> 保存状態の表示</td>
+  <td><span class="chip has">有る</span></td>
+  <td>ファイル名・（未保存）・●、ブラウザへの自動保存と復元</td>
+  <td>置き場所をステータスバーへ移す。自動保存した時刻を添える</td>
+  <td class="nowrap"><a href="#p1">1</a></td>
+</tr>
+
+<tr><td colspan="5" style="background:#faf9f6;font-weight:600;color:var(--ink-2)">はじめての案内 <span class="refs inline">調査レポート: <a href="research-report.html#h66">導入と空の状態</a></span></td></tr>
+<tr>
+  <td class="nowrap"><a class="pid" href="pattern-sample.html#P24">P24</a> 空の状態からの誘導</td>
+  <td><span class="chip part">一部</span></td>
+  <td>空の画面・空のパネルに案内の文がある。題材・テンプレート・ER からの生成もある</td>
+  <td>空のキャンバスの中央に、次の一手のボタンを 1〜2 個置く（部品を追加・テンプレートから作る）</td>
+  <td class="nowrap"><a href="#p3">3</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<p class="small">「今の姿」は、2027 年 1 月 2 日時点の作業ツリーのコードと画面で確かめました。サンプルは、今のエディタの題材（機器の設定＆モニタリング）を借りた模型で、エディタ本体のコードは使っていません。</p>
+
+<h2 id="target">4. 目指す画面</h2>
+
+<p>6 つの提案をすべて入れた後の画面ビューは、次の割り付けになります。新しく作る領域は 3 つ（パンくず・下のパネル・ステータスバー）で、残りは今ある部品の置き場所を変えたものです。</p>
+
+<div class="schematic">
+  <h4>目指す領域（画面ビュー）</h4>
+  <div class="frame" style="grid-template-columns: 72px 22fr 44fr 30fr; grid-template-rows: auto auto minmax(150px, 1fr) auto auto;">
+    <div class="r" style="grid-area: 1 / 1 / 2 / 5"><b>上のバー</b>プロジェクト名・ファイル ▾・保存・元に戻す／やり直す・検索とコマンド（⌘K）・コードを書き出す・プレビュー</div>
+    <div class="r" style="grid-area: 2 / 1 / 5 / 2"><b>切替</b>ER<br>データ<br>フロー<br>画面</div>
+    <div class="r" style="grid-area: 2 / 2 / 5 / 3"><b>サイドバー</b>画面とダイアログ<br>構成（木）<br>部品を追加</div>
+    <div class="r new" style="grid-area: 2 / 3 / 3 / 4"><b>パンくず</b>画面 › 機器詳細 › toolbar › back</div>
+    <div class="r main" style="grid-area: 3 / 3 / 4 / 4"><b>キャンバス</b>編集中の画面そのもの。<br>選ぶ ⇄ 動かす・見本のレコード・幅</div>
+    <div class="r" style="grid-area: 2 / 4 / 4 / 5"><b>インスペクタ</b>内容・見た目・動作。<br>式の結果をその場に出す</div>
+    <div class="r new" style="grid-area: 4 / 3 / 5 / 5"><b>下のパネル</b>問題・ログ・履歴・データ</div>
+    <div class="r new" style="grid-area: 5 / 1 / 6 / 5"><b>ステータスバー</b>ファイル名・保存の状態・エラーと警告の件数 ／ 今の選択・モード</div>
+  </div>
+  <p class="legend"><i></i>新しく作る領域<i class="w"></i>結果が見える場所。いつも編集中の画面を映す</p>
+</div>
+
+<figure>
+  <img src="img/sample-screen-edit.png" alt="サンプルの画面ビュー。左に画面の一覧と構成の木、中央に編集中の画面、右にインスペクタ、下にパネル、下端にステータスバーがある" width="1400" height="900" loading="lazy">
+  <figcaption>この割り付けをサンプルで開いたところ（1400×900）。中央のキャンバスは、選んでいる部品に枠と名札を付けて、編集中の画面を映す。<a href="pattern-sample.html#P02">サンプルで開く</a></figcaption>
+</figure>
+
+<h3 id="target-moves">4.1 今の部品の行き先</h3>
+
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="今の部品の行き先の表">
+<table class="tight">
+<thead><tr><th>今の領域</th><th>行き先</th><th>変わること</th></tr></thead>
+<tbody>
+<tr><td>ヘッダーのファイルの操作（新規・開く・題材を開く・名前を付けて保存）</td><td>上のバーの「ファイル ▾」と、コマンドパレット</td><td>上のバーが 1 段に収まる。「保存」と「コードを書き出す」は外に残す</td></tr>
+<tr><td>ヘッダーのファイル名・未保存の印・検証の件数</td><td>ステータスバーの左</td><td>窓が狭くても隠れない。件数を押すと下のパネルの「問題」が開く</td></tr>
+<tr><td>ビュー切替（ER・データ・フロー・画面）</td><td>そのまま（名前は残す）</td><td>ビューごとの問題の件数を小さく添える</td></tr>
+<tr><td>画面とダイアログの一覧</td><td>サイドバーの上の区分</td><td>画面ごとの問題の件数を添える</td></tr>
+<tr><td>中身（ノードの木）と「＋ 部品を追加…」</td><td>サイドバーの下の区分</td><td>一覧との境を仕切りで動かせる。木を長く見られる</td></tr>
+<tr><td>設定（役割・エンティティ・テンプレート・パラメータ）</td><td>画面そのものを選んだときのインスペクタ</td><td>木とパネルの上にあった帯が無くなり、縦の場所が空く</td></tr>
+<tr><td>部品のパネル</td><td>右のインスペクタ</td><td>区分けと、式の結果の表示が付く</td></tr>
+<tr><td>この画面のプレビュー</td><td>中央のキャンバス</td><td>主役になり、いつも出ている。押すと部品が選ばれる</td></tr>
+<tr><td>プレビュー区画</td><td>画面ビューでは、キャンバスの「動かす」。ER・データ・フローでは、今と同じ右の区画</td><td>画面ビューに 2 つあったプレビューが 1 つになる</td></tr>
+<tr><td>プレビュー区画の「ログ」</td><td>下のパネルの「ログ」</td><td>開いても画面が縮まない</td></tr>
+<tr><td>検証の結果のパネル</td><td>下のパネルの「問題」</td><td>高さを仕切りで変えられる</td></tr>
+<tr><td>お知らせの帯</td><td>そのまま</td><td>全体に関わることだけに使い、済んだ操作は短い知らせに分ける</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="target-compare">4.2 今とサンプルを並べる</h3>
+
+<div class="compare">
+  <figure>
+    <span class="tag">今</span>
+    <img src="img/now-screen-preview.png" alt="今のエディタ。プレビュー区画にはダッシュボードが出ていて、編集中の機器詳細は見えない" width="1400" height="900" loading="lazy">
+    <figcaption>結果が見える場所は右端の約 390px。映っているのは最初の画面で、編集中の「機器詳細」ではない。</figcaption>
+  </figure>
+  <figure>
+    <span class="tag after">サンプル</span>
+    <img src="img/sample-expression.png" alt="サンプル。式の欄の下に評価結果が出ていて、中央のキャンバスに編集中の画面が映っている" width="1400" height="900" loading="lazy">
+    <figcaption>結果は中央にあり、編集中の画面を映す。式の欄の下には、今の見本のレコードでの結果が出る。</figcaption>
+  </figure>
+</div>
+
+<p>幅の目安を計算すると、窓が 1400px のとき、切替 72・サイドバー 260・インスペクタ 320 を引いて、キャンバスは 750px 前後になります。1100px では、サイドバー 220・インスペクタ 280 にして 530px 前後です。今は、どちらの幅でも結果の枠は 400px 前後で、1100px では編集の列が 200〜280px に詰まります。これは割り付けの計算で、実装して測った値ではありません。</p>
+
+<div class="compare">
+  <figure>
+    <span class="tag after">サンプル</span>
+    <img src="img/sample-run.png" alt="サンプルで動かしているところ。キャンバスの中でダイアログが開き、ステータスバーの色が変わっている" width="1400" height="900" loading="lazy">
+    <figcaption>「動かす」に切り替えたところ。押すとアプリが動く。木とインスペクタは使えるままで、直した結果は動いている画面にすぐ出る。<a href="pattern-sample.html#P20">サンプルで開く</a></figcaption>
+  </figure>
+  <figure>
+    <span class="tag after">サンプル</span>
+    <img src="img/sample-palette.png" alt="サンプルのコマンドパレット。入力欄の下に、画面・部品・操作の候補が並び、右にショートカットが出ている" width="1400" height="900" loading="lazy">
+    <figcaption>コマンドパレット。画面・部品・操作を 1 つの欄から名前で引く。<a href="pattern-sample.html#P06">サンプルで開く</a></figcaption>
+  </figure>
+</div>
+
+<h2 id="proposals">5. 適用の提案</h2>
+
+<p>照合の結果を、実装のまとまりとして 6 つに分けました。「手間」は、<span class="chip plain">小</span> = 今ある部品に足すだけで、画面の並びは変えない、<span class="chip plain">中</span> = 新しい部品を作り、いくつかの部品を置き換える、<span class="chip plain">大</span> = 画面の並びを変え、テスト・確認用のスクリプト・手引きの作り直しを伴う、の 3 段階です。コードを読んだうえでの見積もりで、測った値ではありません。</p>
+
+<section class="proposal">
+  <header>
+    <h3 id="p1">提案 1　外枠を整える</h3>
+  </header>
+  <p class="tags"><a class="pid" href="pattern-sample.html#P01">P01</a><a class="pid" href="pattern-sample.html#P05">P05</a><a class="pid" href="pattern-sample.html#P17">P17</a><a class="pid" href="pattern-sample.html#P18">P18</a><a class="pid" href="pattern-sample.html#P19">P19</a><a class="pid" href="pattern-sample.html#P22">P22</a><a class="pid" href="pattern-sample.html#P23">P23</a> <span class="chip plain">手間 中</span> <span class="chip accent">並びは変えない</span></p>
+  <p>ステータスバーを新しく作り、下の領域を「問題・ログ・履歴」のタブつきのパネルにし、ヘッダーを 1 段に収めます。状態を見る場所と、操作する場所を分けるのがねらいです。</p>
+  <dl class="facts">
+    <dt>変える所</dt>
+    <dd>
+      <ul>
+        <li><strong>ステータスバー（新規）。</strong>左にファイル名・保存の状態・エラーと警告の件数（押すと「問題」が開く）。右に今の選択（画面 › 部品）と、プレビューの状態（動いている画面の名前。「部品を選ぶ」が入っている間は色を変える）。</li>
+        <li><strong>ヘッダー</strong>（<code>components/Header.tsx</code>）。「新規・開く・題材を開く・名前を付けて保存」を「ファイル ▾」にまとめ、「保存」「コードを書き出す」「元に戻す／やり直す」「プレビュー」を残す。ファイル名・未保存の印・検証の件数はステータスバーへ移す。</li>
+        <li><strong>下のパネル</strong>（今の <code>components/IssuesPanel.tsx</code>）。タブを「問題・ログ・履歴」にし、高さを仕切りで変えられるようにする。開閉と高さは、プレビュー区画の幅と同じ入れ物（<code>state/preview-width.ts</code> の設定）に記憶する。</li>
+        <li><strong>ログ</strong>を、プレビュー区画（<code>preview/PreviewPane.tsx</code>）から下のパネルへ移す。</li>
+        <li><strong>履歴</strong>のタブに、編集のラベル（今もストアの <code>history</code> にある）を新しい順に並べ、行を押すとその時点へ戻す。元に戻した直後には、何を戻したかを短く知らせる。</li>
+      </ul>
+    </dd>
+    <dt>調査での根拠</dt>
+    <dd>VS Code の Status Bar は、左に全体に関わるもの、右に文脈のものを置く決まりで、問題は、Status Bar の件数・Problems の一覧・その場の波線・スクロールバー脇の目盛りの 4 か所に同時に出ます。Appsmith の下の Debugger は Linter・Response・Logs・State などのタブ、Retool は status bar と Debug Tools を持ちます。JetBrains の指針は、ツールバーに載せるのは「その機能の利用者の 5% 超が使う項目だけ」としています。NN/g は、取り消せる操作には確認より「元に戻す」を勧めています。<span class="refs">調査レポート: <a href="research-report.html#h13">下のパネルと Status Bar</a>・<a href="research-report.html#h44">1 つの問題を複数の場所に出す</a>・<a href="research-report.html#h63">確かめるより、元に戻せるように</a></span></dd>
+    <dt>片づく課題</dt>
+    <dd>見送りの <code>undo-no-feedback</code>（元に戻すの手応え）と <code>preview-log-squeezes-device</code>（ログで画面が縮む）、<code>edit-vertical-chrome</code> のうちヘッダーの 2 段目。持ち越しの <code>co-header-filename-hidden</code>。</dd>
+    <dt>費用と注意</dt>
+    <dd>ステータスバーの高さは 24px 前後に抑えます（VS Code は 2026 年の見た目の刷新で、横に 20px、縦に 12〜18px 広げたところ、意見募集で否定の反応が肯定の約 4 倍付き、詰めた表示と元に戻す設定を足しました）。手引きの画像 12 枚のすべてにヘッダーが写っているので、撮り直しになります。</dd>
+  </dl>
+</section>
+
+<section class="proposal">
+  <header>
+    <h3 id="p2">提案 2　探して飛ぶ</h3>
+  </header>
+  <p class="tags"><a class="pid" href="pattern-sample.html#P04">P04</a><a class="pid" href="pattern-sample.html#P06">P06</a><a class="pid" href="pattern-sample.html#P07">P07</a> <span class="chip plain">手間 小〜中</span> <span class="chip accent">並びは変えない</span></p>
+  <p>コマンドパレット、パンくず、ショートカットの表示、使われている所の逆引きを足します。4 つのビューをまたぐ移動が、クリックを重ねる形から、名前を打つ形になります。</p>
+  <dl class="facts">
+    <dt>変える所</dt>
+    <dd>
+      <ul>
+        <li><strong>コマンドパレット（新規）。</strong>Cmd/Ctrl+K で開く。引けるのは、画面・ダイアログ・エンティティ・今の画面の部品と、操作（ビューの切り替え・プレビュー・保存・書き出し・元に戻す、など）。最初の版は、ストアにある操作（<code>setView</code>・<code>openInScreenView</code>・<code>select</code>・<code>togglePreview</code>・<code>undo</code>・<code>redo</code>）と、ファイルの操作を一覧に登録するだけで作れます。</li>
+        <li><strong>パンくず。</strong>画面ビューの見出し（種類・名前・id）を「画面 › 機器詳細 › toolbar › back」に替え、途中を押すとその親を選ぶ。</li>
+        <li><strong>ショートカットの表示。</strong>ボタンの説明とパレットの行にキーを併記し、「?」で一覧を出す。</li>
+        <li><strong>使われている所を引く。</strong>エンティティや属性を削除するときに出している「影響する参照」の一覧を、削除しないときにも、パレットとパネルから引けるようにする。調べる関数（<code>findReferences</code>）はもうあります。画面については、来ている遷移の一覧を出す（今は削除のときに本数だけを伝えている）。サンプルには入れていません。</li>
+        <li><strong>モーダルの土台を 1 つにする。</strong>確認・「移す…」・「ER から画面を生成…」・パレットを同じ土台に載せ、フォーカスを中に閉じ込め、Esc で閉じ、閉じたら元の場所へ戻す。</li>
+      </ul>
+    </dd>
+    <dt>調査での根拠</dt>
+    <dd>VS Code の Command Palette は、キーの併記・あいまい一致・履歴で見つけやすくしています。JetBrains の Search Everywhere と Visual Studio の All-In-One Search は、「名前で引く対象」と「操作」を 1 つの窓にまとめています。デザインツールの 6 製品（Figma・Webflow・Framer・Builder.io・Webstudio・FlutterFlow）と、フローや表の道具（n8n・Stately・NocoDB・Airtable など）が、同じ ⌘/Ctrl+K で開きます。Webflow はキャンバスの下に、選んだ要素の祖先のパンくずを出します。Retool は式やイベントの横断検索を、Budibase はデータの側から使っている画面を開く操作を持ちます。WAI-ARIA の作法では、パレットは combobox と listbox の組み合わせで作ります。<span class="refs">調査レポート: <a href="research-report.html#h18">コマンドパレット</a>・<a href="research-report.html#h19">対象と操作を 1 つの窓で引く</a>・<a href="research-report.html#h20">使われている所の逆引き</a>・<a href="research-report.html#h21">パンくず</a>・<a href="research-report.html#h96">キーボードの規約</a></span></dd>
+    <dt>片づく課題</dt>
+    <dd>見送りの <code>confirm-dialog-and-issues-panel-keyboard</code>（確認ダイアログのキーボード）と、持ち越しの <code>co-modal-focus-not-trapped</code>。どちらもモーダルの土台で片づきます。</dd>
+    <dt>費用と注意</dt>
+    <dd>パレットは、使う人にとっての近道であって、唯一の入口にはしません（WAI-ARIA も、ショートカットを移動の代わりにしないよう求めています）。ボタンとメニューからも同じ操作に届くようにします。</dd>
+  </dl>
+</section>
+
+<section class="proposal">
+  <header>
+    <h3 id="p3">提案 3　画面ビューを三分割にし、プレビューを 1 つにする</h3>
+  </header>
+  <p class="tags"><a class="pid" href="pattern-sample.html#P02">P02</a><a class="pid" href="pattern-sample.html#P03">P03</a><a class="pid" href="pattern-sample.html#P12">P12</a><a class="pid" href="pattern-sample.html#P20">P20</a><a class="pid" href="pattern-sample.html#P21">P21</a><a class="pid" href="pattern-sample.html#P24">P24</a> <span class="chip plain">手間 大</span> <span class="chip accent">並びを変える</span></p>
+  <p>左に構造（画面の一覧と木）、中央に結果（編集中の画面）、右にプロパティ（部品のパネル）。今の「この画面のプレビュー」を中央の主役にし、動いているアプリのプレビューは、同じ場所での「動かす」に統合します。3 段に分けて進められます。</p>
+  <dl class="facts">
+    <dt>変える所</dt>
+    <dd>
+      <ol>
+        <li><strong>並べ替える。</strong>木を左の一覧の下へ、「この画面のプレビュー」を中央へ、部品のパネルを右へ動かす。機能は変えない。左と右の境に、プレビュー区画と同じ仕切りを付ける。</li>
+        <li><strong>設定をインスペクタへ移す。</strong>役割・エンティティ・テンプレート・パラメータを、画面そのものを選んだときに右へ出す。木とパネルの上の帯（今は 100px 前後）が無くなる。</li>
+        <li><strong>プレビューを 1 つにする。</strong>キャンバスに「選ぶ／動かす」の切り替えを置く。「選ぶ」は今の「部品を選ぶ」を既定にした状態、「動かす」は今の「ここからプレビュー」を中央で動かした状態。画面ビューでは右端の区画を出さない。ER・データ・フローのビューでは、今と同じ右の区画として出す。</li>
+      </ol>
+    </dd>
+    <dt>調査での根拠</dt>
+    <dd>ドラッグ＆ドロップ型のローコード 5 製品（Appsmith・Retool・ToolJet・Lowcoder・UI Bakery）は、左にナビとツリー、中央にキャンバス、右にプロパティ、下にクエリかデバッグ、という割り付けに収束しています。木が中心の Budibase も、左に Screens と Components、右に設定という同じ形で、2023 年に一覧と木を 1 つの面にまとめました。IDE のデザイナー 6 種も、パレット・ツリー・デザイン面・プロパティの組み合わせで共通です。「選ぶ／動かす」の切り替えは、Plasmic がいちばん近い形です。<code>interactive</code> をオンにすると押して状態を変えられ、オフに戻しても、その状態のまま編集を続けられます。Xcode の SwiftUI のキャンバス（Live と Selectable）も同じ考え方です。Apple の指針は、インスペクタを「選択に追従して自動で変わるもの」としています。<span class="refs">調査レポート: <a href="research-report.html#h9">役割で割る面</a>・<a href="research-report.html#h52">同じ面で「選ぶ」と「動かす」を切り替える</a>・<a href="research-report.html#h55">モードを 2 つ以上の合図で示す</a>・<a href="research-report.html#h5">構成の近い製品</a></span></dd>
+    <dt>片づく課題</dt>
+    <dd>見送りの <code>edit-vertical-chrome</code>（1100×700 で縦が狭い）と、一緒に扱う予定だった <code>co-stacked-tree-rows</code>・<code>co-stacked-sample-open</code>・<code>co-low-window-sample</code>。ラウンド 1 で個別に直した、幅・高さ・はみ出しの課題（16 件）の根も、ここにあります。</dd>
+    <dt>費用と注意</dt>
+    <dd>
+      <ul>
+        <li><strong>今の良さを残す。</strong>動いているアプリを、編集しても状態を保ったまま直せる動きは、ラウンド 1 で作った強みです。「動かす」の間も木とインスペクタは使えるままにします。止めるのは「押したときに部品を選ぶ」ことだけです。</li>
+        <li><strong>モードは 2 つ以上の合図で示す。</strong>切り替えのボタンの見た目、キャンバスの枠の色、ステータスバーの色を重ねます（NN/g の指針。Visual Studio は、デバッグ中などのモードごとにステータスバーの色を決めています）。</li>
+        <li><strong>確認用の資産の作り直し。</strong><code>views/ScreenView.tsx</code> と <code>preview/</code> の並びが変わるので、単体テスト（画面ビューとプレビュー）・確認用のスクリプト・手引きの画像 09〜12 と本文が対象になります。1 段目（並べ替え）だけなら、作り直しは並びに触れる部分で済みます。</li>
+      </ul>
+    </dd>
+  </dl>
+</section>
+
+<section class="proposal">
+  <header>
+    <h3 id="p4">提案 4　パネルをインスペクタの形にする</h3>
+  </header>
+  <p class="tags"><a class="pid" href="pattern-sample.html#P13">P13</a><a class="pid" href="pattern-sample.html#P14">P14</a><a class="pid" href="pattern-sample.html#P15">P15</a><a class="pid" href="pattern-sample.html#P16">P16</a> <span class="chip plain">手間 中〜大</span> <span class="chip accent">小さく分けられる</span></p>
+  <p>部品のパネルの中身を、区分け・式の結果・アクションの組み立ての 3 点で作り直します。開発者の投稿を分析した研究では、ローコードでいちばん難しい話題は、動的なイベントの扱いでした（下の「調査での根拠」）。見送りの 9 件のうち 5 件がここに入ります。</p>
+  <dl class="facts">
+    <dt>変える所</dt>
+    <dd>
+      <ol>
+        <li><strong>式の結果を欄の下に出す。</strong>今の見本のレコードで評価した結果と型を、式の欄の下に出す。<code>views/screen/node-check.ts</code> は、誤りを見つけるために、もう式を見本のレコードで評価しています。その値を見せるところから始められます。候補の一覧には、名前に加えて型と今の値を添えます。</li>
+        <li><strong>式の誤りを、検証の一覧にも出す。</strong>欄の下と木の行に出している誤り（名前の打ち間違いなど）を「問題」にも並べ、行から欄へ飛べるようにする。表の列の式も対象にする。</li>
+        <li><strong>区分けする。</strong>「内容・見た目・動作」の折りたたみに分け、開閉を記憶する。既定と違う値に印を付け、項目ごとに「既定に戻す」を置く。</li>
+        <li><strong>アクションをフォームで組む。</strong>種類（画面遷移・ダイアログを開く・ダイアログを閉じる・戻る・state を変える・レコードを保存・レコードを削除）ごとのフォームにする。ダイアログを閉じた後の続き（<code>onClose</code>）は、段を下げて見せる。JSON は「コードで見る」に残す。</li>
+        <li><strong>state とパラメータの置き場所を作る。</strong>画面そのものを選んだときのインスペクタに、「パラメータ」と「state」の区分を置き、定義と削除ができるようにする。</li>
+      </ol>
+    </dd>
+    <dt>調査での根拠</dt>
+    <dd>Appsmith は、式の欄に、期待する型・例・実際の値・誤りと発生元へのリンクをまとめた評価結果を出します。値の出どころと「既定に戻す」は、Android Studio（設定した属性を先に出す）、Qt（太字とリセットの矢印）、Webflow と Webstudio（色分けと Alt+クリックでのリセット）で確認できました。イベントの組み立てでは、フォームで扱う深さに上限があります。Qt Design Studio は 1 段の条件分岐まで、Appsmith は成功時の続きを 2 階層までとし、その先はコードに任せます。Stack Overflow の投稿 約 5,000 件を分析した研究（Al Alamin ほか、2021 年）では、最も難しい話題が動的なイベントの扱いで、その話題の質問の 75.9% に、採択された回答がありませんでした。<span class="refs">調査レポート: <a href="research-report.html#h38">評価した結果を欄のそばに出す</a>・<a href="research-report.html#h36">値の出どころと「既定に戻す」</a>・<a href="research-report.html#h40">イベントの動作をフォームで組む</a>・<a href="research-report.html#h93">難所はイベントとデータの結線</a></span></dd>
+    <dt>片づく課題</dt>
+    <dd>見送りの <code>action-editing-json-only</code>・<code>state-and-params-not-editable</code>・<code>expr-errors-outside-validation</code>・<code>preview-expression-errors</code>・<code>edit-binding-candidates</code>。持ち越しの <code>co-action-json-draft</code> と、<code>edit-labels-hints</code> の残り。</dd>
+    <dt>費用と注意</dt>
+    <dd>1 と 2 は並びと関係が無く、先に入れられます。3〜5 は、提案 3 でパネルが右へ移った後に入れると、置き直しが 1 回で済みます。サンプルは区分けをタブで見せていますが、今の欄の数（部品あたり 5〜10）なら折りたたみだけで足ります。NN/g は、畳むのは 2 段までにするよう勧めています。</dd>
+  </dl>
+</section>
+
+<section class="proposal">
+  <header>
+    <h3 id="p5">提案 5　木を直接さわれるようにする</h3>
+  </header>
+  <p class="tags"><a class="pid" href="pattern-sample.html#P08">P08</a><a class="pid" href="pattern-sample.html#P09">P09</a><a class="pid" href="pattern-sample.html#P10">P10</a><a class="pid" href="pattern-sample.html#P11">P11</a> <span class="chip plain">手間 中</span></p>
+  <p>木を、選ぶ場所から、組み替える場所にします。今はパネルの見出しにある操作（↑ ↓・「移す…」・×）を、木の行の上でも使えるようにします。</p>
+  <dl class="facts">
+    <dt>変える所</dt>
+    <dd>
+      <ul>
+        <li>木に、開閉と ← →（畳む・開く）、木としての意味付け（読み上げで階層と位置が伝わる）を足す。</li>
+        <li>木の行とキャンバスの部品に、右クリックとキーで開くメニューを出す（前へ・後ろへ・複製・Box で包む・外へ出す・削除）。複製は今のエディタに無いので、新しく作る。</li>
+        <li>木の行にポインタを載せるとキャンバスの部品が光り、逆も光る。</li>
+        <li>「＋ 部品を追加…」を、検索できて、部品ごとに 1 行の説明がある一覧にする。入る場所の案内（今もある）はそのまま使う。</li>
+        <li>最後に、挿入の線を出すドラッグを足す。</li>
+      </ul>
+    </dd>
+    <dt>調査での根拠</dt>
+    <dd>Figma と Penpot は、木のキー操作が「Enter で子へ、Shift+Enter で親へ、Tab で兄弟へ」でそろっています。WAI-ARIA の木の作法は別で、→ で開くか子へ、← で閉じるか親へ移ります。今の木は ↑ ↓ で動くので、後者に合わせるのが自然です。Budibase は木の上で、⌘+↑/↓ の移動・← → の開閉・複製・切り取りと貼り付けができます。Webflow の木（Navigator）では、ドラッグで意図しない入れ子になるという利用者の投稿が続き、右クリックの Move と Wrap（2023 年）とホットキー（2026 年）が後から足されました。Visual Studio の Toolbox は、ダブルクリックか Enter で部品を挿入できます。<span class="refs">調査レポート: <a href="research-report.html#h27">木のキー操作</a>・<a href="research-report.html#h28">ドラッグと、意図しない入れ子</a>・<a href="research-report.html#h29">包む・外す・変換する</a>・<a href="research-report.html#h30">部品を足す入口</a></span></dd>
+    <dt>片づく課題</dt>
+    <dd>持ち越しの <code>co-row-keys-shift</code>・<code>co-outline-event-keyboard</code> など、木のキー操作の残り。</dd>
+    <dt>費用と注意</dt>
+    <dd>ドラッグは最後にします。今のエディタは、キーボードだけで組み替えを終えられる手段を先に持っています。Webflow がたどった順（ドラッグが先で、メニューとキーが後）の逆で、そのまま強みになります。</dd>
+  </dl>
+</section>
+
+<section class="proposal">
+  <header>
+    <h3 id="p6">提案 6　図とデータのビューを揃える</h3>
+  </header>
+  <p class="tags"><span class="chip plain">手間 小〜中</span> <span class="chip accent">1 つずつ入れられる</span></p>
+  <p>ER・フロー・データのビューにも、同じ外枠（サイドバー・インスペクタ・下のパネル・ステータスバー）を当てます。そのうえで、図と表に固有のパターンを足します。サンプルには外枠だけを入れてあります。</p>
+  <dl class="facts">
+    <dt>変える所</dt>
+    <dd>
+      <ul>
+        <li><strong>ER とフロー。</strong>何も選んでいないときは、右のパネルの幅を抑え、図全体の要約（数と、直すものの件数）を出す（今は、プレビュー区画を開いた狭い窓で、図より広くなる）。畳むのは、利用者が選んだときだけにする。線は、右の点と相手の左の点を続けて押しても結べるが、案内には「ドラッグ」としか書いていない。案内に書き足し、1 つ目を押した後に「つなぐ先の点を押してください」と出す。点は、フローの全体を収めた倍率（0.56）で約 3px まで小さくなるので、押せる範囲は倍率によらず広く保つ。図の縮小表示は、数が増えてからでよい（<code>@xyflow/react</code> の組み込みの部品で足せる）。</li>
+        <li><strong>フロー。</strong>動かしている間、今いる画面（今も強調している）に加えて、そこから出ている遷移を強調する。</li>
+        <li><strong>データ。</strong>セルのキー操作を定番にそろえる（Enter か F2 で編集、Esc で取り消し、Tab で隣へ）。新しい行の空のセルに「必須」「既定値」を薄く出す。</li>
+      </ul>
+    </dd>
+    <dt>調査での根拠</dt>
+    <dd>Stately は、動かしている間、今の状態を枠で示し、送れるイベントを強調します。Node-RED は、未反映の変更（青い丸）と設定の誤り（赤い三角）を別の印にしています。ER では、ドラッグで結ぶ形（drawDB・dbdiagram）と、順に押して結ぶ形（MySQL Workbench・pgModeler）の両方がありました。<code>@xyflow/react</code> は、点を 2 つ続けて押して結ぶ操作を既定で有効にしています。何も選んでいないときの右の面は、Retool が「選んだときだけ出す」案を唐突だとして退け、アプリ全体の設定を出す形にしました。表の道具（Airtable・Baserow・Prisma Studio）は、Enter か F2 で編集、Esc で取り消し、というキー操作がそろっています（NocoDB は Enter かダブルクリック）。Prisma Studio は、新しい行の空のセルに <code>(required)</code> などのラベルを出します。<span class="refs">調査レポート: <a href="research-report.html#h80">動いている状態を図に重ねる</a>・<a href="research-report.html#h76">線を結ぶ 2 つの手</a>・<a href="research-report.html#h10">何も選んでいないときの右パネル</a>・<a href="research-report.html#h82">表のセルのキー操作</a>・<a href="research-report.html#h84">空のセルのラベル</a></span></dd>
+    <dt>片づく課題</dt>
+    <dd>持ち越しの <code>co-empty-inspector-width</code>（何も選んでいない右のパネルが図より広い）・<code>co-er-connect-small-zoom</code>（小さい倍率の ER 図で、寄り道したドラッグだと線が繋がらない）・<code>co-flow-parallel-labels</code>（線とラベルの重なり。これは線の描き方の直しが別に要る）。</dd>
+    <dt>費用と注意</dt>
+    <dd>調べた道具に共通する不満は、「自動の整列が手作業を壊す」「線が重なる」「検証が無いか、黙って失敗する」「詳細を開くと図が隠れる」の 4 つでした。今の「整列」には、実行の前に一言確かめるか、元に戻せることを知らせる形が合います。</dd>
+  </dl>
+</section>
+
+<h2 id="skip">6. 採らない・後回しにするパターン</h2>
+
+<p>調べたパターンのすべてが、今のエディタに合うわけではありません。次のものは、今は採らないことを勧めます。</p>
+
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="採らない・後回しにするパターンの表">
+<table class="tight">
+<thead><tr><th>パターン</th><th>判断</th><th>理由</th></tr></thead>
+<tbody>
+<tr>
+  <td>自由なドッキング・浮くパネル・複数のウィンドウ</td>
+  <td class="nowrap"><span class="chip none">採らない</span></td>
+  <td>Visual Studio や JetBrains は、数十の道具を 1 画面に収めるためにこの仕組みを持っています。今のエディタの道具は、数えても 10 個ほどです。置き場所は左・右・下の決まった 3 か所にして、仕切りと開閉と記憶だけを持てば足ります。Figma は 2024 年の刷新で浮くパネルを試し、固定して幅を変えられる形に戻しました（<a href="research-report.html#h11">調査レポート</a>）。</td>
+</tr>
+<tr>
+  <td>自由に配置するキャンバス（ドラッグで位置を決める）</td>
+  <td class="nowrap"><span class="chip none">採らない</span></td>
+  <td>今のモデルは Box の入れ子で、座標を持ちません。IDE の側でも、新しい UI フレームワークには、部品をドラッグして置く面が付かなくなりました。WinUI 3 は XAML Designer の対象外で、Compose・SwiftUI・Flutter の公式文書にもその面の記述は見当たらず、定義とプレビューの組み合わせです（<a href="research-report.html#h89">調査レポート</a>）。ローコードの側でも、固定のグリッドと、端末ごとに位置を二重に持つ作りは、借りないほうがよいものに挙がりました。ただし、業務アプリの開発者からドラッグ＆ドロップを求める声が残っていることも、調査で確認しています。</td>
+</tr>
+<tr>
+  <td>複数の画面をタブで同時に開く（<a class="pid" href="pattern-sample.html#P04">P04</a> の半分）</td>
+  <td class="nowrap"><span class="chip part">後回し</span></td>
+  <td>タブは、開くものが多いときの道具です（Retool は 2023 年、Appsmith は 2024 年に、クエリやコードを行き来するためにタブと分割を入れました）。画面とダイアログが 10 個前後なら、左の一覧とコマンドパレットで足ります。サンプルには入れてあるので、要るかどうかを触って確かめられます。</td>
+</tr>
+<tr>
+  <td>実行の間は編集を止める（プレビュー専用のモード）</td>
+  <td class="nowrap"><span class="chip none">採らない</span></td>
+  <td>プレビューの置き方は、製品で割れています（<a href="research-report.html#h53">調査レポート</a>）。Budibase はモーダル、ToolJet は新しいタブで開き、Appsmith と Retool は同じ画面のモードとして切り替えます。今のエディタは、動かしたまま直せて、状態も保たれます。この強みを残すために、切り替えるのは「押したときの意味」だけにします（提案 3）。</td>
+</tr>
+<tr>
+  <td>はじめての人向けの手順つきの案内（ツアー）</td>
+  <td class="nowrap"><span class="chip part">後回し</span></td>
+  <td>NN/g は、複雑な道具の利用者は読まずに触って覚える、としています。先に、空の状態に次の一手を置くこと（<a class="pid" href="pattern-sample.html#P24">P24</a>）と、題材を開く入口を目立たせることを勧めます。</td>
+</tr>
+<tr>
+  <td>見た目の作り替え（余白・角の丸み・配色）</td>
+  <td class="nowrap"><span class="chip none">採らない</span></td>
+  <td>VS Code・JetBrains・Visual Studio は、2023〜2026 年の刷新で、密度と見分けやすさについて反発を受け、元に戻す設定を足しました（<a href="research-report.html#h87">調査レポート</a>）。今回の提案は置き場所の話で、見た目は今のままにします。</td>
+</tr>
+<tr>
+  <td>AI に画面を作らせる入口</td>
+  <td class="nowrap"><span class="chip plain">範囲の外</span></td>
+  <td>Retool は 2026 年に AI が主役のビルダーを出し、ドラッグ＆ドロップも、押して直す編集も無い、という不満を受けています（<a href="research-report.html#h88">調査レポート</a>）（ToolJet も同じ年に、AI 向けの作り方を足しました）。このエディタには外から編集する口（MCP サーバー）がすでにあるので、将来の論点は入口より「外からの変更をどう見せるか」です（下の表）。</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="later">6.1 サンプルには入れていないが、後で検討する価値のあるもの</h3>
+
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="後で検討するパターンの表">
+<table class="tight">
+<thead><tr><th>パターン</th><th>どういうものか</th><th>今のエディタでの使いどころ</th></tr></thead>
+<tbody>
+<tr>
+  <td>位置の履歴（戻る・進む）</td>
+  <td>編集の取り消しとは別に、見ていた場所を戻る。VS Code と JetBrains にあり、Visual Studio は直近 20 か所を覚える</td>
+  <td>検証の行・フローの画面・プレビューの帯から飛んだ後に、元の場所へ戻る。提案 2 の後に足しやすい</td>
+</tr>
+<tr>
+  <td>外からの変更を差分で見せる</td>
+  <td>DrawSQL は、AI の変更をそのまま当てず、図の上で追加・変更・削除を色分けして確かめさせる。n8n も 2026 年に、図で見る差分を入れた</td>
+  <td>MCP サーバー経由の編集や、ファイルの読み直しの後に、何が変わったかを画面で見せる</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="loop">7. 使いやすさ改善ループとの関係</h2>
+
+<p>止めているループのラウンド 1 では、課題 53 件のうち 44 件を直し、9 件を見送りました。見送りの 9 件と、一部だけ直した 2 件は、すべて 6 つの提案のどれかに入ります。</p>
+
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="見送った課題と提案の対応の表">
+<table class="tight">
+<thead><tr><th>課題</th><th>中身</th><th>入る提案</th><th>そこでの扱い</th></tr></thead>
+<tbody>
+<tr><td><code>action-editing-json-only</code></td><td>アクションは JSON の手書きでしか直せない</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>種類ごとのフォームで組む</td></tr>
+<tr><td><code>state-and-params-not-editable</code></td><td>state と画面のパラメータを定義・削除する場所が無い</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>画面を選んだときのインスペクタに区分を置く</td></tr>
+<tr><td><code>expr-errors-outside-validation</code></td><td>式の名前の打ち間違いが、検証の一覧に出ない</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>欄に出している誤りを一覧にも出す</td></tr>
+<tr><td><code>preview-expression-errors</code></td><td>表の列の式の誤りに、印が出ない</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>同じ一覧に、表の列の式も入れる</td></tr>
+<tr><td><code>edit-binding-candidates</code></td><td>式の候補に説明が無い</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>候補に型と今の値を添える</td></tr>
+<tr><td><code>undo-no-feedback</code></td><td>元に戻しても、何がどこで変わったかが出ない</td><td class="nowrap"><a href="#p1">提案 1</a></td><td>履歴のタブと、戻した後の短い知らせ</td></tr>
+<tr><td><code>preview-log-squeezes-device</code></td><td>ログを開くと、プレビューの画面が縮む</td><td class="nowrap"><a href="#p1">提案 1</a></td><td>ログを下のパネルへ移す</td></tr>
+<tr><td><code>confirm-dialog-and-issues-panel-keyboard</code></td><td>確認のダイアログがフォーカスを取らず、Esc で閉じない</td><td class="nowrap"><a href="#p2">提案 2</a></td><td>モーダルの土台を 1 つにする</td></tr>
+<tr><td><code>edit-vertical-chrome</code></td><td>1100×700 で、編集の列の高さが足りない</td><td class="nowrap"><a href="#p1">提案 1</a>・<a href="#p3">3</a></td><td>ヘッダーを 1 段に。設定をインスペクタへ</td></tr>
+<tr><td><code>edit-labels-hints</code>（残り）</td><td>欄の説明と、呼び名の統一</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>区分けのときに、欄の名前と説明を見直す</td></tr>
+<tr><td><code>table-columns-empty-and-manual</code>（残り）</td><td>表の列の並べ替え</td><td class="nowrap"><a href="#p4">提案 4</a></td><td>アクションの一覧と同じ並べ替えの部品を使う</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>このほかに、関門とコードレビューで出て後回しにした細かい指摘が 62 件残っています（直したほうがよいもの 21、細かいもの 39、候補 2）。扱いは 3 つに分かれます。</p>
+
+<ul>
+  <li><strong>並びが変わると前提が変わるもの。</strong>幅・高さ・送りに関する指摘（<code>co-stacked-tree-rows</code>・<code>co-stacked-sample-open</code>・<code>co-low-window-sample</code>・<code>co-empty-inspector-width</code> など）は、提案 3 と 6 の後に確かめ直します。先に 1 件ずつ直すと、二度手間になります。</li>
+  <li><strong>提案に含まれるもの。</strong>キーボードとフォーカスの指摘（<code>co-modal-focus-not-trapped</code>・<code>co-row-keys-shift</code>・<code>co-outline-event-keyboard</code> など）は、提案 2 と 5 で扱います。</li>
+  <li><strong>提案とは関係なく残るもの。</strong>取り消しの細部（<code>co-undo-stack-blocked</code>・<code>co-double-undo</code>）や、文言の直しは、これまでどおりのやり方で進めます。</li>
+</ul>
+
+<p>ラウンド 1 の締めとして残っている、文書（手引き・はじめに・設計の説明）と実装の突き合わせの直しは、提案とは独立です。提案 1 以降は画面が変わるたびに手引きを直すことになるので、締めを先に済ませて区切りを付けるほうが、後の差分が読みやすくなります。</p>
+
+<h2 id="plan">8. 進め方の案</h2>
+
+<p>6 つの提案を、並びを変えないものから順に 3 段階に並べます。どの段階も、止めている改善ループと同じ進め方（レビュー → 計画 → 実装 → 確かめ）に載せられます。</p>
+
+<ol class="roadmap wide">
+  <li>
+    <h4>段階 1　足す</h4>
+    <p class="when">並びは変えない。今の画面にそのまま入る</p>
+    <ul>
+      <li><strong>提案 4 の前半（最初の 1 つ）</strong>: 式の結果の表示、式の誤りを検証の一覧へ</li>
+      <li>提案 1: ステータスバー、下のパネル（問題・ログ・履歴）、ヘッダーを 1 段に</li>
+      <li>提案 2: コマンドパレット、パンくず、逆引き、ショートカットの表示、モーダルの土台</li>
+    </ul>
+    <p class="when" style="margin:10px 0 0">終わると、見送りの 9 件のうち 6 件が片づく</p>
+  </li>
+  <li>
+    <h4>段階 2　組み替える</h4>
+    <p class="when">画面ビューの並びを変える。いちばん大きい</p>
+    <ul>
+      <li>提案 3 の 1: 木を左へ、結果を中央へ、パネルを右へ</li>
+      <li>提案 3 の 2: 設定をインスペクタへ</li>
+      <li>提案 3 の 3: プレビューを 1 つに（選ぶ／動かす）</li>
+    </ul>
+    <p class="when" style="margin:10px 0 0">終わると、1100×700 の狭さが片づき、結果が主役になる</p>
+  </li>
+  <li>
+    <h4>段階 3　深める</h4>
+    <p class="when">新しい並びの上で、中身を作り込む</p>
+    <ul>
+      <li>提案 4 の後半: 区分け、アクションのフォーム、state とパラメータ</li>
+      <li>提案 5: 木のメニュー・開閉・複製、部品の一覧、最後にドラッグ</li>
+      <li>提案 6: 図とデータのビュー</li>
+    </ul>
+    <p class="when" style="margin:10px 0 0">終わると、見送りの 9 件がすべて片づく</p>
+  </li>
+</ol>
+
+<h3 id="plan-cost">8.1 段階 2 の費用</h3>
+
+<p>段階 2 は、画面の並びに依存している確認用の資産を作り直します。対象は、画面ビューとプレビューの単体テスト、ラウンド 1 で使ってきた自動の確認（9 組・約 7,300 項目。リポジトリの外にあります）のうち並びに触れる部分、手引きの画像 12 枚と本文です。段階 1 は、ヘッダーと検証のパネルに触れる部分と、画像の撮り直しで済みます。</p>
+
+<h3 id="plan-parts">8.2 実装に使える部品</h3>
+
+<p>今のエディタは、画面の部品をすべて自前で書いています（依存は React・Zustand・immer・<code>@xyflow/react</code>・dagre）。提案に要る部品ごとに、調査時点（2027 年 1 月）の候補を並べます。版と更新の状況は、調査レポートの<a href="research-report.html#h102">部品の章</a>に詳しくあります。依存を足すときは、このリポジトリの決まり（公開から日の浅い版は使わず、1 つ前の版に固定する）に従います。</p>
+
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="実装に使える部品の表">
+<table class="tight">
+<thead><tr><th>要るもの</th><th>候補</th><th>注意</th></tr></thead>
+<tbody>
+<tr><td>仕切り（左・右・下）</td><td>今の <code>PreviewResizer</code> を 3 か所で使える形にする。ライブラリなら <code>react-resizable-panels</code>（MIT）か <code>allotment</code></td><td>今の仕切りは、キー操作と幅の記憶をもう持っている。自前で広げるのが近い</td></tr>
+<tr><td>コマンドパレット</td><td>自前（入力欄と一覧。サンプルの実装が参考になる）。ライブラリなら <code>kbar</code> か <code>cmdk</code></td><td><code>cmdk</code> は 2025 年 3 月から新しい版が出ていない</td></tr>
+<tr><td>ショートカット</td><td>今の <code>useShortcuts</code> を一覧（登録簿）にする。ライブラリなら <code>tinykeys</code>・<code>react-hotkeys-hook</code></td><td>入力欄の中の取り消しをブラウザに任せる今の作り込みは、残す</td></tr>
+<tr><td>メニュー・ポップオーバー・ダイアログ</td><td>ブラウザの <code>&lt;dialog&gt;</code> と自前。ライブラリなら <code>radix-ui</code>・<code>@base-ui/react</code>・<code>react-aria-components</code> のどれか 1 つ</td><td>どれかに決めると、パレット・式の候補・木のメニューの土台がそろう。決めるのは 1 回でよい</td></tr>
+<tr><td>木のドラッグ</td><td><code>pragmatic-drag-and-drop</code>。木ごとなら <code>react-arborist</code>・<code>headless-tree</code>・React Aria Components の Tree</td><td>以前の <code>@dnd-kit/core</code> は 2024 年 12 月で更新が止まり、新しい <code>@dnd-kit/react</code> は 0.x のまま</td></tr>
+<tr><td>式の欄</td><td>今の <code>&lt;input&gt;</code> に、自前の候補と結果の表示を足す。本格的にするなら CodeMirror 6</td><td>CodeMirror 6 は、React 用の包みを入れると圧縮後で 130 kB 前後。Appsmith と ToolJet も、評価結果の表示は自前で作っている</td></tr>
+<tr><td>短い知らせ</td><td>自前（今のお知らせの帯の隣に小さく）。ライブラリなら <code>sonner</code></td><td>誤りは知らせで流さず、欄と一覧に残す</td></tr>
+<tr><td>図の縮小表示・部品のそばの操作</td><td><code>@xyflow/react</code> の組み込みの部品（MiniMap・NodeToolbar・EdgeToolbar）</td><td>追加の依存は要らない。13.0.0 はストアまわりに互換の無い変更がある</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="plan-decide">8.3 決めていただきたいこと</h3>
+
+<ol>
+  <li><strong>提案 3 に進むかどうか。</strong>サンプルの画面ビューを触って、中央に結果がある並びが合うかを確かめてください。合うなら、画面ビューでも右の区画を残すか（サンプルは残さず、中央の「動かす」にまとめています）も決めどころです。</li>
+  <li><strong>始める順。</strong>勧めるのは段階 1 からで、最初の 1 つは式の結果の表示です。今も式を評価して誤りを出しているので、その値を見せるだけで始められます。段階 1 は足すだけなので戻しやすく、ステータスバーと下のパネルは段階 2 の受け皿にもなります。いちばん気になっているのが画面ビューの狭さなら、段階 2 の 1（並べ替えだけ）を先に試す順もあります。</li>
+  <li><strong>部品を自前で続けるか、土台のライブラリを 1 つ入れるか。</strong>段階 1 は自前で足ります。木のドラッグと式の候補（段階 3）の前に決めれば間に合います。</li>
+  <li><strong>ラウンド 1 の締めを先に済ませるか。</strong>文書の直しを終えて区切りを付けてから着手すると、提案ごとの差分が読みやすくなります。</li>
+</ol>
+
+<h2 id="method">9. このレポートの作り方と限界</h2>
+
+<h3 id="method-how">9.1 作り方</h3>
+
+<ul>
+  <li><strong>調査。</strong>7 つの観点（VS Code／Visual Studio と JetBrains／IDE に内蔵されたデザイナー／ローコードのアプリビルダー／デザインツールとページビルダー／フロー・ER・データのエディタ／設計の指針と React の部品）を、公開されている公式の文書を中心に調べ、<a href="research-report.html">調査レポート</a>にまとめました。出典は、調査レポートの本文中のリンクから開けます。</li>
+  <li><strong>今のエディタ。</strong>2027 年 1 月 2 日時点のコード（使いやすさ改善ループのラウンド 1 を終えたところ）と、その本番ビルドを開いた画面で確かめました。このレポートのために、エディタのコードと文書は変えていません。</li>
+  <li><strong>サンプル。</strong>パターンを触って確かめるための模型で、1 つの HTML ファイルです。題材の名前とデータを借りていますが、エディタ本体のコードは使っていません。</li>
+</ul>
+
+<h3 id="method-limit">9.2 限界</h3>
+
+<ul>
+  <li><strong>利用者に試してもらった結果ではありません。</strong>パターンの効き目は、調べた製品の作りと、設計の指針からの推定です。調査でも、ビルダーの画面の割り付けを比べた実験は見つかりませんでした。</li>
+  <li><strong>製品の記述は文書に基づきます。</strong>実機では確かめていません。取得できなかったページや、検索結果の要約で確かめた記述は、調査レポートに注記があります。</li>
+  <li><strong>手間は見積もりです。</strong>コードを読んだうえでの 3 段階の見立てで、工数を測ったものではありません。</li>
+  <li><strong>「今の状態」の判定と課題の分類は、このレポートによるものです。</strong>24 個のパターンの選び方も、調査で繰り返し現れたものの中から、画面を組み立てる道具に関わるものに絞った結果です。</li>
+</ul>
+
+</div>
+</article>
+</main>
+</div>
+<footer class="site-foot">2027 年 1 月 2 日に作成。調査は公開されている文書に基づきます（出典は調査レポートの本文のリンク）。</footer>
+<script>
+(() => {
+  const links = [...document.querySelectorAll(".toc a[href^='#']")];
+  if (!links.length) return;
+  const byId = new Map(links.map((a) => [decodeURIComponent(a.getAttribute("href").slice(1)), a]));
+  const heads = [...byId.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  if (!heads.length) return;
+  let current = null;
+  const toc = links[0].closest(".toc");
+  const items = [...toc.querySelectorAll("li")];
+  if (items.length > 45) toc.classList.add("is-long");
+  const box = toc.querySelector("details");
+  const wide = matchMedia("(min-width: 1120px)");
+  const fold = () => { box.open = wide.matches; box.querySelector("summary").tabIndex = wide.matches ? -1 : 0; };
+  wide.addEventListener("change", fold);
+  fold();
+  const openGroup = (a) => {
+    let i = items.indexOf(a.closest("li"));
+    while (i > 0 && !items[i].classList.contains("lv2")) i--;
+    items.forEach((li) => li.classList.remove("is-open"));
+    for (let j = i + 1; j < items.length && !items[j].classList.contains("lv2"); j++) items[j].classList.add("is-open");
+  };
+  const mark = () => {
+    // 画面の上から 120px の線を越えた、いちばん下の見出しを「今の節」にする
+    let at = heads[0];
+    for (const h of heads) if (h.getBoundingClientRect().top <= 120) at = h;
+    // ページの末尾まで送ったら、最後の見出しにする（短い最後の節は上まで届かない）
+    if (scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2) at = heads[heads.length - 1];
+    if (at === current) return;
+    current = at;
+    for (const a of links) a.classList.remove("is-current");
+    const a = byId.get(at.id);
+    if (!a) return;
+    a.classList.add("is-current");
+    openGroup(a);
+    const top = a.offsetTop - toc.scrollTop;
+    if (toc.scrollHeight > toc.clientHeight && (top < 24 || top > toc.clientHeight - 56)) {
+      toc.scrollTop = Math.max(0, a.offsetTop - toc.clientHeight / 2);
+    }
+  };
+  let queued = false;
+  const onScroll = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; mark(); });
+  };
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("resize", onScroll);
+  mark();
+})();
+</script>
+</body>
+</html>
