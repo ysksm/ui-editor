@@ -25,17 +25,11 @@ export function nodePlace(root: Node | undefined, id: string): string | undefine
   return place;
 }
 
-/**
- * 木の行の並び（上から。部品ごとに 1 行）で、at 番目の行の隣（step = -1: 上、1: 下）の部品の id。
- * 端の行の先・at 番目の行が無いときは undefined。木の ↑ ↓ キーで、次に選ぶ行を決める。
- * 行は id でなく並びの番号で指す: id が重複した木（検証エラーの状態）でも、見えている順に 1 行ずつ進める
- * （id で探すと、2 つ目の重複から先へ進めない）。
- */
-export function rowBeside(root: Node | undefined, at: number, step: -1 | 1): string | undefined {
-  if (!root) return undefined;
-  const ids: string[] = [];
-  walkNodes(root, [], (node) => void ids.push(node.id));
-  return at >= 0 && at < ids.length ? ids[at + step] : undefined;
+/** 木の行になる部品（上から順。畳んだ Box の中は出ない）。木のキー操作で、次に選ぶ行を番号で決めるのに使う。 */
+export function shownNodes(root: Node | undefined, closed: ReadonlySet<string>): Node[] {
+  if (!root) return [];
+  if (closed.has(root.id)) return [root];
+  return [root, ...(root.children ?? []).flatMap((child) => shownNodes(child, closed))];
 }
 
 /**

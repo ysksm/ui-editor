@@ -475,7 +475,7 @@ describe("プレビュー区画と編集の連動", () => {
     const row = within(screen.getByRole("region", { name: "中身" }))
       .getByText("toDevices")
       .closest(".outline-row")!;
-    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(row.getAttribute("aria-selected")).toBe("true");
     // 区画ごと消えるので、フォーカスは木のその行へ（続けて ↑ ↓・Enter・Delete が使える）
     expect(document.activeElement).toBe(row);
     expect(screen.getByRole("region", { name: "部品の編集" }).textContent).toContain("文言");

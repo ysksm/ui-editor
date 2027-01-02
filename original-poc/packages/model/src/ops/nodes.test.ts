@@ -9,6 +9,7 @@ import {
   addNode,
   bindingOptions,
   conditionOptions,
+  duplicateNode,
   moveNode,
   moveNodeInto,
   nodeIdProblem,
@@ -71,6 +72,37 @@ describe("ノードの編集操作", () => {
     expect(childIds(q, 0)).toEqual(["heading"]);
     expect(nodeIdProblem(q.screens[0]!, "page")).toBe('"page" は既にあります');
     expect(apply(q, (d) => removeNode(d, "devices", "page")).screens[0]!.root).toBeUndefined();
+  });
+
+  it("複製: 中の部品とイベントごと、すぐ後ろに置く。id は番号を進める", () => {
+    const base = apply(smallProject(), (d) => {
+      addNode(d, "devices", "Box", { id: "row" });
+      addNode(d, "devices", "Button", { parent: "row", id: "button1" });
+      addNode(d, "devices", "Button", { parent: "row", id: "button2" });
+      addNode(d, "devices", "Text", { id: "note" });
+      updateNode(d, "devices", "button1", {
+        events: { click: [{ type: "navigate", to: "deviceDetail" }] },
+      });
+    });
+    const made: string[] = [];
+    const p = apply(base, (d) => {
+      made.push(duplicateNode(d, "devices", "row"), duplicateNode(d, "devices", "button1"));
+    });
+    expect(made).toEqual(["row2", "button5"]);
+    expect(childIds(p, 0)).toEqual(["table", "row", "row2", "note"]);
+    expect(childIds(p, 0, "row")).toEqual(["button1", "button5", "button2"]);
+    expect(childIds(p, 0, "row2")).toEqual(["button3", "button4"]);
+    // 写しは別もの（元を変えても付いてこない）
+    const moved = apply(p, (d) => {
+      updateNode(d, "devices", "button1", { events: undefined });
+    });
+    expect(findNode(moved.screens[0]!.root, "button3")!.events).toEqual({
+      click: [{ type: "navigate", to: "deviceDetail" }],
+    });
+    expect(checkProject(p).filter((i) => i.severity === "error" && /重複/.test(i.message))).toEqual(
+      [],
+    );
+    expect(() => apply(p, (d) => void duplicateNode(d, "devices", "page"))).toThrow("いちばん上");
   });
 
   it("props の一部を変える・visible・イベント・本物の部品にする", () => {

@@ -1,4 +1,4 @@
-import { isMac, shortcutText } from "../../commands/shortcuts";
+import { isMac, shortcutText, type ShortcutId } from "../../commands/shortcuts";
 import { Modal } from "../Modal";
 
 /** ショートカットの一覧（「?」・「探して開く」の「ショートカットの一覧」）。 */
@@ -37,6 +37,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
 
 function groups(): { label: string; rows: [keys: string[], text: string][] }[] {
   const save = isMac() ? "⌘S" : "Ctrl+S";
+  const both = (...ids: ShortcutId[]) => ids.map(shortcutText);
   return [
     {
       label: "どこでも",
@@ -52,9 +53,15 @@ function groups(): { label: string; rows: [keys: string[], text: string][] }[] {
     {
       label: "画面ビューの木",
       rows: [
-        [["↑", "↓"], "隣の部品を選ぶ"],
+        [["↑", "↓"], "上・下の行の部品を選ぶ（Home・End で、先頭・末尾へ）"],
+        [["←", "→"], "Box を畳む・開く（もう一度で、外の Box へ・中の部品へ）"],
         [["Enter"], "部品のパネルの欄へ移る"],
+        [both("nodeUp", "nodeDown"), "前へ・後ろへ動かす"],
+        [both("nodeOut", "nodeInto"), "Box の外へ出す・前の Box の中へ入れる"],
+        [[shortcutText("nodeWrap")], "Box で包む"],
+        [[shortcutText("nodeDuplicate")], "複製する"],
         [["Delete", "Backspace"], "部品を消す"],
+        [[shortcutText("nodeMenu")], "部品のメニューを出す（右クリックと同じ）"],
       ],
     },
     {

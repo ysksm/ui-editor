@@ -1,7 +1,7 @@
 import { findContainer, moveNode, type Node } from "@ui-editor/poc-model";
 import { describe, expect, it } from "vitest";
 import { loadExample } from "../../example";
-import { nodePlace, rowBeside, rowKeeper } from "./outline";
+import { nodePlace, rowKeeper, shownNodes } from "./outline";
 
 const tree: Node = {
   id: "page",
@@ -41,42 +41,19 @@ describe("nodePlace: 木の中での部品の場所", () => {
   });
 });
 
-describe("rowBeside: 木の行の並びでの隣の部品", () => {
-  // 行の並び: 0 page / 1 title / 2 toolbar / 3 edit / 4 remove
-  it("上から順（親 → 子）の並びの番号で、上・下の部品を返す。入れ子の出入りもまたぐ", () => {
-    expect(rowBeside(tree, 0, 1)).toBe("title");
-    expect(rowBeside(tree, 1, 1)).toBe("toolbar");
-    expect(rowBeside(tree, 2, 1)).toBe("edit");
-    expect(rowBeside(tree, 3, 1)).toBe("remove");
-    expect(rowBeside(tree, 4, -1)).toBe("edit");
-    expect(rowBeside(tree, 3, -1)).toBe("toolbar");
-    expect(rowBeside(tree, 1, -1)).toBe("page");
+describe("shownNodes: 木の行になる部品", () => {
+  const ids = (...closed: string[]) => shownNodes(tree, new Set(closed)).map((n) => n.id);
+
+  it("上から順（親 → 子）に並べる。畳んだ Box の中は出さない", () => {
+    expect(ids()).toEqual(["page", "title", "toolbar", "edit", "remove"]);
+    expect(ids("toolbar")).toEqual(["page", "title", "toolbar"]);
+    expect(ids("page")).toEqual(["page"]);
+    // 中の Box も畳んであっても、外の Box を開けば、その行は出る
+    expect(ids("toolbar", "nowhere")).toEqual(["page", "title", "toolbar"]);
   });
 
-  it("端の行の先・無い行・木が無いときは undefined", () => {
-    expect(rowBeside(tree, 0, -1)).toBeUndefined();
-    expect(rowBeside(tree, 4, 1)).toBeUndefined();
-    expect(rowBeside(tree, -1, 1)).toBeUndefined();
-    expect(rowBeside(tree, 5, -1)).toBeUndefined();
-    expect(rowBeside(undefined, 0, 1)).toBeUndefined();
-  });
-
-  it("id が重複していても、見えている順に 1 行ずつ進む（2 つ目の重複を越えられる）", () => {
-    const twice: Node = {
-      id: "page",
-      type: "Box",
-      children: [
-        { id: "same", type: "Text" },
-        { id: "between", type: "Text" },
-        { id: "same", type: "Text" },
-        { id: "last", type: "Text" },
-      ],
-    };
-    // 行の並び: 0 page / 1 same / 2 between / 3 same / 4 last
-    expect(rowBeside(twice, 3, 1)).toBe("last");
-    expect(rowBeside(twice, 4, -1)).toBe("same");
-    expect(rowBeside(twice, 3, -1)).toBe("between");
-    expect(rowBeside(twice, 1, 1)).toBe("between");
+  it("木が無ければ空", () => {
+    expect(shownNodes(undefined, new Set())).toEqual([]);
   });
 });
 

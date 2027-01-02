@@ -139,6 +139,32 @@ export function moveNodeInto(
   target.children.splice(index ?? target.children.length, 0, node);
 }
 
+/** 写しに付ける id: 元の id の番号を、空いているものに替える（`button1` → `button2`、`title` → `title2`）。 */
+function copyId(id: string, taken: ReadonlySet<string>): string {
+  const base = id.replace(/\d+$/, "");
+  for (let n = 2; ; n++) if (!taken.has(`${base}${n}`)) return `${base}${n}`;
+}
+
+/**
+ * 部品を複製し、写しの id を返す。中の部品とイベントのアクションごと写して、すぐ後ろに置く
+ * （仮の部品の写しは、仮の部品のまま）。いちばん上の部品は、並べる所が無いので複製できない。
+ */
+export function duplicateNode(draft: Project, containerId: string, nodeId: string): string {
+  const c = containerOf(draft, containerId);
+  const siblings = parentOf(c.root, nodeId)?.children;
+  if (!siblings) throw new Error("いちばん上の部品は複製できません");
+  const at = siblings.findIndex((n) => n.id === nodeId);
+  // immer の draft は structuredClone できないので、JSON で写す
+  const copy = JSON.parse(JSON.stringify(siblings[at])) as Node;
+  const taken = new Set(ids(c));
+  walkNodes(copy, [], (n) => {
+    n.id = copyId(n.id, taken);
+    taken.add(n.id);
+  });
+  siblings.splice(at + 1, 0, copy);
+  return copy.id;
+}
+
 /** 部品の id を変える（遷移の key は id から導くので、ほかに書き換えるところは無い）。 */
 export function renameNodeId(
   draft: Project,

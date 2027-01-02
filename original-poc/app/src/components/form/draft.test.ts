@@ -161,6 +161,16 @@ describe("escapeIsFree（Escape を「部品を選ぶ」の解除に使ってよ
       el(`<input data-t role="combobox" aria-expanded="${open}" data-draft="clean" value="a" />`);
     expect(escapeIsFree(esc(combo(true)))).toBe(false);
     expect(escapeIsFree(esc(combo(false)))).toBe(true);
+    // メニューの中（その Escape は、メニューを閉じる）
+    const item = el(`<div role="menu"><button role="menuitem" data-t>複製</button></div>`);
+    expect(escapeIsFree(esc(item))).toBe(false);
+  });
+
+  it("開いている区分の見出し・木の開いている行では使ってよい（Escape で閉じるものではない）", () => {
+    expect(escapeIsFree(esc(el(`<button data-t aria-expanded="true">内容</button>`)))).toBe(true);
+    expect(
+      escapeIsFree(esc(el(`<div data-t role="treeitem" aria-expanded="true" tabindex="0"></div>`))),
+    ).toBe(true);
   });
 
   it("エディタのモーダルが開いている間は使わない（プレビューの中のアプリのダイアログは数えない）", () => {
